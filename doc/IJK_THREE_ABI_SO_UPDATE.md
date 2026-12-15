@@ -1,5 +1,7 @@
 # IJK native libraries: crop, EOS, SoundTouch, HTTPS and 16 KiB
 
+> The source pins and hashes below describe the previous FFmpeg 5 bundle. See the [current FFmpeg 6 three-ABI manifest](IJK_FFMPEG6_NATIVE.md).
+
 The ARM64, ARMv7 and x86_64 native bundles include the three MediaCodec repairs below. MediaCodec baseline: [CarGuo/ijkplayer `df9e456a4ef4c770bc97bb179d58a0cf9d529011`](https://github.com/CarGuo/ijkplayer/commit/df9e456a4ef4c770bc97bb179d58a0cf9d529011).
 
 The SDL bundles also apply the [IJK AudioTrack large-buffer patch](patches/ijk-audiotrack-large-buffer.patch) to that baseline. It allows up to 131,072 playback-accounting spans, allocating only what the negotiated buffer needs. The Android AudioTrack buffer, routing and audio backend are unchanged. Only `libijksdl.so` is rebuilt. Apply the patch to the IJK source before building the SDL module; keep the FFmpeg and player libraries from the same native bundle.

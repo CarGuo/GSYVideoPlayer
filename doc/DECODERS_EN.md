@@ -2,7 +2,7 @@
 
 [中文](DECODERS.md)
 
-Current `gsyvideoplayer-ex_so` and standalone arm64/armv7a/x64 ship **FFmpeg n5.1.10 + OpenSSL 3.5.9**, with identical matched native tuples and codec profiles for each ABI. See [module-lite-more.sh](../module-lite-more.sh) and the [pinned IJK configuration](https://github.com/CarGuo/ijkplayer/blob/df3f5ca6ed56419e7af04de0fd3a7474bb41950b/config/module-lite-more.sh); the former standard/extended MPEG distinction no longer selects these modules.
+Current `gsyvideoplayer-ex_so` and standalone arm64/armv7a/x64 ship **FFmpeg n6.1.7 + OpenSSL 3.5.10**, with identical matched native tuples and codec profiles for each ABI. See the [IJK FFmpeg 6 build lane](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md) for the recorded per-ABI flags.
 
 This release adds the HTTP multipart MJPEG demuxer (`mpjpeg`) and raw MJPEG parser (`mjpeg`). Containers, codecs and protocols are separate capabilities; MP4 is not a video codec, and hardware decoding also depends on device MediaCodec support. Rebuild the complete FFmpeg/player/SDL tuple for custom profiles; see [BUILD_SO_EN.md](BUILD_SO_EN.md).
 

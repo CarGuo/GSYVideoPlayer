@@ -2,7 +2,7 @@
 
 [English](DECODERS_EN.md)
 
-当前 `gsyvideoplayer-ex_so` 与独立 arm64/armv7a/x64 均为 **FFmpeg n5.1.10 + OpenSSL 3.5.9**，按 ABI 成套提供相同 native 库与格式配置。实际配置见 [module-lite-more.sh](../module-lite-more.sh) 和 [固定 IJK 配置](https://github.com/CarGuo/ijkplayer/blob/df3f5ca6ed56419e7af04de0fd3a7474bb41950b/config/module-lite-more.sh)，不再以普通/扩展版的 MPEG 差异选型。
+当前 `gsyvideoplayer-ex_so` 与独立 arm64/armv7a/x64 均为 **FFmpeg n6.1.7 + OpenSSL 3.5.10**，按 ABI 成套提供相同 native 库与格式配置。源码配置见[IJK FFmpeg 6 构建入口](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md)。
 
 本版新增 HTTP multipart MJPEG demuxer（`mpjpeg`）和 raw MJPEG parser（`mjpeg`）。容器、编解码器和协议分别决定播放能力，MP4 不是一种视频编码；硬解能力还取决于设备的 MediaCodec。自定义格式需要重新构建完整 FFmpeg/player/SDL 库组，见 [BUILD_SO.md](BUILD_SO.md)。
 

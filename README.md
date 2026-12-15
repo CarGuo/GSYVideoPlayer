@@ -27,8 +27,8 @@
  **Dash**    | **Media3(exo2) mode supports dash; the demo supports HLS master / DASH MPD adaptive quality track switching.**
  **Stream**  | **Supports metadata playback**
  **Adapt 16k**  | **ex_so and arm64/x64 adapt to 16K Page Size**
- **openssl** | **Currently ex_so and arm64/armv7a/x64 all use OpenSSL 3.5.9**
- **FFmpeg**  | **Currently ex_so and arm64/armv7a/x64 (arm64-v8a / armeabi-v7a / x86_64) all use FFmpeg n5.1.10**
+ **openssl** | **Currently ex_so and arm64/armv7a/x64 all use OpenSSL 3.5.10**
+ **FFmpeg**  | **Currently ex_so and arm64/armv7a/x64 (arm64-v8a / armeabi-v7a / x86_64) all use FFmpeg n6.1.7**
  **FFmpeg**  | **Currently ex_so and arm64/armv7a/x64 (arm64-v8a / armeabi-v7a / x86_64) all support G711a(pcm_alaw)**
  **Cast**      | **Optional `gsyvideoplayer-cast` DLNA/UPnP module built on jUPnP 3.0.3; the core keeps only the protocol-neutral `CastCapability` / `CastProvider` / `CastSession` SPI and does not pull Jetty. [Details](doc/CAST_FEATURE_PLAN.md).**
  **More**      | **No black screen when pausing front and back switching; multi-URL quality switching; Exo HLS/DASH adaptive quality; seamless switching support; keep-last-frame demo; WebVTT progress bar preview.**
@@ -70,6 +70,8 @@ There are currently three hosting methods:
 #### [--- Version Update Instructions --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/UPDATE_VERSION.md).
 
 #### [--- Recent Playback Features --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/RECENT_FEATURES_EN.md).
+
+**Current source:** the three IJK ABIs use FFmpeg n6.1.7 and OpenSSL 3.5.10. Published v14.1.0 below still uses FFmpeg n5.1.10 and OpenSSL 3.5.9. Legacy armeabi/x86 artifacts are unchanged. See the [native bundle manifest](doc/IJK_FFMPEG6_NATIVE.md).
 
 ### ABI and dependency selection in v14.1.0
 
