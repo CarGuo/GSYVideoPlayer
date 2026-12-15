@@ -1,12 +1,12 @@
 # IJK / FFmpeg 6 native bundle
 
-The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://github.com/CarGuo/FFmpeg/commit/01c4ac01ced506b2676d4a573caa86fc53e4329a) and OpenSSL 3.5.10 (`938b2b47eb2a7c2d12fd0f23aa14b560249883ca`). The IJK player includes the existing SoundTouch fixes; SDL retains the existing AudioTrack large-buffer fix. The [pinned IJK build lane](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md) records toolchains, dependency pins and source instructions.
+The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4) and OpenSSL 3.5.10 (`938b2b47eb2a7c2d12fd0f23aa14b560249883ca`). The IJK player includes the existing SoundTouch fixes; SDL retains the existing AudioTrack large-buffer fix. The [pinned IJK build lane](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/doc/FFMPEG6.md) records toolchains, dependency pins and source instructions.
 
 - `arm64-v8a` and `x86_64`: 16 KiB ELF page layout. The consuming APK/AAB must also be packaged for 16 KiB.
 - `armeabi-v7a`: retains its 4 KiB layout. Legacy `armeabi` and `x86`, RTMP, and other player backends are unchanged.
 - Choose `ex_so` or the matching standalone modules. Do not mix FFmpeg, player or SDL libraries from different bundles.
 - HTTPS remains available. Use FORMAT options `tls_verify=1` and a trusted PEM `ca_file` for server authentication; the default is unchanged.
-- The OpenSSL [license](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/third-party/openssl-3.5.10-LICENSE.txt) and IJK/FFmpeg license obligations continue to apply.
+- The OpenSSL [license](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/doc/third-party/openssl-3.5.10-LICENSE.txt) and IJK/FFmpeg license obligations continue to apply.
 
 ## Files
 
@@ -14,12 +14,12 @@ The standalone and `ex_so` copies have identical SHA-256 hashes.
 
 | ABI | File | SHA-256 |
 | --- | --- | --- |
-| `arm64-v8a` | `libijkffmpeg.so` | `1532eabc30f28c55841cc1c69f6653714d22a29f9f7a63c01eaa0ec7806439eb` |
-| `arm64-v8a` | `libijkplayer.so` | `8e359571e75bf785c963efd9697ca3dbc86cb1cbe0967ae813e3995a66d252fa` |
-| `arm64-v8a` | `libijksdl.so` | `a22383acd078aaa4f372ece8bb3d2693e36cdadab4400e500b7115a46f6af4e2` |
-| `armeabi-v7a` | `libijkffmpeg.so` | `cf77c649d4c4f5a48e33ebe648352d1688616d227fb78755441cd59de5f37da7` |
-| `armeabi-v7a` | `libijkplayer.so` | `b4d61b3de841f12e8568a3856a2107d83ea476767a24deab77ad383f5ec8a68a` |
-| `armeabi-v7a` | `libijksdl.so` | `ed4c787a5c6f419ffa3bbcba3d7c9e79380cd96e32dba673cf06d3cbde2cc7a4` |
-| `x86_64` | `libijkffmpeg.so` | `a57674e1431bc9d6803be63a27088ddbb25d3e678926f2a57fffb983cf72a145` |
-| `x86_64` | `libijkplayer.so` | `5aede7f99c31d7f251f7fe1f9822af7ff55f1b53a23b36e9b3529fdc9a3e37cb` |
-| `x86_64` | `libijksdl.so` | `90bd8ff1a31c0d0f32267fbe4f990841b8a276c0556e24e901dd885b9873a16e` |
+| `arm64-v8a` | `libijkffmpeg.so` | `7de7ccb701a2e474a2f1ab0f08c88b74bed01d1c0508b4e3193d7cc36eefacee` |
+| `arm64-v8a` | `libijkplayer.so` | `a9410ba8afe168d30ccf380342ad6dbea61440ed53cc0125fc9127f12f6fda87` |
+| `arm64-v8a` | `libijksdl.so` | `4bf14ee70b0059bc18e9b38d86d42f384ef5c740b234339563ef7560f3c3688a` |
+| `armeabi-v7a` | `libijkffmpeg.so` | `69a816c75c2fb268c2e0dc66e3ff5eb774712d72c791785dac5a3368a336b105` |
+| `armeabi-v7a` | `libijkplayer.so` | `fbd8db076b21526efcb48421acf5dc864a30c3afd1dac1b0e2feee0b5fd4f0be` |
+| `armeabi-v7a` | `libijksdl.so` | `f7d035bb45de1c0317f1067e99585cfdf877b0c4084ae9a3093673c12ad6847f` |
+| `x86_64` | `libijkffmpeg.so` | `a0043fc8d3b565eaa42e5ed139098fd4fbe00d03b191bae6d181927cb79a44f5` |
+| `x86_64` | `libijkplayer.so` | `5596c017b7d1ea9e525eba9ec768810fd8cbfc6462c5c0471aade985016e3893` |
+| `x86_64` | `libijksdl.so` | `562307061c9133dd04e15edc741513215248587962c846ad288d573c9a1da62c` |
