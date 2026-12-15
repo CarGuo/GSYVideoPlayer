@@ -28,8 +28,8 @@
  **dash**    | **media3(exo2) 模式支持dash；Demo 支持 HLS master / DASH MPD 自适应清晰度轨道切换。**
  **stream**  | **支持元数据播放**
  **适配 16k**  | **ex_so 与 arm64/x64 适配 16K Page Size**
- **openssl** | **目前 ex_so 与 arm64/armv7a/x64 均使用 OpenSSL 3.5.9**
- **FFmpeg**  | **目前 ex_so 与 arm64/armv7a/x64（arm64-v8a / armeabi-v7a / x86_64）均使用 FFmpeg n5.1.10**
+ **openssl** | **目前 ex_so 与 arm64/armv7a/x64 均使用 OpenSSL 3.5.10**
+ **FFmpeg**  | **目前 ex_so 与 arm64/armv7a/x64（arm64-v8a / armeabi-v7a / x86_64）均使用 FFmpeg n6.1.7**
  **FFmpeg**  | **目前 ex_so 与 arm64/armv7a/x64（arm64-v8a / armeabi-v7a / x86_64）均支持 G711a(pcm_alaw)**
  **投屏**      | **可选 `gsyvideoplayer-cast` DLNA/UPnP 模块，基于 jUPnP 3.0.3；核心只保留协议无关的 `CastCapability` / `CastProvider` / `CastSession` SPI，不再默认引入 Jetty。[说明](doc/CAST_FEATURE_PLAN.md)。**
  **更多**      | **暂停前后台切换不黑屏；多 URL 清晰度切换；Exo HLS/DASH 自适应清晰度；无缝切换支持；完成后保留最后一帧 Demo；进度条 WebVTT 小窗口预览。**
@@ -71,6 +71,8 @@
 #### [--- 版本更新说明 --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/UPDATE_VERSION.md)。
 
 #### [--- 近期播放能力说明 --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/RECENT_FEATURES.md)。
+
+**当前源码：** IJK 的 arm64-v8a、armeabi-v7a、x86_64 已更新到 FFmpeg n6.1.7 + OpenSSL 3.5.10。下面的已发布 v14.1.0 仍是 FFmpeg n5.1.10 + OpenSSL 3.5.9；旧版 armeabi/x86 未改。见[原生库清单](doc/IJK_FFMPEG6_NATIVE.md)。
 
 ### v14.1.0 的 ABI 与依赖选择
 

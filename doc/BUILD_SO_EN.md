@@ -1,5 +1,7 @@
 # IJK / FFmpeg 5 native builds
 
+> **Current source:** for FFmpeg n6.1.7 + OpenSSL 3.5.10, use the [IJK FFmpeg 6 build lane](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md) and [three-ABI manifest](IJK_FFMPEG6_NATIVE.md). The instructions below are the historical v14.1.0 / FFmpeg 5 build.
+
 [中文](BUILD_SO.md)
 
 > The current three-ABI bundle includes output sizing, H.264 crop and EOS repairs, pinned to merged source `df9e456a`. See the [native-library guide](IJK_THREE_ABI_SO_UPDATE.md) for options, HTTPS/TLS policy, 16 KiB packaging and matching hashes. Use the FFmpeg 5 / NDK r22b build entry below instead of the old FFmpeg 4 / NDK r10-r13 tutorial.

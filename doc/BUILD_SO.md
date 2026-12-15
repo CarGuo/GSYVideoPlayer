@@ -1,5 +1,7 @@
 # IJK / FFmpeg 5 原生库构建
 
+> **当前源码：** FFmpeg n6.1.7 + OpenSSL 3.5.10 请使用[IJK FFmpeg 6 构建入口](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md)和 [三 ABI 产物清单](IJK_FFMPEG6_NATIVE.md)。下面保留 v14.1.0 / FFmpeg 5 历史构建说明。
+
 [English](BUILD_SO_EN.md)
 
 > 当前三 ABI 原生库包含输出尺寸、H.264 crop 和 EOS 三轮修复，固定源码为已合并提交 `df9e456a`。功能选项、HTTPS/TLS、16 KiB 打包要求和配套哈希见[原生库说明](IJK_THREE_ABI_SO_UPDATE.md)。使用下列 FFmpeg 5 / NDK r22b 构建入口，不沿用旧 FFmpeg 4 / NDK r10-r13 教程。
