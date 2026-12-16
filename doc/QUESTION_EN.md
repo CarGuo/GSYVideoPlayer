@@ -2,19 +2,18 @@
 
 **[Click to see the Chinese version](QUESTION.md)**
 
-### v14.1.0 native playback integration
+### v15.0.0 native playback integration
 
-- Default IJK ABIs are `arm64-v8a` / `armeabi-v7a` / `x86_64`, using FFmpeg n5.1.10 / OpenSSL 3.5.9. Legacy `armeabi` / `x86` are outside the default aggregate and not migrated to FFmpeg 5.
-- ARMv7 HTTPS certificate loading is fixed; removing ARMv7 or disabling verification is unnecessary. Explicit `tls_verify` / `ca_file` settings follow nested HLS resources; see [current TLS results and limits](../tests/tls-native/README.md).
+- Default IJK ABIs are `arm64-v8a` / `armeabi-v7a` / `x86_64`, using FFmpeg n6.1.7 / OpenSSL 3.5.10. Legacy `armeabi` / `x86` are outside the default aggregate and not migrated to FFmpeg 6.
+- ARMv7 HTTPS certificate loading is fixed; removing ARMv7 or disabling verification is unnecessary. Explicit `tls_verify` / `ca_file` settings follow nested HLS resources; see the [native manifest and verification scope](IJK_FFMPEG6_NATIVE.md).
 - `soundtouch=1` selects 0.25x–4x software tempo; `soundtouch=0` uses device-dependent platform rates. Handoff drains old audio; invalid/rejected requests must not be reported as applied.
 - RTSP FORMAT `timeout` is in microseconds. PLAYER `rtsp-live-max-buffer-ms` defaults to `0` and accepts only `0` or `500..60000` ms. Recovery at 1x discards old media; it is not an automatic reconnect option.
 - Redirects cover initial OPTIONS/DESCRIBE/SETUP/PLAY, not playback-time REDIRECT or arbitrary cross-port multi-control sessions. Reset/reopen after a terminal error before seek/start/pause.
 - Additional Codec2 selection considers regular platform-reported hardware decoders on API 29+, excluding software codecs such as `c2.android.*`.
+- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [migration notes and test coverage](UPDATE_VERSION_EN.md#v1500-2026-12-16) and [known SoundTouch issue #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280).
 
-See the [v14 changelog](UPDATE_VERSION_EN.md#v1400-2026-10-10) and [release audit](V14_RELEASE_REVIEW.md) for source identity and verification scope.
 
-
-#### ijkplayer mode, you may need a complete list of options: [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/df3f5ca6ed56419e7af04de0fd3a7474bb41950b/ijkmedia/ijkplayer/ff_ffplay_options.h)
+#### ijkplayer mode, you may need a complete list of options: [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
 
 > Online analysis: https://gpac.github.io/mp4box.js/test/filereader.html
 
@@ -37,7 +36,7 @@ allprojects {
 
 There is a dependencies.gradle in the outermost part of the project, and all project dependencies are in it. Then refer to the build.gradle in the root directory of the project. There is apply from: 'dependencies.gradle' at the top, so that gsyVideoPlayer can find the corresponding dependencies. For gradle convenience, you can refer to [Collection of difficult and miscellaneous diseases of Android squatting (and Gradle) II](http://www.jianshu.com/p/86e4b336c17d)
 
-The v14.1.0 default native aggregate contains three ABIs: `arm64-v8a` / `armeabi-v7a` / `x86_64`. External projects should follow the [dependency guide](DEPENDENCIES_EN.md) for Maven Central integration. To reduce package size, select individual ABI modules or configure ABI filters, avoiding duplicate native libraries.
+The v15.0.0 default native aggregate contains three ABIs: `arm64-v8a` / `armeabi-v7a` / `x86_64`. External projects should follow the [dependency guide](DEPENDENCIES_EN.md) for Maven Central integration. To reduce package size, select individual ABI modules or configure ABI filters, avoiding duplicate native libraries.
 
 #### 2. ClassNotFoundException and obfuscation
 
@@ -125,7 +124,7 @@ Did you monitor the list sliding and update the list in the monitoring.
 
 #### 4. Media formats and native module selection
 
-v14.1.0 arm64/armv7a/x64 and ex_so share the same FFmpeg 5 profile. Check container, codec and device capabilities rather than the former standard/extended MPEG distinction; see [DECODERS_EN.md](DECODERS_EN.md).
+v15.0.0 arm64/armv7a/x64 and ex_so share the same FFmpeg 6 profile. Check container, codec and device capabilities rather than the former standard/extended MPEG distinction; see [DECODERS_EN.md](DECODERS_EN.md).
 
 If the recorded video cannot be played, you can try to use the system recording project: [VideoRecord](https://github.com/CarGuo/VideoRecord)
 Or use the JAVACV recording project: [FFmpegRecorder](https://github.com/CrazyOrr/FFmpegRecorder), to test whether the video can be played.
@@ -250,7 +249,7 @@ mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tc
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_flags", "prefer_tcp");
 
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_media_types", "video"); //Configure according to media type
-// 14.0.0: FFmpeg 5 RTSP timeout is in microseconds: 20_000_000 = 20 seconds.
+// 15.0.0: FFmpeg 6 RTSP timeout is in microseconds: 20_000_000 = 20 seconds.
 // The option is now preserved for RTSP; review old values without automatic conversion.
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 20_000_000L);
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "buffer_size", 1316);
@@ -454,7 +453,7 @@ GSYVideoManager.instance().setOptionModelList(list);
 For more configurations, please refer to the links and pictures below
 
 
-##### [ff_ffplay_options](https://github.com/CarGuo/ijkplayer/blob/df3f5ca6ed56419e7af04de0fd3a7474bb41950b/ijkmedia/ijkplayer/ff_ffplay_options.h)
+##### [ff_ffplay_options](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
 
 ![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/option1.jpg)
 ![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/option2.jpg)

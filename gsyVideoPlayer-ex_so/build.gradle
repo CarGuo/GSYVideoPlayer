@@ -11,7 +11,7 @@ android {
             excludes += ['**/armeabi/**', '**/x86/**']
         }
     }
-    // Only these ABIs belong to the FFmpeg 5 candidate. Legacy armeabi/x86
+    // 15.0.0: Keep the FFmpeg 6 bundle limited to these three ABIs. Legacy armeabi/x86
     // source libraries remain in the repository but must not enter this AAR.
     defaultConfig {
         ndk {

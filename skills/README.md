@@ -4,7 +4,7 @@
 > **范围**：仅覆盖 [GSYVideoPlayer](..) 仓库对外能力，不涉及具体业务代码。
 > **风格**：中文叙述 + 英文原样保留 API / 类名 / 参数名 / 包名。每个技能只讲 **API 签名 + 参数表 + 关键调用序 + 源码/Demo 引用**，不放完整 Activity 代码。
 
-> 文档同步版本：**v14.1.0（2026-11-11）**；涵盖新 GL 管线、折叠屏、FFmpeg 5/RTSP、Compose 释放/缓冲/比例、倍速状态与生命周期暂停，以及当前 ABI 组合。安装/加载方式按所用 Agent 的技能目录约定配置，以下为接入参考。
+> 文档同步版本：**v15.0.0（2026-12-16）**；涵盖新 GL 管线、折叠屏、FFmpeg 6/RTSP、Compose 释放/缓冲/比例、倍速状态与生命周期暂停，以及当前 ABI 组合。安装/加载方式按所用 Agent 的技能目录约定配置，以下为接入参考。
 
 ## 加载方式
 
@@ -36,7 +36,7 @@
 |---|---|---|
 | [gsyVideoPlayer-base](../gsyVideoPlayer-base) | `gsyVideoPlayer-base` | `IPlayerManager` / `ICacheManager` / `BasePlayerManager` / `GSYModel` 抽象层 |
 | [gsyVideoPlayer-java](../gsyVideoPlayer-java) | `gsyVideoPlayer-java` | 主 SDK：`GSYVideoManager`、`StandardGSYVideoPlayer`、`GSYVideoOptionBuilder`、subtitle / preview / render / cast 抽象 |
-| [gsyVideoPlayer-armv7a / armv64 / x86_64 / ex_so](../gsyVideoPlayer-armv7a) | `gsyVideoPlayer-armv7a` 等 | FFmpeg 5 三 ABI 库；旧 armv5/x86 仅显式选用 |
+| [gsyVideoPlayer-armv7a / armv64 / x86_64 / ex_so](../gsyVideoPlayer-armv7a) | `gsyVideoPlayer-armv7a` 等 | FFmpeg 6 三 ABI 库；旧 armv5/x86 仅显式选用 |
 | [gsyVideoPlayer-exo_player2](../gsyVideoPlayer-exo_player2) | `GSYVideoPlayer-exo2` | Media3(ExoPlayer) 内核适配 |
 | [gsyVideoPlayer-aliplay](../gsyVideoPlayer-aliplay) | `GSYVideoPlayer-aliplay` | 阿里云播放器内核适配 |
 | [gsyVideoPlayer-cast](../gsyVideoPlayer-cast) | `GSYVideoPlayer-cast` | DLNA / jUPnP 投屏 Provider |

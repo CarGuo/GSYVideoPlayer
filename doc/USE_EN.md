@@ -497,6 +497,10 @@ GSYVideoType.setRenderType(GSYVideoType.SUFRACE);
 GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 ```
 
+### v15.0.0 IJK integration
+
+Use the same version of GSY for every module and replace all three native libraries per ABI. Check the [migration notes](UPDATE_VERSION_EN.md#v1500-2026-12-16) for extensionless HLS playlists and MP4 rotation.
+
 ### v14.0.0 integration updates
 
 - The filter demo adds multi-pass Gaussian/pyramid blur, Bloom, LUT, Beauty and Glitch/CRT/analog-TV effects. Multi-pass uses `GSYVideoGLViewMultiPassRender` + `setCustomGLRenderer`; LUT/single-pass uses `setEffectFilter`. [Examples](RECENT_FEATURES_EN.md).
@@ -537,7 +541,7 @@ DLNA/UPnP cast APIs:
 
 ```java
 // build.gradle: add only when casting is needed; its real minSdk is 26
-// implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+// implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 
 // 1. Core exposes only protocol-neutral SPI; the optional cast module supplies DLNA
 CastCapability cast = GSYVideoManager.instance().getCastCapability();

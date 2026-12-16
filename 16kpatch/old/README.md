@@ -1,4 +1,4 @@
-> 历史归档：本目录为旧 NDK/FFmpeg 补丁，不适用于 v14.0.0。当前三 ABI 的 FFmpeg n5.1.10 / OpenSSL 3.5.9 构建见 [BUILD_SO.md](../../doc/BUILD_SO.md)。
+> 历史归档：本目录为旧 NDK/FFmpeg 补丁，不适用于 v15.0.0。当前三 ABI 的 FFmpeg n6.1.7 / OpenSSL 3.5.10 构建见 [BUILD_SO.md](../../doc/BUILD_SO.md)。
 
 # 说明
 

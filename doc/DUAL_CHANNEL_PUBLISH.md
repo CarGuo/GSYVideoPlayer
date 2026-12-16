@@ -1,13 +1,13 @@
-# 双渠道发布配置指南（v14.1.0）
+# 双渠道发布配置指南（v15.0.0）
 
-> 2026-11-11 校正：两个渠道共享版本，但由 `PUBLISH_TARGET` 分别选择 publication；同一次 Gradle 调用不会创建两个 publication。实际配置见 [publish.gradle](../gradle/publish.gradle)、[maven-central-publish.gradle](../gradle/maven-central-publish.gradle) 和 [根构建配置](../build.gradle)。
+> 2026-12-16 校正：两个渠道共享版本，但由 `PUBLISH_TARGET` 分别选择 publication；同一次 Gradle 调用不会创建两个 publication。实际配置见 [publish.gradle](../gradle/publish.gradle)、[maven-central-publish.gradle](../gradle/maven-central-publish.gradle) 和 [根构建配置](../build.gradle)。
 
 | 渠道 | GROUP ID | PUBLISH_TARGET | Publication |
 | --- | --- | --- | --- |
 | GitHub Packages | `com.shuyu` | `github`（默认） | `release` |
 | Maven Central | `io.github.carguo` | `mavenCentral` | `mavenCentral` |
 
-当前 `PROJ_VERSION=14.1.0`，各模块 artifactId 以自身 `gradle.properties` 为准。模块同时应用两个脚本；目标属性决定本次创建哪一个 publication 和内部依赖坐标。跨渠道发布任务有禁用守卫，不能省略 Maven Central 的目标参数。
+当前 `PROJ_VERSION=15.0.0`，各模块 artifactId 以自身 `gradle.properties` 为准。模块同时应用两个脚本；目标属性决定本次创建哪一个 publication 和内部依赖坐标。跨渠道发布任务有禁用守卫，不能省略 Maven Central 的目标参数。
 
 ## 本地核对
 
@@ -43,7 +43,7 @@ Maven Central 使用 Portal User Token 及 GPG 环境变量：
 为新版本先修改 `PROJ_VERSION`、核对对应提交，再创建与版本一致的 annotated tag：
 
 ```sh
-# 替换为尚未发布的新版本；已发布的 v14.0.0 不重新创建或覆盖。
+# 替换为尚未发布的新版本；已发布的标签不重新创建或覆盖。
 release_tag="v<new-version>"
 git tag -a "$release_tag" -m "$release_tag"
 git push origin "$release_tag"
@@ -58,9 +58,9 @@ git push origin "$release_tag"
 ```groovy
 repositories { mavenCentral() }
 dependencies {
-    implementation 'io.github.carguo:gsyvideoplayer:14.1.0'
+    implementation 'io.github.carguo:gsyvideoplayer:15.0.0'
     // 可选投屏：API 26
-    implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+    implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 }
 ```
 

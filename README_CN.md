@@ -72,19 +72,19 @@
 
 #### [--- 近期播放能力说明 --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/RECENT_FEATURES.md)。
 
-**当前源码：** IJK 的 arm64-v8a、armeabi-v7a、x86_64 已更新到 FFmpeg n6.1.7 + OpenSSL 3.5.10。下面的已发布 v14.1.0 仍是 FFmpeg n5.1.10 + OpenSSL 3.5.9；旧版 armeabi/x86 未改。见[原生库清单](doc/IJK_FFMPEG6_NATIVE.md)。
+**v15.0.0** 升级了 IJK 的三套原生库。Java 和 Compose 接口、默认内核选择保持不变。详见[升级注意事项](doc/UPDATE_VERSION.md#v1500-2026-12-16)和[原生库清单](doc/IJK_FFMPEG6_NATIVE.md)。
 
-### v14.1.0 的 ABI 与依赖选择
+### v15.0.0 的 ABI 与依赖选择
 
 `gsyvideoplayer` 整包已包含 Java、Exo2 和 `ex_so`。分模块接入 IJK 时，选择 `ex_so` 或所需的独立 ABI 模块；同一 ABI 不要同时引入两套 so。
 
 | 原生模块 | ABI | 本版原生库 |
 | --- | --- | --- |
-| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n5.1.10 + OpenSSL 3.5.9 |
+| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
 | `gsyvideoplayer-arm64` | `arm64-v8a` | 与 `ex_so` 对应 ABI 相同 |
 | `gsyvideoplayer-armv7a` | `armeabi-v7a` | 与 `ex_so` 对应 ABI 相同 |
 | `gsyvideoplayer-x64` | `x86_64` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | 旧 `armeabi` / `x86` | 历史库，未升级到 FFmpeg 5，仅旧架构项目按需使用 |
+| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | 旧 `armeabi` / `x86` | 历史库，未升级到 FFmpeg 6，仅旧架构项目按需使用 |
 
 新版独立 ABI 模块与 `ex_so` 的格式/协议配置一致，不再按“普通版不支持 MPEG，扩展版才支持”选择。`compose`、`cast`、`aliplay` 仍按需添加；`cast` 要求 API 26，其余核心最低 API 23。编解码配置与构建见 [DECODERS.md](doc/DECODERS.md) 和 [BUILD_SO.md](doc/BUILD_SO.md)。
 
@@ -111,37 +111,37 @@ allprojects {
 ```groovy
  //完整版引入
 
-implementation 'io.github.carguo:gsyvideoplayer:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer:15.0.0'
 
 
 //是否需要AliPlayer模式
-implementation 'io.github.carguo:gsyvideoplayer-aliplay:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer-aliplay:15.0.0'
 
 //是否需要 DLNA/UPnP 投屏（可选，minSdk 26）
-implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 ```
 
 #### B、添加java和你想要的so支持：
 
 ```groovy
- implementation 'io.github.carguo:gsyvideoplayer-java:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-java:15.0.0'
 
  //是否需要ExoPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-exo2:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-exo2:15.0.0'
 
  //可选直接依赖；exo2 已经通过 api 传递 RTMP 模块
- implementation 'io.github.carguo:gsyvideoplayer-rtmp:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-rtmp:15.0.0'
 
  //可选 DLNA/UPnP 投屏实现（minSdk 26）；默认播放器不包含 Jetty
- implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 
  //是否需要AliPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-aliplay:15.0.0'
 
  //选择需要的 ABI；不要再同时添加 ex_so
- implementation 'io.github.carguo:gsyvideoplayer-arm64:14.1.0'
- implementation 'io.github.carguo:gsyvideoplayer-armv7a:14.1.0'
- implementation 'io.github.carguo:gsyvideoplayer-x64:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-arm64:15.0.0'
+ implementation 'io.github.carguo:gsyvideoplayer-armv7a:15.0.0'
+ implementation 'io.github.carguo:gsyvideoplayer-x64:15.0.0'
 ```
 
 #### C、分模块引入三 ABI 原生库
@@ -149,16 +149,16 @@ implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
 `ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
 
 ```groovy
- implementation 'io.github.carguo:gsyvideoplayer-java:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-java:15.0.0'
 
  //是否需要ExoPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-exo2:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-exo2:15.0.0'
 
  //是否需要AliPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-aliplay:15.0.0'
 
  //三 ABI 的 IJK 原生库
- implementation 'io.github.carguo:gsyvideoplayer-ex_so:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-ex_so:15.0.0'
 
 ```
 
@@ -175,7 +175,7 @@ implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
 
 ```groovy
 // Maven Central：
-implementation 'io.github.carguo:gsyvideoplayer-compose:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer-compose:15.0.0'
 
 // 本地源码开发：
 implementation project(':gsyVideoPlayer-compose')
@@ -245,37 +245,37 @@ allprojects {
 
 ```groovy
  //完整版引入
- implementation 'com.shuyu:gsyvideoplayer:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer:15.0.0'
 
 
  //是否需要AliPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-aliplay:15.0.0'
 
  //是否需要 DLNA/UPnP 投屏（可选，minSdk 26）
- implementation 'com.shuyu:gsyvideoplayer-cast:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-cast:15.0.0'
 ```
 
 #### B、添加java和你想要的so支持：
 
 ```groovy
- implementation 'com.shuyu:gsyvideoplayer-java:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-java:15.0.0'
 
  //是否需要ExoPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-exo2:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-exo2:15.0.0'
 
  //可选直接依赖；exo2 已经通过 api 传递 RTMP 模块
- implementation 'com.shuyu:gsyvideoplayer-rtmp:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-rtmp:15.0.0'
 
  //可选 DLNA/UPnP 投屏实现（minSdk 26）；默认播放器不包含 Jetty
- implementation 'com.shuyu:gsyvideoplayer-cast:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-cast:15.0.0'
 
  //是否需要AliPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-aliplay:15.0.0'
 
  //选择需要的 ABI；不要再同时添加 ex_so
- implementation 'com.shuyu:gsyvideoplayer-armv7a:14.1.0'
- implementation 'com.shuyu:gsyvideoplayer-arm64:14.1.0'
- implementation 'com.shuyu:gsyvideoplayer-x64:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-armv7a:15.0.0'
+ implementation 'com.shuyu:gsyvideoplayer-arm64:15.0.0'
+ implementation 'com.shuyu:gsyvideoplayer-x64:15.0.0'
 ```
 
 #### C、分模块引入三 ABI 原生库
@@ -283,24 +283,24 @@ allprojects {
 `ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
 
 ```groovy
- implementation 'com.shuyu:gsyvideoplayer-java:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-java:15.0.0'
 
  //是否需要ExoPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-exo2:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-exo2:15.0.0'
 
 
  //是否需要AliPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-aliplay:15.0.0'
 
  //三 ABI 的 IJK 原生库
- implementation 'com.shuyu:gsyvideoplayer-ex_so:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-ex_so:15.0.0'
 
 ```
 
 #### D、Jetpack Compose 支持（可选）
 
 ```groovy
- implementation 'com.shuyu:gsyvideoplayer-compose:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-compose:15.0.0'
 ```
 
 ### 3、Jitpack 引入方法（会继续发布，但不是很推荐）
@@ -327,34 +327,34 @@ allprojects {
 ```groovy
  //完整版引入
 
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v15.0.0'
 
 
  //是否需要AliPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v15.0.0'
 
  //是否需要 DLNA/UPnP 投屏（可选，minSdk 26）
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v15.0.0'
 ```
 
 #### B、添加java和你想要的so支持：
 
 ```groovy
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v15.0.0'
 
  //是否需要ExoPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v15.0.0'
 
  //可选 DLNA/UPnP 投屏实现（minSdk 26）
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v15.0.0'
 
  //是否需要AliPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v15.0.0'
 
  //选择需要的 ABI；不要再同时添加 ex_so
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v14.1.0'
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v14.1.0'
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v15.0.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v15.0.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v15.0.0'
 ```
 
 #### C、分模块引入三 ABI 原生库
@@ -362,16 +362,16 @@ allprojects {
 `ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
 
 ```groovy
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v15.0.0'
 
  //是否需要ExoPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v15.0.0'
 
  //是否需要AliPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v15.0.0'
 
  //三 ABI 的 IJK 原生库
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v15.0.0'
 
 ```
 
@@ -523,6 +523,12 @@ WEBVTT
 
 ## 五、近期版本
 
+### v15.0.0 (2026-12-16)
+
+- **IJK** 的 arm64-v8a、armeabi-v7a 和 x86_64 升级到 FFmpeg n6.1.7 与 OpenSSL 3.5.10。请成套更新 player、SDL 和 FFmpeg。
+- 保留 RTSP 建连阶段的重定向处理，修复 AudioTrack 重开时因大缓冲导致的无声，以及小幅时间戳抖动引发的 SoundTouch 反复刷新。
+- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见[迁移说明和验证范围](doc/UPDATE_VERSION.md#v1500-2026-12-16)及 [SoundTouch 已知问题 #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280)。
+
 ### v14.1.0 (2026-11-11)
 
 - **IJK 原生库**：ARM64 / ARMv7 / x86_64 成套更新，包含 H.264 输出格式事件的 crop/尺寸传播、可选 crop 重建，以及异步 MediaCodec EOS 输入/输出进展修复。
@@ -532,7 +538,7 @@ WEBVTT
 - **回归覆盖**：新增 8 条基于真实 Host 的回归用例；Java/cast/Compose 的 Debug、Release 单测共 **52 次执行**通过，**48 项会话回归**通过。
 - **发布前检查**：Demo Debug/Release 构建、15 模块的 GitHub Packages / Maven Central 双渠道坐标本地发布及投屏依赖隔离均通过；Release APK 通过 16 KiB 原生库打包对齐检查。
 
-保留 HTTPS/OpenSSL 支持。服务器身份验证需要显式设置 FORMAT `tls_verify=1` 和可信 `ca_file`，默认值仍为0。ARM64/x86_64 使用16 KiB ELF布局，ARMv7保持4 KiB；最终APK/AAB还需正确处理原生库打包对齐。功能选项、支持范围、ABI接入、源码对应关系和配套库哈希见[原生库说明](doc/IJK_THREE_ABI_SO_UPDATE.md)。
+保留 HTTPS/OpenSSL 支持。服务器身份验证需要显式设置 FORMAT `tls_verify=1` 和可信 `ca_file`，默认值仍为0。ARM64/x86_64 使用16 KiB ELF布局，ARMv7保持4 KiB；最终APK/AAB还需正确处理原生库打包对齐。功能选项、支持范围、ABI接入、源码对应关系和配套库哈希见[原生库说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md)。
 
 完整变更和验证边界见 [v14.1.0 更新说明](doc/UPDATE_VERSION.md#v1410-2026-11-11)。
 

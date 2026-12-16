@@ -1,11 +1,11 @@
-# Maven Central 自动发布（v14.1.0）
+# Maven Central 自动发布（v15.0.0）
 
-本项目在 `v*` tag 上分别触发 GitHub Release / GitHub Packages 和 Maven Central 工作流。版本来自根 `gradle.properties` 的 `PROJ_VERSION`，当前为 `14.1.0`；不同 group 通过 `PUBLISH_TARGET` 分两次 Gradle 调用发布。
+本项目在 `v*` tag 上分别触发 GitHub Release / GitHub Packages 和 Maven Central 工作流。版本来自根 `gradle.properties` 的 `PROJ_VERSION`，当前为 `15.0.0`；不同 group 通过 `PUBLISH_TARGET` 分两次 Gradle 调用发布。
 
 | 渠道 | 依赖示例 |
 | --- | --- |
-| GitHub Packages | `com.shuyu:gsyvideoplayer:14.1.0` |
-| Maven Central | `io.github.carguo:gsyvideoplayer:14.1.0` |
+| GitHub Packages | `com.shuyu:gsyvideoplayer:15.0.0` |
+| Maven Central | `io.github.carguo:gsyvideoplayer:15.0.0` |
 
 - [双渠道配置与准确命令](doc/DUAL_CHANNEL_PUBLISH.md)
 - [快速开始](doc/QUICK_START_MAVEN_CENTRAL.md)
@@ -27,4 +27,4 @@
 
 ## 发布结果确认
 
-打新 tag 前核对版本与提交；已发布的 `v14.0.0` 不覆盖。检查两条工作流各自的最终结果、GitHub APK、Central staging/Portal 状态和公开 POM/AAR。流水线上传成功不能代替公开仓库可下载确认。
+打新 tag 前核对版本与提交；已发布的标签不覆盖。检查两条工作流各自的最终结果、GitHub APK、Central staging/Portal 状态和公开 POM/AAR。流水线上传成功不能代替公开仓库可下载确认。

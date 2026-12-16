@@ -2,13 +2,36 @@
 
 **[Click to see the Chinese version](UPDATE_VERSION.md)**
 
+### v15.0.0 (2026-12-16)
+
+The IJK backend moves to **FFmpeg n6.1.7 and OpenSSL 3.5.10**. When upgrading from `v14.1.0`, set all GSY modules to `15.0.0`. Java and Compose APIs, backend selection and Android minimum SDKs are unchanged.
+
+#### Native changes
+
+- [#4273](https://github.com/CarGuo/GSYVideoPlayer/pull/4273) fixes silent playback when a reopened AudioTrack needs more accounting entries than the old limit allowed. IJK allocates up to 131,072 entries as needed. System buffering and audio routing are unchanged.
+- [#4275](https://github.com/CarGuo/GSYVideoPlayer/pull/4275) prevents small AAC timestamp rounding differences from repeatedly flushing SoundTouch. Seeking, format changes and real discontinuities still reset processing.
+- [#4278](https://github.com/CarGuo/GSYVideoPlayer/pull/4278) and [#4279](https://github.com/CarGuo/GSYVideoPlayer/pull/4279) update FFmpeg, player and SDL together on three ABIs and retain both audio fixes. The final build restores redirects during initial RTSP OPTIONS, DESCRIBE, SETUP and PLAY, preserves timeout and interrupt handling, binds FFmpeg internal symbols locally and restores static OpenSSL build options. OpenSSL runtime paths no longer contain temporary host directories.
+
+#### Migration checklist
+
+1. The aggregate includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. For modular integration, choose `ex_so` or the standalone ABIs you need. Remove older copies from the app. Legacy `armeabi`, `x86` and RTMP libraries are unchanged. See the [dependency guide](DEPENDENCIES_EN.md) for size changes and module selection.
+2. **HLS** playlists without a `.m3u8` or `.m3u` extension should use `Content-Type: application/vnd.apple.mpegurl`. FFmpeg 6 can fail to detect extensionless playlists served as `application/octet-stream`. For HTTPS server authentication, set FORMAT `tls_verify=1` and supply a trusted PEM `ca_file`. Verification still defaults to 0.
+3. **MP4/MOV rotation** depends on stream probing for display matrices. Keep the default PLAYER option `find_stream_info=1`. With probing disabled, rotation can be reported as 0°.
+4. **Known issue** [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) tracks an integer-sample calculation in SoundTouch that may affect audio splice points at software playback rates. It reproduces on both the previous and current source and is separate from the timestamp fix in #4275.
+
+#### Verification
+
+The GSY manager and final native libraries passed 19 checks per ABI on an Android 13 device running ARM64 and ARMv7 processes. Tests covered seek and completion, speed, AudioTrack reopen, default MP4 rotation, HTTP, HTTPS, HLS, four RTSP redirect stages and network timeout. Java, Cast and Compose passed 52 test executions across Debug and Release. All 48 session checks passed. The signed Release APK passed the 16 KiB ZIP alignment check. Device playback used muted audio without a rendering surface. This run did not assess audible quality, rendered frames, x86_64 runtime or a 16 KiB device.
+
+See the [native manifest and validation scope](IJK_FFMPEG6_NATIVE.md), [build instructions](BUILD_SO_EN.md) and [full comparison](https://github.com/CarGuo/GSYVideoPlayer/compare/v14.1.0...v15.0.0).
+
 ### v14.1.0 (2026-11-11)
 
-This release covers the matched IJK native-library updates and two Compose playback-state fixes in `v14.0.0..v14.1.0`. Current dependency examples use `14.1.0`; the FFmpeg **n5.1.10** / OpenSSL **3.5.9** baseline and default ABI selection are unchanged.
+This release covers the matched IJK native-library updates and two Compose playback-state fixes in `v14.0.0..v14.1.0`. This version uses `14.1.0`; the FFmpeg **n5.1.10** / OpenSSL **3.5.9** baseline and default ABI selection are unchanged.
 
 #### IJK three-ABI native libraries
 
-- Synchronize matched `libijkffmpeg.so` / `libijkplayer.so` / `libijksdl.so` tuples in `gsyvideoplayer-ex_so` and standalone arm64 / armv7a / x64 modules. Both copies of each ABI are byte-identical; see the [native-library guide](IJK_THREE_ABI_SO_UPDATE.md) for all nine hashes and pinned source identities.
+- Synchronize matched `libijkffmpeg.so` / `libijkplayer.so` / `libijksdl.so` tuples in `gsyvideoplayer-ex_so` and standalone arm64 / armv7a / x64 modules. Both copies of each ABI are byte-identical; see the [native-library guide](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md) for all nine hashes and pinned source identities.
 - Repair H.264 visible-size propagation on MediaCodec output-format events, including crop-only and single-axis changes. This requires a device-provided format event; it does not recreate the decoder.
 - Add the opt-in PLAYER `mediacodec-h264-crop-workaround`, **disabled by default (0)**. For supported H.264 SPS/PPS+IDR crop transitions, drain the old decoder generation, recreate and replay once. Scope is a bounded H.264 subset on asynchronous MediaCodec input; HEVC, software decoding and synchronous input are excluded. Existing `mediacodec-handle-resolution-change=1` can remain enabled.
 - Repair asynchronous MediaCodec EOS input waiting: allow output to progress while EOS waits for an input slot, instead of holding the output codec mutex and blocking drain. This applies automatically, including AVC/HEVC with the crop option disabled, without changing synchronous input or default options.
@@ -26,7 +49,7 @@ On 2026-11-11, Java, cast and Compose Debug/Release unit tests passed in **52 ex
 
 All new speed regressions fail on the original code; three lifecycle issue regressions fail before the fix, while the two compatibility cases pass before and after it.
 
-All nine files in the current three-ABI bundle were checked against their matched hashes, with aggregate and standalone ABI copies identical. This round did not repeat device playback verification on these final bytes; the v14.0.0 device results below and earlier candidate-library records do not qualify this bundle. Option scope, source pins and file hashes are recorded in the [native-library guide](IJK_THREE_ABI_SO_UPDATE.md).
+All nine files in the current three-ABI bundle were checked against their matched hashes, with aggregate and standalone ABI copies identical. This round did not repeat device playback verification on these final bytes; the v14.0.0 device results below and earlier candidate-library records do not qualify this bundle. Option scope, source pins and file hashes are recorded in the [native-library guide](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md).
 
 ### v14.0.0 (2026-10-10)
 

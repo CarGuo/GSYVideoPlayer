@@ -1,59 +1,53 @@
-# IJK / FFmpeg 5 native builds
-
-> **Current source:** for FFmpeg n6.1.7 + OpenSSL 3.5.10, use the [IJK FFmpeg 6 build lane](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md) and [three-ABI manifest](IJK_FFMPEG6_NATIVE.md). The instructions below are the historical v14.1.0 / FFmpeg 5 build.
+# v15.0.0 IJK / FFmpeg 6 native builds
 
 [中文](BUILD_SO.md)
 
-> The current three-ABI bundle includes output sizing, H.264 crop and EOS repairs, pinned to merged source `df9e456a`. See the [native-library guide](IJK_THREE_ABI_SO_UPDATE.md) for options, HTTPS/TLS policy, 16 KiB packaging and matching hashes. Use the FFmpeg 5 / NDK r22b build entry below instead of the old FFmpeg 4 / NDK r10-r13 tutorial.
+For a standard integration, choose the aggregate or standalone ABI modules in the [dependency guide](DEPENDENCIES_EN.md). Use the sources and tools below to customize codecs or build the native libraries yourself. The [three-ABI manifest](IJK_FFMPEG6_NATIVE.md) lists the SHA-256 hashes of the files in GSYVideoPlayer.
 
-## Source and toolchain identity
+## Sources and toolchains
 
-- IJK integration: [df9e456a4ef4c770bc97bb179d58a0cf9d529011](https://github.com/CarGuo/ijkplayer/commit/df9e456a4ef4c770bc97bb179d58a0cf9d529011).
-- FFmpeg: [0c8735b51d29dbc74e18c235246d5230bd5db989](https://github.com/CarGuo/FFmpeg/commit/0c8735b51d29dbc74e18c235246d5230bd5db989), **n5.1.10** plus seven IJK integration patches.
-- OpenSSL **3.5.9**: `45e844fa2a14ec92d146bd8f5778ac130b6625fb`. Initialization also pins libyuv / SoundTouch.
-- Build environment: Linux x86_64, Android NDK **22.1.7171670 (r22b)**, Bash, Git, Perl, GNU Make, sha256sum, NASM or YASM. Qualify other hosts separately rather than applying historical manual NDK edits.
+- The [IJK build at `4af4d9f9`](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/compile-ffmpeg6.sh) includes the AudioTrack large-buffer and SoundTouch timestamp-jitter fixes. Skip the old patches when building v15.
+- The [initializer](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/init-android-ffmpeg6.sh) pins [FFmpeg n6.1.7 with IJK patches at `7b4aad19`](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4), [OpenSSL 3.5.10 at `938b2b47`](https://github.com/openssl/openssl/commit/938b2b47eb2a7c2d12fd0f23aa14b560249883ca), libyuv and SoundTouch.
+- Use Linux x86_64 with Bash, Git, Perl, GNU Make, `sha256sum`, `strings` and the Android NDKs below. The x86_64 build also requires NASM or YASM.
 
-## Build in a new directory
+| Argument | Android ABI | NDK version | Native API | ELF alignment | Standalone GSY module |
+| --- | --- | --- | --- | --- | --- |
+| `arm64` | `arm64-v8a` | r28c · 28.2.13676358 | 21 | 16 KiB | `gsyVideoPlayer-armv64` |
+| `armv7a` | `armeabi-v7a` | r22b · 22.1.7171670 | 16 | 4 KiB | `gsyVideoPlayer-armv7a` |
+| `x86_64` | `x86_64` | r28c · 28.2.13676358 | 21 | 16 KiB | `gsyVideoPlayer-x86_64` |
 
-Use `init-android-ffmpeg5.sh`, rather than the historical `init-android.sh` / `init-android-openssl.sh`. A new directory avoids replacing old dependencies. The initializer checks immutable commits and already-integrated patches without applying them again.
+The API levels in the table apply to native compilation. The GSY Java core still requires API 23. Legacy `armeabi`, `x86` and the separate RTMP module are outside this build.
 
-```sh
-git clone --branch ffmpeg-5.0 https://github.com/CarGuo/ijkplayer.git ijkplayer-ffmpeg5-v14
-cd ijkplayer-ffmpeg5-v14
-git checkout --detach df9e456a4ef4c770bc97bb179d58a0cf9d529011
-./init-android-ffmpeg5.sh
+## Build in a fresh directory
 
-export ANDROID_NDK=/absolute/path/to/android-ndk-r22b
-export FFMPEG5_SOURCE="$PWD/extra/ffmpeg5"
-export OPENSSL_SOURCE="$PWD/extra/openssl-3.5.9"
+Set `ANDROID_HOME` and install both NDKs under its `ndk/` directory. Start in a fresh directory. The script checks the source and NDK versions and refuses to overwrite an existing `output/` directory. It initializes dependencies and builds FFmpeg, player and SDL together.
+
+```bash
+set -euo pipefail
+git init -q ijkplayer-ffmpeg6-v15
+cd ijkplayer-ffmpeg6-v15
+git fetch --depth 1 https://github.com/CarGuo/ijkplayer.git 4af4d9f9712efac867eef7de28372c7676335388
+git checkout --detach FETCH_HEAD
 
 for abi in arm64 armv7a x86_64; do
-  android/contrib/compile-ffmpeg5.sh "$abi" || exit
-  (cd android && ./compile-ijk.sh "$abi") || exit
+  case "$abi" in
+    armv7a) export ANDROID_NDK="$ANDROID_HOME/ndk/22.1.7171670" ;;
+    *)      export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" ;;
+  esac
+  android/contrib/compile-ffmpeg6.sh "$abi"
+  (
+    cd "android/contrib/build/ffmpeg6-$abi/output"
+    tail -n 3 build-manifest.txt | sha256sum -c -
+  )
 done
 ```
 
-The builder explicitly selects `config/module-lite-more.sh`, shared by the three migrated standalone ABIs and `ex_so`. `FFMPEG5_SOURCE_REPOSITORY` may select a local repository/bundle containing the exact pin; it does not allow another revision or remove dependency pin/cache requirements.
+`build-manifest.txt` records the source commits, configuration and SHA-256 hashes for all three files in this build. The last step checks the local files against that manifest. A rebuild can differ byte for byte from the files in GSYVideoPlayer. To customize the build, edit the [per-ABI flags](https://github.com/CarGuo/ijkplayer/tree/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6). The script requires tracked files to match the current commit. See the [codec guide](DECODERS_EN.md) for examples.
 
-OpenSSL adds `-fno-unroll-loops` only for ARMv7 with Clang 11 and binds it into the TLS cache identity, repairing certificate-loading code generation. ARM64/x86_64 receive no ABI-specific extra flag; upstream OpenSSL source is unchanged. Do not substitute an old TLS cache for rebuilt libraries.
+## Replace and package the libraries
 
-## Replace matched tuples and verify
+1. For each ABI, take `libijkffmpeg.so`, `libijkplayer.so` and `libijksdl.so` from the same `output/` directory. Update `src/main/jniLibs/<Android ABI>/` in both the standalone module above and `gsyVideoPlayer-ex_so`. Compare the SHA-256 hashes of the two copies. Include only one set per ABI in an app.
+2. Preserve local binding of internal FFmpeg symbols (`-Bsymbolic`), static OpenSSL settings (`no-shared no-module no-dso`) and the ARMv7 `-fno-unroll-loops` flag. The script also checks OpenSSL runtime paths to keep temporary build directories out of the device configuration.
+3. Check 64-bit ELF LOAD alignment and ZIP alignment of uncompressed libraries in the final APK separately. Use `zipalign -c -P 16 -v 4 app-release.apk` from Android SDK Build Tools to check the APK. For an AAB, also inspect the generated APKs.
 
-| Build argument | Android ABI | GSY standalone module |
-| --- | --- | --- |
-| `arm64` | `arm64-v8a` | `gsyVideoPlayer-armv64` (artifact: `gsyvideoplayer-arm64`) |
-| `armv7a` | `armeabi-v7a` | `gsyVideoPlayer-armv7a` |
-| `x86_64` | `x86_64` | `gsyVideoPlayer-x86_64` (artifact: `gsyvideoplayer-x64`) |
-
-Replace `libijkffmpeg.so`, `libijkplayer.so` and `libijksdl.so` together for each ABI, in both `gsyVideoPlayer-ex_so/src/main/jniLibs/<abi>` and the corresponding standalone module. Do not mix old player/SDL libraries with a new FFmpeg library. Legacy `armeabi` / `x86` and RTMP libraries are outside this tuple.
-
-ARM64/x86_64 16 KiB ELF alignment and APK packaging alignment need separate inspection; neither qualifies 16 KiB-page device runtime. The Java core requires API 23, independent of the lower ABI-specific native build floors.
-
-
-## Historical references
-
-- [FFmpeg n4.3 / NDK r22 patches](../16kpatch/README.md): reproduce older artifacts, not this FFmpeg 5 release.
-- [The v13.2.1 build tutorial](https://github.com/CarGuo/GSYVideoPlayer/blob/v13.2.1/doc/BUILD_SO_EN.md): historical toolchains and APIs.
-
-
-For custom formats, TLS policy and license requirements, use the [pinned source build guide](https://github.com/CarGuo/ijkplayer/blob/df9e456a4ef4c770bc97bb179d58a0cf9d529011/doc/FFMPEG5.md).
+See the [IJK FFmpeg 6 guide](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/doc/FFMPEG6.md) for build details and license links. For older builds, refer to the [v14.1.0 FFmpeg 5 guide](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/BUILD_SO_EN.md) or the [historical FFmpeg 4.3 patch](../16kpatch/README.md).

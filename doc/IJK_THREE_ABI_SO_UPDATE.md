@@ -1,6 +1,6 @@
 # IJK native libraries: crop, EOS, SoundTouch, HTTPS and 16 KiB
 
-> The source pins and hashes below describe the previous FFmpeg 5 bundle. See the [current FFmpeg 6 three-ABI manifest](IJK_FFMPEG6_NATIVE.md).
+> Historical FFmpeg 5 record after #4273 and #4275. For v15, use the [FFmpeg 6 manifest](IJK_FFMPEG6_NATIVE.md) and [build guide](BUILD_SO_EN.md). The v15 source already includes both audio fixes. For the original v14.1.0 hashes, use the [tagged guide](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md).
 
 The ARM64, ARMv7 and x86_64 native bundles include the three MediaCodec repairs below. MediaCodec baseline: [CarGuo/ijkplayer `df9e456a4ef4c770bc97bb179d58a0cf9d529011`](https://github.com/CarGuo/ijkplayer/commit/df9e456a4ef4c770bc97bb179d58a0cf9d529011).
 

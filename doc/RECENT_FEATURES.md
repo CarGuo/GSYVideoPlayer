@@ -20,6 +20,12 @@
 | 折叠屏 | XML / Compose 折叠屏入口 | `FoldDetailActivity`、`FoldComposeActivity` | FLAT / BOOK / TABLETOP、铰链与全屏；Compose 共 25 项。 |
 | Compose 状态与显示比例 | 完整控件 / 缓存 Demo | `GSYPlayerController` | 资源释放、缓冲轮询与比例 API，见 COMPOSE_USE.md。 |
 
+## v15.0.0 IJK
+
+- **IJK** 的 arm64-v8a、armeabi-v7a 和 x86_64 升级到 FFmpeg n6.1.7 与 OpenSSL 3.5.10。请成套更新 player、SDL 和 FFmpeg。
+- 保留 RTSP 建连阶段的重定向处理，修复 AudioTrack 重开时因大缓冲导致的无声，以及小幅时间戳抖动引发的 SoundTouch 反复刷新。
+- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见[迁移说明和验证范围](UPDATE_VERSION.md#v1500-2026-12-16)及 [SoundTouch 已知问题 #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280)。
+
 ## v14.1.0 状态修复
 
 - `GSYPlayerController` 的 `snapshot.speed` / `stateFlow.speed` 与当前 host 配置同源，新 `setUp` 跟随本次 builder 的倍速（#4267）。
@@ -98,7 +104,7 @@ LUT 的三张示例 PNG 在 [app/src/main/assets/lut](../app/src/main/assets/lut
 
 ## v14.0.0 原生播放与构建
 
-FFmpeg n5.1.10 / OpenSSL 3.5.9 的音频、Codec2、RTSP 与 TLS/HLS 修复、默认三 ABI 迁移和 Gradle/AGP/R8 升级见 [完整更新说明](UPDATE_VERSION.md#v1400-2026-10-10)。当前 ARMv7 TLS 崩溃已修复，最终结果和所有 27 条提交见 [发布核对记录](V14_RELEASE_REVIEW.md)。构建与验证边界应按当前库身份判断。
+FFmpeg n5.1.10 / OpenSSL 3.5.9 的音频、Codec2、RTSP 与 TLS/HLS 修复、默认三 ABI 迁移和 Gradle/AGP/R8 升级见 [完整更新说明](UPDATE_VERSION.md#v1400-2026-10-10)。v14.0.0 的 ARMv7 TLS 崩溃已修复，当时的结果和所有 27 条提交见 [发布核对记录](V14_RELEASE_REVIEW.md)。构建与验证边界应按当前库身份判断。
 
 ## WebVTT 进度条预览
 
@@ -292,7 +298,7 @@ Demo：`MainActivity` 底部有独立"投屏 Demo"入口 `CastDemoActivity`，�
 - `getPositionInfo` / `getTransportInfo` 回填真实进度状态，sender 端 1Hz 轮询看到的进度就是远端真实播放位置。
 - Service ↔ Activity 通过 `setPackage` 私有广播（`ACTION_STATE_READY` / `ACTION_STATE_STOPPED` / `ACTION_STATE_ERROR`）同步状态；Android 13+ 已适配 `RECEIVER_NOT_EXPORTED`。
 
-依赖开关：需要 DLNA 时添加 `io.github.carguo:gsyvideoplayer-cast:14.1.0`；该 artifact
+依赖开关：需要 DLNA 时添加 `io.github.carguo:gsyvideoplayer-cast:15.0.0`；该 artifact
 统一传递 jUPnP/Jetty，并声明真实 `minSdk 26`。默认播放器不含 Jetty，最低版本保持 API 23
 （详见 [DEPENDENCIES.md](DEPENDENCIES.md)）。
 

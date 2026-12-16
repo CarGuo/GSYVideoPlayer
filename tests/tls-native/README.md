@@ -1,5 +1,7 @@
 # Native TLS / HLS regression and v14.0.0 release results
 
+For FFmpeg 6, see the [v15 source pins, native hashes and device coverage](../../doc/IJK_FFMPEG6_NATIVE.md). The results below describe the v14 library set.
+
 The ARMv7 certificate-loading crash found during the initial review is **fixed in v14.0.0**. The final tuples pass independent CA loading and 15 playback checks per ABI on the originally affected Redmi device. Historical failures below identify older libraries or deliberate original-library controls; they are not the current release gate. See the [complete release audit](../../doc/V14_RELEASE_REVIEW.md).
 
 ## Released v14.0.0 source and library identity

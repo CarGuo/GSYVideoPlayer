@@ -7,7 +7,7 @@ using Android/player stubs, not an Android build or device RTSP runtime result.
 The separate, narrowly scoped emulator evidence is in
 [the pinned IJK integration record](https://github.com/CarGuo/ijkplayer/blob/a599f60268312f3093d6f0ca165a3d06c76970cb/doc/FFMPEG5.md#historical-emulator-evidence-2026-10-05).
 
-Current ARMv7/ARM64 native playback and release-build results are separate from this host gate; see [V14_RELEASE_REVIEW.md](../../doc/V14_RELEASE_REVIEW.md).
+For Android playback coverage, see the [v15 IJK manifest](../../doc/IJK_FFMPEG6_NATIVE.md) and the [v14.0.0 release audit](../../doc/V14_RELEASE_REVIEW.md).
 
 ## Run against a checkout
 

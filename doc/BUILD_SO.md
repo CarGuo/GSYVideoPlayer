@@ -1,59 +1,53 @@
-# IJK / FFmpeg 5 原生库构建
-
-> **当前源码：** FFmpeg n6.1.7 + OpenSSL 3.5.10 请使用[IJK FFmpeg 6 构建入口](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md)和 [三 ABI 产物清单](IJK_FFMPEG6_NATIVE.md)。下面保留 v14.1.0 / FFmpeg 5 历史构建说明。
+# v15.0.0 IJK / FFmpeg 6 原生库构建
 
 [English](BUILD_SO_EN.md)
 
-> 当前三 ABI 原生库包含输出尺寸、H.264 crop 和 EOS 三轮修复，固定源码为已合并提交 `df9e456a`。功能选项、HTTPS/TLS、16 KiB 打包要求和配套哈希见[原生库说明](IJK_THREE_ABI_SO_UPDATE.md)。使用下列 FFmpeg 5 / NDK r22b 构建入口，不沿用旧 FFmpeg 4 / NDK r10-r13 教程。
+直接接入 GSYVideoPlayer 时，按[依赖说明](DEPENDENCIES.md)选择整包或独立 ABI 模块即可。需要定制编解码器或自行构建时，使用下面的固定源码和工具链。仓库内原生库的 SHA-256 见[三 ABI 清单](IJK_FFMPEG6_NATIVE.md)。
 
-## 固定源码与工具
+## 源码和工具链
 
-- IJK 构建集成：[df9e456a4ef4c770bc97bb179d58a0cf9d529011](https://github.com/CarGuo/ijkplayer/commit/df9e456a4ef4c770bc97bb179d58a0cf9d529011)。
-- FFmpeg：[0c8735b51d29dbc74e18c235246d5230bd5db989](https://github.com/CarGuo/FFmpeg/commit/0c8735b51d29dbc74e18c235246d5230bd5db989)，基线 **n5.1.10**，七个 IJK 集成补丁。
-- OpenSSL **3.5.9**：`45e844fa2a14ec92d146bd8f5778ac130b6625fb`；初始化脚本同时固定 libyuv / SoundTouch。
-- 构建环境： Linux x86_64、Android NDK **22.1.7171670（r22b）**、Bash、Git、Perl、GNU Make、sha256sum、NASM 或 YASM。不沿用旧 macOS 手工修改 NDK 的教程。
+- [IJK 构建脚本 `4af4d9f9`](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/compile-ffmpeg6.sh) 已包含 AudioTrack 大缓冲和 SoundTouch 时间戳抖动修复。无需再给 v15 源码套用旧版补丁。
+- [初始化脚本](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/init-android-ffmpeg6.sh) 固定了 [FFmpeg n6.1.7 + IJK 集成补丁 `7b4aad19`](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4)、[OpenSSL 3.5.10 `938b2b47`](https://github.com/openssl/openssl/commit/938b2b47eb2a7c2d12fd0f23aa14b560249883ca)、libyuv 和 SoundTouch。
+- 在 Linux x86_64 上准备 Bash、Git、Perl、GNU Make、`sha256sum`、`strings` 和下表中的 Android NDK。构建 x86_64 还需要 NASM 或 YASM。
+
+| 构建参数 | Android ABI | NDK 版本 | 原生 API | ELF 页对齐 | GSY 独立模块 |
+| --- | --- | --- | --- | --- | --- |
+| `arm64` | `arm64-v8a` | r28c · 28.2.13676358 | 21 | 16 KiB | `gsyVideoPlayer-armv64` |
+| `armv7a` | `armeabi-v7a` | r22b · 22.1.7171670 | 16 | 4 KiB | `gsyVideoPlayer-armv7a` |
+| `x86_64` | `x86_64` | r28c · 28.2.13676358 | 21 | 16 KiB | `gsyVideoPlayer-x86_64` |
+
+表中的 API 用于编译原生库。GSY Java 核心最低仍为 API 23。旧 `armeabi`、`x86` 和独立 RTMP 模块不在这套构建中。
 
 ## 在新目录构建
 
-初始化入口是 `init-android-ffmpeg5.sh`，不是历史 `init-android.sh` / `init-android-openssl.sh`。使用新目录避免覆盖既有旧依赖；脚本会校验固定提交与已集成补丁，不重复应用补丁。
+以下命令假定已设置 `ANDROID_HOME`，两套 NDK 均安装在其 `ndk/` 目录中。请使用全新目录，脚本会校验源码和 NDK 版本，拒绝覆盖已有的 `output/`。构建脚本会自动初始化依赖并编译 FFmpeg、player 和 SDL。
 
-```sh
-git clone --branch ffmpeg-5.0 https://github.com/CarGuo/ijkplayer.git ijkplayer-ffmpeg5-v14
-cd ijkplayer-ffmpeg5-v14
-git checkout --detach df9e456a4ef4c770bc97bb179d58a0cf9d529011
-./init-android-ffmpeg5.sh
-
-export ANDROID_NDK=/absolute/path/to/android-ndk-r22b
-export FFMPEG5_SOURCE="$PWD/extra/ffmpeg5"
-export OPENSSL_SOURCE="$PWD/extra/openssl-3.5.9"
+```bash
+set -euo pipefail
+git init -q ijkplayer-ffmpeg6-v15
+cd ijkplayer-ffmpeg6-v15
+git fetch --depth 1 https://github.com/CarGuo/ijkplayer.git 4af4d9f9712efac867eef7de28372c7676335388
+git checkout --detach FETCH_HEAD
 
 for abi in arm64 armv7a x86_64; do
-  android/contrib/compile-ffmpeg5.sh "$abi" || exit
-  (cd android && ./compile-ijk.sh "$abi") || exit
+  case "$abi" in
+    armv7a) export ANDROID_NDK="$ANDROID_HOME/ndk/22.1.7171670" ;;
+    *)      export ANDROID_NDK="$ANDROID_HOME/ndk/28.2.13676358" ;;
+  esac
+  android/contrib/compile-ffmpeg6.sh "$abi"
+  (
+    cd "android/contrib/build/ffmpeg6-$abi/output"
+    tail -n 3 build-manifest.txt | sha256sum -c -
+  )
 done
 ```
 
-构建脚本明确选择 `config/module-lite-more.sh`，当前三 ABI 的独立库与 `ex_so` 使用同一配置。可通过 `FFMPEG5_SOURCE_REPOSITORY` 指定包含固定 FFmpeg 提交的本地仓库或 bundle；这不允许换用任意提交，其他依赖仍需固定源码或缓存。
+`build-manifest.txt` 记录本次构建的源码提交、配置和三份库的 SHA-256。最后一步核对本地输出与本地清单。重新构建的文件可能与 GSY 仓库内的文件有字节差异。定制时修改[对应 ABI 的配置](https://github.com/CarGuo/ijkplayer/tree/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6)，脚本要求已跟踪文件与当前提交一致。选项示例见[编解码配置](DECODERS.md)。
 
-OpenSSL 的 ARMv7 / Clang 11 构建包含 `-fno-unroll-loops` 并将选项纳入 TLS 缓存标识，这是证书加载崩溃的编译修复；ARM64/x86_64 不添加这一 ABI 专用选项，OpenSSL 上游源码不改。不要复用旧 TLS 缓存替代新库。
+## 成套替换和打包
 
-## 成套替换与打包
+1. 每个 ABI 从同一个 `output/` 取出 `libijkffmpeg.so`、`libijkplayer.so` 和 `libijksdl.so`。同步更新表中独立模块和 `gsyVideoPlayer-ex_so` 的 `src/main/jniLibs/<Android ABI>/`，核对两处文件的 SHA-256。应用只引入一套对应 ABI 的库。
+2. 保留 FFmpeg 内部符号本地绑定（`-Bsymbolic`）、OpenSSL 静态构建（`no-shared no-module no-dso`）和 ARMv7 的 `-fno-unroll-loops`。脚本还会检查 OpenSSL 运行路径，避免将主机构建临时目录带到设备上。
+3. 分别检查 64 位 ELF 的 LOAD 对齐和最终 APK 内未压缩原生库的 ZIP 对齐。可用 Android SDK Build Tools 的 `zipalign -c -P 16 -v 4 app-release.apk` 检查 APK。使用 AAB 时也要核对生成的 APK。
 
-| 构建参数 | Android ABI | GSY 独立模块 |
-| --- | --- | --- |
-| `arm64` | `arm64-v8a` | `gsyVideoPlayer-armv64`（artifact 为 `gsyvideoplayer-arm64`） |
-| `armv7a` | `armeabi-v7a` | `gsyVideoPlayer-armv7a` |
-| `x86_64` | `x86_64` | `gsyVideoPlayer-x86_64`（artifact 为 `gsyvideoplayer-x64`） |
-
-每个 ABI 一起替换 `libijkffmpeg.so`、`libijkplayer.so`、`libijksdl.so`，同步到 `gsyVideoPlayer-ex_so/src/main/jniLibs/<abi>` 和独立模块对应目录。不能只更新 FFmpeg 库或混入旧 player/SDL。旧 `armeabi` / `x86` 与 RTMP 库不属于这套构建。
-
-ARM64/x86_64 的 16 KiB ELF 对齐需要静态检查与 APK 打包对齐检查；这些结果不能代替 16 KiB 页设备运行。当前 Java 核心最低 API 23，原生构建保留的 ABI API floor 不等于整套播放器支持旧 Android API。
-
-
-## 历史构建参考
-
-- [FFmpeg n4.3 / NDK r22 补丁](../16kpatch/README.md)：旧产物复现，不适用于本版 FFmpeg 5。
-- [v13.2.1 时的旧构建教程](https://github.com/CarGuo/GSYVideoPlayer/blob/v13.2.1/doc/BUILD_SO.md)：保留历史环境和旧 API 参考。
-
-
-自定义格式、TLS选项和许可证要求见[固定源码构建指南](https://github.com/CarGuo/ijkplayer/blob/df9e456a4ef4c770bc97bb179d58a0cf9d529011/doc/FFMPEG5.md)。
+构建细节和许可证入口见 [IJK FFmpeg 6 指南](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/doc/FFMPEG6.md)。复现旧版请参阅 [v14.1.0 的 FFmpeg 5 指南](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/BUILD_SO.md) 或 [FFmpeg 4.3 历史补丁](../16kpatch/README.md)。

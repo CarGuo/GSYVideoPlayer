@@ -532,6 +532,10 @@ GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 
 ```
 
+### v15.0.0 IJK 接入
+
+所有 GSY 模块统一版本，每种 ABI 的三份原生库成套更新。无后缀 HLS 播放列表和 MP4 旋转信息的处理见[迁移说明](UPDATE_VERSION.md#v1500-2026-12-16)。
+
 ### v14.0.0 接入更新
 
 - `滤镜` Demo 增加多 pass 高斯、金字塔模糊、Bloom、LUT、美颜、Glitch/CRT/老电视干扰。多 pass 使用 `GSYVideoGLViewMultiPassRender` + `setCustomGLRenderer`，LUT/单 pass 使用 `setEffectFilter`；[完整示例](RECENT_FEATURES.md)。
@@ -572,7 +576,7 @@ DLNA/UPnP 投屏 API：
 
 ```java
 // build.gradle：只有需要投屏时才添加，真实 minSdk 为 26
-// implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+// implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 
 // 1. 核心只提供协议无关 SPI；DLNA Provider 来自可选 cast module
 CastCapability cast = GSYVideoManager.instance().getCastCapability();

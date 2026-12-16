@@ -2,13 +2,36 @@
 
 **[Click to see the English version](UPDATE_VERSION_EN.md)**
 
+### v15.0.0 (2026-12-16)
+
+本次大版本将 IJK 升级到 **FFmpeg n6.1.7 和 OpenSSL 3.5.10**。从 `v14.1.0` 升级时，将所有 GSY 模块统一到 `15.0.0`。Java、Compose API、内核选择和最低 Android 版本保持不变。
+
+#### 原生库变化
+
+- [#4273](https://github.com/CarGuo/GSYVideoPlayer/pull/4273) 修复 AudioTrack 重开时因内部记录容量不足而放弃音轨的问题。按协商结果分配记录空间，最多 131,072 项，不改变系统缓冲大小或音频路由。
+- [#4275](https://github.com/CarGuo/GSYVideoPlayer/pull/4275) 避免小幅 AAC 时间戳舍入误差反复刷新 SoundTouch。拖动、格式切换和真正的时间戳跳变仍会重置处理状态。
+- [#4278](https://github.com/CarGuo/GSYVideoPlayer/pull/4278) 和 [#4279](https://github.com/CarGuo/GSYVideoPlayer/pull/4279) 同步三种架构的 FFmpeg、player 和 SDL，保留以上音频修复。最终构建恢复 RTSP 首次连接时 OPTIONS、DESCRIBE、SETUP、PLAY 的重定向和超时、中断处理，恢复 FFmpeg 内部符号本地绑定和 OpenSSL 静态构建配置，移除运行路径中的主机构建目录。
+
+#### 升级前检查
+
+1. 默认整包包含 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`。分模块接入请选择 `ex_so` 或所需独立 ABI，移除应用中残留的旧版库。旧 `armeabi`、`x86` 和 RTMP 沿用原有实现。体积增量和选型见[依赖指南](DEPENDENCIES.md)。
+2. **HLS** 播放列表地址没有 `.m3u8` 或 `.m3u` 后缀时，请让服务器返回 `Content-Type: application/vnd.apple.mpegurl`。返回 `application/octet-stream` 可能导致 FFmpeg 6 无法自动识别。需要验证 HTTPS 服务端时，显式设置 FORMAT `tls_verify=1` 和可信 PEM 文件 `ca_file`，默认仍为 0。
+3. **MP4/MOV 旋转** 请保留 PLAYER 默认值 `find_stream_info=1`。关闭流探测后，带显示矩阵的视频可能返回 0°。
+4. **已知问题** [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) 跟踪旧版和本版都能复现的 SoundTouch 整数采样计算异常，可能影响软件倍速的拼接点。此问题与 #4275 的时间戳抖动修复相互独立。
+
+#### 验证范围
+
+Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加载最终原生库，每种架构 19 项通过。覆盖拖动与结束、倍速、AudioTrack 重开、MP4 默认旋转、HTTP、HTTPS、HLS、RTSP 四阶段重定向和网络超时。Java、Cast、Compose 的 Debug 与 Release 单测共 52 次执行通过，48 项会话回归通过。签名 Release APK 通过 16 KiB ZIP 对齐检查。真机测试静音且未绑定渲染表面，未评估听感和实际画面，也未在 x86_64 或 16 KiB 页设备上运行。
+
+源码、文件哈希与验证范围见[三 ABI 清单](IJK_FFMPEG6_NATIVE.md)。如需定制，请按[构建指南](BUILD_SO.md)成套重编。查看[全部变更](https://github.com/CarGuo/GSYVideoPlayer/compare/v14.1.0...v15.0.0)。
+
 ### v14.1.0 (2026-11-11)
 
-本版覆盖 `v14.0.0..v14.1.0` 的 IJK 成套原生库更新及两个 Compose 播控修复。当前依赖版本统一为 `14.1.0`；FFmpeg **n5.1.10**、OpenSSL **3.5.9** 和默认 ABI 组合保持不变。
+本版覆盖 `v14.0.0..v14.1.0` 的 IJK 成套原生库更新及两个 Compose 播控修复。当时的依赖版本统一为 `14.1.0`；FFmpeg **n5.1.10**、OpenSSL **3.5.9** 和默认 ABI 组合保持不变。
 
 #### IJK 三 ABI 原生库
 
-- `gsyvideoplayer-ex_so` 与独立 arm64 / armv7a / x64 模块同步成套 `libijkffmpeg.so` / `libijkplayer.so` / `libijksdl.so`，同一 ABI 的两份产物字节一致；当前九库哈希与固定源码对应关系见 [原生库说明](IJK_THREE_ABI_SO_UPDATE.md)。
+- `gsyvideoplayer-ex_so` 与独立 arm64 / armv7a / x64 模块同步成套 `libijkffmpeg.so` / `libijkplayer.so` / `libijksdl.so`，同一 ABI 的两份产物字节一致；当前九库哈希与固定源码对应关系见 [原生库说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md)。
 - 修复 MediaCodec 输出格式事件中的 H.264 可见尺寸传播，覆盖 crop-only 和单轴尺寸变化；该修复依赖设备实际发出输出格式事件，不会自行重建解码器。
 - 新增可选 PLAYER `mediacodec-h264-crop-workaround`，**默认 0 关闭**。在受支持的 H.264 SPS/PPS+IDR crop 变化下，排空旧解码器代、重建并重放一次；仅适用于受限 H.264 输入的异步 MediaCodec 路径，不适用于 HEVC、软件解码或同步输入。既有 `mediacodec-handle-resolution-change=1` 可保留。
 - 修复异步 MediaCodec 的 EOS 输入等待：等待输入槽位时允许输出继续推进，避免占用输出 codec 互斥锁阻塞排空。该修复自动生效，也适用于关闭 crop 选项时的 AVC/HEVC，不改变同步输入路径或默认选项。
@@ -26,7 +49,7 @@
 
 新增倍速用例在旧代码全部失败；新增生命周期用例中的 3 条问题回归在旧代码失败，2 条兼容性用例在修复前后通过。
 
-当前三 ABI 共九个库文件已核对成套哈希，聚合模块与独立 ABI 模块的对应文件一致。本轮未对这些最终字节重新进行真机播放验证；下方 v14.0.0 的设备结果和早期候选库记录不能替代本版原生库实机验证。选项范围、源码固定点和文件哈希见 [原生库说明](IJK_THREE_ABI_SO_UPDATE.md)。
+当前三 ABI 共九个库文件已核对成套哈希，聚合模块与独立 ABI 模块的对应文件一致。本轮未对这些最终字节重新进行真机播放验证；下方 v14.0.0 的设备结果和早期候选库记录不能替代本版原生库实机验证。选项范围、源码固定点和文件哈希见 [原生库说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md)。
 
 ### v14.0.0 (2026-10-10)
 

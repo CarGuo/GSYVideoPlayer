@@ -19,7 +19,7 @@
 | v14 多 pass / LUT / 动态滤镜 | Render 层 | GL 线程管理 FBO、多尺寸 pass、额外纹理与 uTime；Demo 显式启用 GL 并恢复原配置。 |
 | v14 折叠屏 | Demo / View / Compose UI 层 | WindowManager 提供姿态；XML 全屏克隆布局、Compose 稳定 Layout 与铰链分隔由 Demo 管理。 |
 | v14 会话隔离 | Manager 层 | 播放器实例 + 会话代次约束回调、已排队消息和超时，内核工作留在原工作线程。 |
-| v14 FFmpeg / TLS / 音频 | IJK Native 层 | 三 ABI 成套库承载协议、音频时钟/倍速和 TLS 修复；Java Codec2 selector 提供平台解码器选择。 |
+| v15 IJK 原生库 | IJK Native 层 | 三 ABI 统一使用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，保留音频时钟、倍速和 RTSP 处理。源码及哈希见[原生库清单](IJK_FFMPEG6_NATIVE.md)。 |
 | v14 Compose 释放/缓冲/比例 | Controller + View 层 | detach 与 dispose 分离，合并轮询缓冲并公开显示比例刷新 API。 |
 
 更多入口、API 和回归说明见 [RECENT_FEATURES.md](RECENT_FEATURES.md)。
@@ -31,8 +31,8 @@
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                      Git Tag 触发                            │
-│                   git tag v14.1.0                           │
-│                git push origin v14.1.0                      │
+│                   git tag v15.0.0                           │
+│                git push origin v15.0.0                      │
 └─────────────────┬───────────────────────────┬───────────────┘
                   │                           │
     ┌─────────────▼─────────────┐  ┌─────────▼──────────────┐
@@ -56,7 +56,7 @@
     │                         │  │                          │
     │ com.shuyu:              │  │ io.github.carguo:        │
     │   gsyvideoplayer-java:  │  │   gsyvideoplayer-java:   │
-    │   14.1.0                │  │   14.1.0                 │
+    │   15.0.0                │  │   15.0.0                 │
     └─────────────────────────┘  └──────────────────────────┘
 ```
 
@@ -134,9 +134,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.shuyu:gsyvideoplayer-java:14.1.0'
+    implementation 'com.shuyu:gsyvideoplayer-java:15.0.0'
     // 仅需要 DLNA/UPnP 投屏时添加
-    implementation 'com.shuyu:gsyvideoplayer-cast:14.1.0'
+    implementation 'com.shuyu:gsyvideoplayer-cast:15.0.0'
 }
 ```
 
@@ -147,9 +147,9 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.carguo:gsyvideoplayer-java:14.1.0'
+    implementation 'io.github.carguo:gsyvideoplayer-java:15.0.0'
     // 仅需要 DLNA/UPnP 投屏时添加
-    implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+    implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 }
 ```
 

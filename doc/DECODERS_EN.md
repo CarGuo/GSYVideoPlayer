@@ -1,19 +1,46 @@
-# v14.1.0 codec configuration and IJK options
+# v15.0.0 codec configuration and IJK options
 
 [中文](DECODERS.md)
 
-Current `gsyvideoplayer-ex_so` and standalone arm64/armv7a/x64 ship **FFmpeg n6.1.7 + OpenSSL 3.5.10**, with identical matched native tuples and codec profiles for each ABI. See the [IJK FFmpeg 6 build lane](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md) for the recorded per-ABI flags.
+`gsyvideoplayer-ex_so` and the standalone `arm64`, `armv7a` and `x64` modules use **FFmpeg n6.1.7 + OpenSSL 3.5.10**. Both copies for the same ABI are identical. Choose one set using the [dependency guide](DEPENDENCIES_EN.md). Legacy `armeabi` and `x86` retain their historical libraries.
 
-This release adds the HTTP multipart MJPEG demuxer (`mpjpeg`) and raw MJPEG parser (`mjpeg`). Containers, codecs and protocols are separate capabilities; MP4 is not a video codec, and hardware decoding also depends on device MediaCodec support. Rebuild the complete FFmpeg/player/SDL tuple for custom profiles; see [BUILD_SO_EN.md](BUILD_SO_EN.md).
+## Check whether a stream can play
 
-- Current IJK PLAYER options: [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/df3f5ca6ed56419e7af04de0fd3a7474bb41950b/ijkmedia/ijkplayer/ff_ffplay_options.h).
-- Audio `soundtouch` / tempo, RTSP `timeout` (microseconds) and `rtsp-live-max-buffer-ms`: [QUESTION_EN.md](QUESTION_EN.md).
-- Explicit TLS/CA settings follow nested HLS requests; default verification behavior is unchanged. ARMv7 certificate loading is repaired; see [TLS results](../tests/tls-native/README.md).
-- Legacy `armeabi` / `x86` modules are not migrated to FFmpeg 5: [DEPENDENCIES_EN.md](DEPENDENCIES_EN.md).
+Check the container, audio and video tracks, and transport. For an MP4 file, the `mov` demuxer separates the tracks. Each track still needs a decoder for its codec. With MediaCodec enabled, hardware decoding also depends on the device, codec profile and resolution.
+
+| Purpose | Examples in this build |
+| --- | --- |
+| Video decoding | H.264, HEVC, MPEG-4, VP8, VP9, MJPEG |
+| Audio decoding | AAC, AAC LATM, MP3, FLAC, G.711 A-law (`pcm_alaw`) |
+| Demuxing | MOV/MP4, MPEG-TS, FLV, AVI, HLS, RTSP |
+| MJPEG | HTTP multipart uses the `mpjpeg` demuxer. Raw MJPEG uses the `mjpeg` demuxer and parser. |
+
+See the build flags for [arm64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/arm64.flags), [armv7a](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/armv7a.flags) and [x86_64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/x86_64.flags). For a custom build, check `include/config_components.h` in the output directory for the final set of enabled components.
+
+## HLS playlists without a filename extension
+
+For playlist URLs without a `.m3u8` or `.m3u` extension, have the origin return **`Content-Type: application/vnd.apple.mpegurl`**. Preserve that response header through CDNs and proxies. Even if the body starts with `#EXTM3U`, FFmpeg 6 can fail to detect HLS when the URL lacks a standard extension and the server returns `text/plain` or `application/octet-stream`.
+
+The [playlist probe](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/hls.c#L2663-L2696) also accepts `audio/mpegurl`. The legacy types `application/x-mpegurl` and `audio/x-mpegurl` trigger a compatibility warning. This guidance applies to playlist responses. Serve media segments with their own content types.
+
+## Configure IJK options
+
+Pass options through `VideoOptionModel(category, name, value)` before preparing playback. Use an `IjkMediaPlayer` constant for the category and an integer or string for the value. Copy the existing option list, replace only entries with the same category and name, then call `setOptionModelList` on the appropriate manager to preserve other settings.
+
+| Category | Purpose and source |
+| --- | --- |
+| `OPT_CATEGORY_FORMAT` | [Demuxer](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/options_table.h) and protocol options, including [RTSP](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/rtsp.c) `timeout` |
+| `OPT_CATEGORY_CODEC` | [Codec options](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavcodec/options_table.h) |
+| `OPT_CATEGORY_SWS` | [Scaling and pixel format conversion](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libswscale/options.c) |
+| `OPT_CATEGORY_PLAYER` | [IJK player options](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h), including `soundtouch` and MediaCodec |
+
+- RTSP FORMAT `timeout` uses microseconds. Set `20_000_000` for 20 seconds. PLAYER `rtsp-live-max-buffer-ms` limits the age of queued live packets in milliseconds by discarding old media. The default is `0` (off). Use `500..60000` to enable it. See the [FAQ](QUESTION_EN.md) for playback speed and live settings.
+- The default HTTPS verification policy is unchanged. For server authentication, set both `tls_verify=1` and `ca_file` in FORMAT, pointing the latter to a trusted PEM CA file readable by the app. Nested HLS requests inherit explicit TLS/CA settings. See the [native bundle guide](IJK_FFMPEG6_NATIVE.md).
+- Keep PLAYER `find_stream_info=1` (default) for MP4/MOV display matrices. With probing disabled, the rotation callback can report zero. See the [migration notes](UPDATE_VERSION_EN.md#v1500-2026-12-16).
 
 ## Historical compilation-option reference
 
-The older option lists and audio examples below include obsolete or currently disabled external encoders/APIs. They are not this release's enabled-codec inventory or a ready-to-copy FFmpeg 5 profile. Use pinned configuration and media/device verification for current capability.
+The older option lists and audio examples below include obsolete or currently disabled external encoders/APIs. They are not this release's enabled-codec inventory or a ready-to-copy FFmpeg 6 profile. Use pinned configuration and media/device verification for current capability.
 
 ### Summary of Common Audio Compilation Methods
 

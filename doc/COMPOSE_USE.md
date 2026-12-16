@@ -2,7 +2,7 @@
 
 > **当前状态：v13.1.0 起随主版本发布**
 >
-> `gsyVideoPlayer-compose` 模块已纳入 Maven Central / GitHub Packages 发布流。外部项目可直接使用 `io.github.carguo:gsyvideoplayer-compose:14.1.0`；在本仓库内开发或调试时，仍可使用 `implementation project(":gsyVideoPlayer-compose")` 的源码依赖方式。
+> `gsyVideoPlayer-compose` 模块已纳入 Maven Central / GitHub Packages 发布流。外部项目可直接使用 `io.github.carguo:gsyvideoplayer-compose:15.0.0`；在本仓库内开发或调试时，仍可使用 `implementation project(":gsyVideoPlayer-compose")` 的源码依赖方式。
 >
 > 当前能力缺口、已知问题与分轮推进路线图已归档到 [doc/COMPOSE_BACKLOG.md](./COMPOSE_BACKLOG.md)；后续每一轮代码与 demo 推进都会同步更新该文件。
 
@@ -21,7 +21,7 @@
 
 ```groovy
 // 方式 A：Maven Central（GitHub Packages 改用 com.shuyu）
-implementation "io.github.carguo:gsyvideoplayer-compose:14.1.0"
+implementation "io.github.carguo:gsyvideoplayer-compose:15.0.0"
 
 // 方式 B：本仓库内源码依赖
 implementation project(":gsyVideoPlayer-compose")

@@ -20,6 +20,12 @@ This document summarizes recent demo and playback changes so maintainers can qui
 | Foldables | XML / Compose foldable entries | `FoldDetailActivity`, `FoldComposeActivity` | FLAT / BOOK / TABLETOP, hinges and fullscreen; 25 Compose entries. |
 | Compose state/aspect ratio | Full-controls / cache demos | `GSYPlayerController` | Release, polled buffering and ratio API; see COMPOSE_USE.md. |
 
+## v15.0.0 IJK
+
+- **IJK** now uses FFmpeg n6.1.7 and OpenSSL 3.5.10 on arm64-v8a, armeabi-v7a and x86_64. Update the player, SDL and FFmpeg libraries together.
+- The update retains redirects during RTSP setup, handles large AudioTrack buffers on reopen and avoids repeated SoundTouch flushes on small timestamp changes.
+- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [migration notes and test coverage](UPDATE_VERSION_EN.md#v1500-2026-12-16) and [known SoundTouch issue #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280).
+
 ## v14.1.0 state fixes
 
 - `GSYPlayerController.snapshot.speed` / `stateFlow.speed` now share the current host configuration; each new `setUp` follows that builder's speed (#4267).
@@ -98,7 +104,7 @@ Implementation and historical validation records: [FBO](FBO_MULTIPASS_FIRST_CARD
 
 ## v14.0.0 native playback and build
 
-See the [full changelog](UPDATE_VERSION_EN.md#v1400-2026-10-10) for FFmpeg n5.1.10 / OpenSSL 3.5.9 audio, Codec2, RTSP and TLS/HLS repairs, the three-ABI migration and Gradle/AGP/R8 upgrades. The ARMv7 TLS crash is repaired; current results and all 27 commits are in the [release audit](V14_RELEASE_REVIEW.md). Evaluate runtime evidence against the corresponding library identity.
+See the [full changelog](UPDATE_VERSION_EN.md#v1400-2026-10-10) for FFmpeg n5.1.10 / OpenSSL 3.5.9 audio, Codec2, RTSP and TLS/HLS repairs, the three-ABI migration and Gradle/AGP/R8 upgrades. The ARMv7 TLS crash is repaired; v14.0.0 results and all 27 commits are in the [release audit](V14_RELEASE_REVIEW.md). Evaluate runtime evidence against the corresponding library identity.
 
 ## WebVTT Seek Preview
 
@@ -293,7 +299,7 @@ On-device Loopback Receiver:
 - `getPositionInfo` / `getTransportInfo` report real progress and state, so the sender's 1 Hz polling shows the actual remote position.
 - Service ↔ Activity state changes are synchronised via `setPackage` private broadcasts (`ACTION_STATE_READY` / `ACTION_STATE_STOPPED` / `ACTION_STATE_ERROR`). `RECEIVER_NOT_EXPORTED` is applied on Android 13+.
 
-Dependency toggle: add `io.github.carguo:gsyvideoplayer-cast:14.1.0` when DLNA is required. The
+Dependency toggle: add `io.github.carguo:gsyvideoplayer-cast:15.0.0` when DLNA is required. The
 artifact exposes the tested jUPnP/Jetty set and declares its real `minSdk 26`. The default player
 does not include Jetty and keeps its API 23 floor (see [DEPENDENCIES_EN.md](DEPENDENCIES_EN.md)).
 

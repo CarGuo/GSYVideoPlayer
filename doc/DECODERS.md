@@ -1,19 +1,46 @@
-# v14.1.0 编解码配置与 IJK 选项
+# v15.0.0 编解码配置与 IJK 选项
 
 [English](DECODERS_EN.md)
 
-当前 `gsyvideoplayer-ex_so` 与独立 arm64/armv7a/x64 均为 **FFmpeg n6.1.7 + OpenSSL 3.5.10**，按 ABI 成套提供相同 native 库与格式配置。源码配置见[IJK FFmpeg 6 构建入口](https://github.com/CarGuo/ijkplayer/blob/b7a9bbcb5108ea5f6295d59be5a1b537316a22bd/doc/FFMPEG6.md)。
+`gsyvideoplayer-ex_so` 和独立的 `arm64`、`armv7a`、`x64` 模块使用 **FFmpeg n6.1.7 + OpenSSL 3.5.10**。同一 ABI 的两份库完全相同。按[依赖说明](DEPENDENCIES.md)选择一套即可。旧 `armeabi` 和 `x86` 沿用历史库。
 
-本版新增 HTTP multipart MJPEG demuxer（`mpjpeg`）和 raw MJPEG parser（`mjpeg`）。容器、编解码器和协议分别决定播放能力，MP4 不是一种视频编码；硬解能力还取决于设备的 MediaCodec。自定义格式需要重新构建完整 FFmpeg/player/SDL 库组，见 [BUILD_SO.md](BUILD_SO.md)。
+## 如何确认媒体能否播放
 
-- 当前 IJK PLAYER 选项：[ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/df3f5ca6ed56419e7af04de0fd3a7474bb41950b/ijkmedia/ijkplayer/ff_ffplay_options.h)。
-- 音频 `soundtouch` / 倍速、RTSP `timeout`（微秒）与 `rtsp-live-max-buffer-ms` 见 [QUESTION.md](QUESTION.md)。
-- 显式 TLS/CA 配置会继承至 HLS 子请求，默认校验策略保持原行为；ARMv7 证书加载崩溃已修复，见 [TLS 记录](../tests/tls-native/README.md)。
-- 旧 `armeabi` / `x86` 模块没有迁移到 FFmpeg 5，见 [DEPENDENCIES.md](DEPENDENCIES.md)。
+先看封装和音视频轨道，再看传输方式。以 MP4 为例，`mov` 解复用器负责拆出轨道，视频和音频还分别需要对应的解码器。启用 MediaCodec 时，硬解能力取决于设备、编码规格和分辨率。
+
+| 用途 | 本版配置示例 |
+| --- | --- |
+| 视频解码 | H.264、HEVC、MPEG-4、VP8、VP9、MJPEG |
+| 音频解码 | AAC、AAC LATM、MP3、FLAC、G.711 A-law（`pcm_alaw`） |
+| 解复用 | MOV/MP4、MPEG-TS、FLV、AVI、HLS、RTSP |
+| MJPEG | HTTP multipart 使用 `mpjpeg` 解复用器，裸 MJPEG 使用 `mjpeg` 解复用器和解析器 |
+
+完整构建选项见 [arm64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/arm64.flags)、[armv7a](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/armv7a.flags) 和 [x86_64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/x86_64.flags)。自定义构建可在输出目录的 `include/config_components.h` 查看最终启用项。
+
+## HLS 播放列表没有后缀时
+
+如果播放列表 URL 没有 `.m3u8` 或 `.m3u` 后缀，请让源站返回 **`Content-Type: application/vnd.apple.mpegurl`**，并让 CDN 和代理保留该响应头。即使内容以 `#EXTM3U` 开头，缺少标准后缀且返回 `text/plain` 或 `application/octet-stream` 时，FFmpeg 6 也可能无法自动识别 HLS。
+
+[播放列表探测逻辑](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/hls.c#L2663-L2696) 也接受 `audio/mpegurl`。旧的 `application/x-mpegurl` 和 `audio/x-mpegurl` 会触发兼容性警告。以上要求针对播放列表响应，媒体分片应返回各自的内容类型。
+
+## 配置 IJK 选项
+
+在准备播放前，使用 `VideoOptionModel(category, name, value)` 传入选项。类别使用 `IjkMediaPlayer` 常量，值可用整数或字符串。复制已有选项列表，只替换同类别下的同名项，再调用对应管理器的 `setOptionModelList`，避免覆盖其他设置。
+
+| 类别 | 用途与源码 |
+| --- | --- |
+| `OPT_CATEGORY_FORMAT` | [解复用](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/options_table.h)和协议参数，如 [RTSP](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/rtsp.c) 的 `timeout` |
+| `OPT_CATEGORY_CODEC` | [编解码器参数](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavcodec/options_table.h) |
+| `OPT_CATEGORY_SWS` | [缩放和像素格式转换](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libswscale/options.c) |
+| `OPT_CATEGORY_PLAYER` | [IJK 播放器选项](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)，包括 `soundtouch` 和 MediaCodec |
+
+- RTSP 的 FORMAT `timeout` 单位为微秒，`20_000_000` 表示 20 秒。PLAYER `rtsp-live-max-buffer-ms` 按毫秒限制直播队列，默认 `0` 关闭，启用范围为 `500..60000`。它会丢弃过旧媒体。倍速和直播设置详见[常见问题](QUESTION.md)。
+- HTTPS 的默认校验策略不变。需要验证服务端身份时，在 FORMAT 中同时设置 `tls_verify=1` 和 `ca_file`，后者指向应用可读的可信 PEM CA 文件。显式 TLS/CA 配置会传给 HLS 子请求。详见[原生库说明](IJK_FFMPEG6_NATIVE.md)。
+- 对带显示矩阵的 MP4/MOV，保留 PLAYER 默认值 `find_stream_info=1`。关闭探测可能让旋转回调返回 0°。详见[迁移说明](UPDATE_VERSION.md#v1500-2026-12-16)。
 
 ## 历史编译选项参考
 
-下面保留旧版选项清单和音频编译示例，包含已过时或未在当前库启用的外部编码器与 API。它们不是本版格式清单或可直接复制的 FFmpeg 5 构建配置；当前能力以固定源码配置、目标媒体和设备验证为准。
+下面保留旧版选项清单和音频编译示例，包含已过时或未在当前库启用的外部编码器与 API。它们不是本版格式清单或可直接复制的 FFmpeg 6 构建配置；当前能力以固定源码配置、目标媒体和设备验证为准。
 
 ### 常用音频编译方式小结
 

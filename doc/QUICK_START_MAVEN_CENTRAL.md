@@ -1,6 +1,6 @@
 # Maven Central 发布快速开始
 
-> v14.1.0 / 2026-11-11：使用当前双渠道目标配置；准确任务和实际工作流见 [DUAL_CHANNEL_PUBLISH.md](DUAL_CHANNEL_PUBLISH.md)。
+> v15.0.0 / 2026-12-16：使用当前双渠道目标配置；准确任务和实际工作流见 [DUAL_CHANNEL_PUBLISH.md](DUAL_CHANNEL_PUBLISH.md)。
 
 ## 1. 配置凭据与签名
 
@@ -27,7 +27,7 @@ Namespace `io.github.carguo` 须由发布账号持有。导出和签名说明见
 
 ## 3. 发布新版本
 
-先完成构建/验证并提交版本修改，再对相应提交创建新 annotated `v*` tag。已发布的 v14.0.0 不重打；tag 会同时触发 [Release](../.github/workflows/release.yml) 和 [Publish to Maven Central](../.github/workflows/publish-maven-central.yml)。
+先完成构建/验证并提交版本修改，再对相应提交创建新 annotated `v*` tag。已发布的标签不重打；tag 会同时触发 [Release](../.github/workflows/release.yml) 和 [Publish to Maven Central](../.github/workflows/publish-maven-central.yml)。
 
 Central 的实际任务为：
 

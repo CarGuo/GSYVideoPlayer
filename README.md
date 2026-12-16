@@ -71,19 +71,19 @@ There are currently three hosting methods:
 
 #### [--- Recent Playback Features --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/RECENT_FEATURES_EN.md).
 
-**Current source:** the three IJK ABIs use FFmpeg n6.1.7 and OpenSSL 3.5.10. Published v14.1.0 below still uses FFmpeg n5.1.10 and OpenSSL 3.5.9. Legacy armeabi/x86 artifacts are unchanged. See the [native bundle manifest](doc/IJK_FFMPEG6_NATIVE.md).
+**v15.0.0** upgrades the IJK native libraries on three ABIs. Java and Compose APIs and default backend selection are unchanged. See the [migration notes](doc/UPDATE_VERSION_EN.md#v1500-2026-12-16) and [native manifest](doc/IJK_FFMPEG6_NATIVE.md).
 
-### ABI and dependency selection in v14.1.0
+### ABI and dependency selection in v15.0.0
 
 The `gsyvideoplayer` aggregate already includes Java, Exo2 and `ex_so`. For modular IJK setup, choose `ex_so` or the required standalone ABI modules; do not include two native sets for the same ABI.
 
 | Native artifact | ABI | Native libraries in this release |
 | --- | --- | --- |
-| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n5.1.10 + OpenSSL 3.5.9 |
+| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
 | `gsyvideoplayer-arm64` | `arm64-v8a` | Identical to the matching `ex_so` tuple |
 | `gsyvideoplayer-armv7a` | `armeabi-v7a` | Identical to the matching `ex_so` tuple |
 | `gsyvideoplayer-x64` | `x86_64` | Identical to the matching `ex_so` tuple |
-| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | Legacy `armeabi` / `x86` | Historical libraries, not upgraded to FFmpeg 5; explicit legacy use only |
+| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | Legacy `armeabi` / `x86` | Historical libraries, not upgraded to FFmpeg 6; explicit legacy use only |
 
 Migrated standalone modules and `ex_so` share codec/protocol configuration. Choose by ABI and package size, rather than the former standard/extended MPEG distinction. Add `compose`, `cast` and `aliplay` only as needed; `cast` requires API 26, while the core requires API 23. See [DECODERS_EN.md](doc/DECODERS_EN.md) and [BUILD_SO_EN.md](doc/BUILD_SO_EN.md).
 
@@ -110,37 +110,37 @@ allprojects {
 ```groovy
  //Complete version introduction
 
-implementation 'io.github.carguo:gsyvideoplayer:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer:15.0.0'
 
 
 //Whether AliPlayer mode is needed
-implementation 'io.github.carguo:gsyvideoplayer-aliplay:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer-aliplay:15.0.0'
 
 //Whether DLNA/UPnP casting is needed (optional, minSdk 26)
-implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 ```
 
 #### B. Add java and the so support you want:
 
 ```groovy
- implementation 'io.github.carguo:gsyvideoplayer-java:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-java:15.0.0'
 
  //Whether ExoPlayer mode is needed
- implementation 'io.github.carguo:gsyvideoplayer-exo2:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-exo2:15.0.0'
 
  //Optional direct RTMP module; exo2 already exposes it transitively
- implementation 'io.github.carguo:gsyvideoplayer-rtmp:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-rtmp:15.0.0'
 
  //Optional DLNA/UPnP cast implementation (minSdk 26); the default player does not include Jetty
- implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
 
  //Whether AliPlayer mode is needed
- implementation 'io.github.carguo:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-aliplay:15.0.0'
 
  //Select required ABIs; do not also add ex_so
- implementation 'io.github.carguo:gsyvideoplayer-arm64:14.1.0'
- implementation 'io.github.carguo:gsyvideoplayer-armv7a:14.1.0'
- implementation 'io.github.carguo:gsyvideoplayer-x64:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-arm64:15.0.0'
+ implementation 'io.github.carguo:gsyvideoplayer-armv7a:15.0.0'
+ implementation 'io.github.carguo:gsyvideoplayer-x64:15.0.0'
 ```
 
 #### C. Modular setup with all three migrated ABIs
@@ -148,16 +148,16 @@ implementation 'io.github.carguo:gsyvideoplayer-cast:14.1.0'
 `ex_so` bundles all three migrated ABIs with the same codec configuration as the standalone modules in B. Select B when only a subset of ABIs is needed.
 
 ```groovy
- implementation 'io.github.carguo:gsyvideoplayer-java:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-java:15.0.0'
 
  //Whether ExoPlayer mode is needed
- implementation 'io.github.carguo:gsyvideoplayer-exo2:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-exo2:15.0.0'
 
  //Whether AliPlayer mode is needed
- implementation 'io.github.carguo:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-aliplay:15.0.0'
 
  //IJK native libraries for the three migrated ABIs
- implementation 'io.github.carguo:gsyvideoplayer-ex_so:14.1.0'
+ implementation 'io.github.carguo:gsyvideoplayer-ex_so:15.0.0'
 
 ```
 
@@ -174,7 +174,7 @@ The new `gsyvideoplayer-compose` module exposes Compose entries on top of the ex
 
 ```groovy
 // Maven Central:
-implementation 'io.github.carguo:gsyvideoplayer-compose:14.1.0'
+implementation 'io.github.carguo:gsyvideoplayer-compose:15.0.0'
 
 // Source dependency for local development:
 implementation project(':gsyVideoPlayer-compose')
@@ -243,37 +243,37 @@ allprojects {
 
 ```groovy
  //Complete version introduction
- implementation 'com.shuyu:gsyvideoplayer:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer:15.0.0'
 
 
  //Whether AliPlayer mode is needed
- implementation 'com.shuyu:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-aliplay:15.0.0'
 
  //Whether DLNA/UPnP casting is needed (optional, minSdk 26)
- implementation 'com.shuyu:gsyvideoplayer-cast:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-cast:15.0.0'
 ```
 
 #### B. Add java and the so support you want:
 
 ```groovy
- implementation 'com.shuyu:gsyvideoplayer-java:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-java:15.0.0'
 
  //Whether ExoPlayer mode is needed
- implementation 'com.shuyu:gsyvideoplayer-exo2:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-exo2:15.0.0'
 
  //Optional direct RTMP module; exo2 already exposes it transitively
- implementation 'com.shuyu:gsyvideoplayer-rtmp:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-rtmp:15.0.0'
 
  //Optional DLNA/UPnP cast implementation (minSdk 26); the default player does not include Jetty
- implementation 'com.shuyu:gsyvideoplayer-cast:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-cast:15.0.0'
 
  //Whether AliPlayer mode is needed
- implementation 'com.shuyu:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-aliplay:15.0.0'
 
  //Select required ABIs; do not also add ex_so
- implementation 'com.shuyu:gsyvideoplayer-armv7a:14.1.0'
- implementation 'com.shuyu:gsyvideoplayer-arm64:14.1.0'
- implementation 'com.shuyu:gsyvideoplayer-x64:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-armv7a:15.0.0'
+ implementation 'com.shuyu:gsyvideoplayer-arm64:15.0.0'
+ implementation 'com.shuyu:gsyvideoplayer-x64:15.0.0'
 ```
 
 #### C. Modular setup with all three migrated ABIs
@@ -281,24 +281,24 @@ allprojects {
 `ex_so` bundles all three migrated ABIs with the same codec configuration as the standalone modules in B. Select B when only a subset of ABIs is needed.
 
 ```groovy
- implementation 'com.shuyu:gsyvideoplayer-java:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-java:15.0.0'
 
  //Whether ExoPlayer mode is needed
- implementation 'com.shuyu:gsyvideoplayer-exo2:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-exo2:15.0.0'
 
 
  //Whether AliPlayer mode is needed
- implementation 'com.shuyu:gsyvideoplayer-aliplay:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-aliplay:15.0.0'
 
  //IJK native libraries for the three migrated ABIs
- implementation 'com.shuyu:gsyvideoplayer-ex_so:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-ex_so:15.0.0'
 
 ```
 
 #### D. Jetpack Compose Support (Optional)
 
 ```groovy
- implementation 'com.shuyu:gsyvideoplayer-compose:14.1.0'
+ implementation 'com.shuyu:gsyvideoplayer-compose:15.0.0'
 ```
 
 ### 3. Jitpack Introduction Method (will continue to be released, but not highly recommended)
@@ -325,34 +325,34 @@ allprojects {
 ```groovy
  //Complete version introduction
 
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v15.0.0'
 
 
  //Whether AliPlayer mode is needed
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v15.0.0'
 
  //Whether DLNA/UPnP casting is needed (optional, minSdk 26)
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v15.0.0'
 ```
 
 #### B. Add java and the so support you want:
 
 ```groovy
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v15.0.0'
 
  //Whether ExoPlayer mode is needed
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v15.0.0'
 
  //Optional DLNA/UPnP cast implementation (minSdk 26)
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v15.0.0'
 
  //Whether AliPlayer mode is needed
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v15.0.0'
 
  //Select required ABIs; do not also add ex_so
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v14.1.0'
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v14.1.0'
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v15.0.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v15.0.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v15.0.0'
 ```
 
 #### C. Modular setup with all three migrated ABIs
@@ -360,16 +360,16 @@ allprojects {
 `ex_so` bundles all three migrated ABIs with the same codec configuration as the standalone modules in B. Select B when only a subset of ABIs is needed.
 
 ```groovy
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v15.0.0'
 
  //Whether ExoPlayer mode is needed
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v15.0.0'
 
  //Whether AliPlayer mode is needed
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v15.0.0'
 
  //IJK native libraries for the three migrated ABIs
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v14.1.0'
+ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v15.0.0'
 
 ```
 
@@ -521,6 +521,12 @@ Library APIs include `GSYVideoPreviewVttParser`, `GSYVideoPreviewProvider`, and 
 
 ## V. Recent Versions
 
+### v15.0.0 (2026-12-16)
+
+- **IJK** now uses FFmpeg n6.1.7 and OpenSSL 3.5.10 on arm64-v8a, armeabi-v7a and x86_64. Update the player, SDL and FFmpeg libraries together.
+- The update retains redirects during RTSP setup, handles large AudioTrack buffers on reopen and avoids repeated SoundTouch flushes on small timestamp changes.
+- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [migration notes and test coverage](doc/UPDATE_VERSION_EN.md#v1500-2026-12-16) and [known SoundTouch issue #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280).
+
 ### v14.1.0 (2026-11-11)
 
 - **IJK native libraries**: ship matched ARM64 / ARMv7 / x86_64 tuples with H.264 output-format crop/size propagation, an opt-in crop rebuild path, and asynchronous MediaCodec EOS input/output progress repairs.
@@ -530,7 +536,7 @@ Library APIs include `GSYVideoPreviewVttParser`, `GSYVideoPreviewProvider`, and 
 - **Regression coverage**: add eight Host-based regression cases; Java/cast/Compose Debug and Release unit tests pass in **52 executions**, along with **48 session regressions**.
 - **Release checks**: Debug/Release demo builds, local publication of all 15 modules under both GitHub Packages and Maven Central coordinates, and cast dependency isolation pass. The Release APK also passes 16 KiB native-library packaging alignment checks.
 
-HTTPS/OpenSSL support is retained. For server authentication, explicitly set FORMAT `tls_verify=1` and a trusted `ca_file`; the default is 0. ARM64/x86_64 use a 16 KiB ELF layout, while ARMv7 keeps 4 KiB. Correct final APK/AAB native-library alignment is also required. See the [native-library guide](doc/IJK_THREE_ABI_SO_UPDATE.md) for options, supported inputs, ABI packaging, source pins and matching file hashes.
+HTTPS/OpenSSL support is retained. For server authentication, explicitly set FORMAT `tls_verify=1` and a trusted `ca_file`; the default is 0. ARM64/x86_64 use a 16 KiB ELF layout, while ARMv7 keeps 4 KiB. Correct final APK/AAB native-library alignment is also required. See the [native-library guide](https://github.com/CarGuo/GSYVideoPlayer/blob/v14.1.0/doc/IJK_THREE_ABI_SO_UPDATE.md) for options, supported inputs, ABI packaging, source pins and matching file hashes.
 
 See the [full v14.1.0 changelog](doc/UPDATE_VERSION_EN.md#v1410-2026-11-11) for the release scope and verification boundaries.
 

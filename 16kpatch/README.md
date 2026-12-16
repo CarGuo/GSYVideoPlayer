@@ -1,13 +1,13 @@
 # 16kpatch 使用说明（64位16K + 32位可构建）
 
-> v14.0.0 更新说明（2026-10-10）：当前仓库 `gsyVideoPlayer-ex_so` 以及 `gsyVideoPlayer-armv64` / `gsyVideoPlayer-armv7a` / `gsyVideoPlayer-x86_64` 中打包的 `libijkffmpeg.so` 均已升级到 **FFmpeg n5.1.10** + **OpenSSL 3.5.9**（`arm64-v8a` / `armeabi-v7a` / `x86_64` 三端对齐）。本目录下的 `ndk_r22_ffmpeg_n4.3_ijk.patch` 与下文描述是 **n4.3 时期的历史构建流程**，保留给需要自行回滚、复现旧产物或在 n4.3 上做二次定制的使用者参考。当前 FFmpeg 5 构建入口见 [BUILD_SO.md](../doc/BUILD_SO.md)，使用固定七补丁源码和已修复 ARMv7 TLS 的构建集成，不走此补丁。
+> v15.0.0 的三 ABI 使用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，构建方法见 [BUILD_SO.md](../doc/BUILD_SO.md)。本目录的补丁仅供复现 FFmpeg n4.3 历史产物。
 
 ## 适用范围
 - 基线项目：默认 `ijkplayer`
 - 主机环境：Darwin arm64（Apple Silicon）
 - NDK：`22.1.7171670`（r22）
 - FFmpeg 依赖（历史 n4.3 构建）：`CarGuo/FFmpeg` tag `ijk-n4.3-20260301-007`
-- 当前仓库内 so 实际版本：**FFmpeg n5.1.10** + **OpenSSL 3.5.9**（不是本补丁产物）
+- 当前仓库内 so 实际版本：**FFmpeg n6.1.7** + **OpenSSL 3.5.10**（不是本补丁产物）
 - ABI 策略：
   - `arm64-v8a` / `x86_64`：16K page size
   - `armeabi-v7a`：可构建，4K page size
