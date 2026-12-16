@@ -1,6 +1,6 @@
 # v15.0.0 IJK / FFmpeg 6 native bundle
 
-The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4) and OpenSSL 3.5.10 (`938b2b47eb2a7c2d12fd0f23aa14b560249883ca`). The [pinned IJK build lane](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/doc/FFMPEG6.md) records toolchains, dependency pins and source instructions.
+The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4) and OpenSSL 3.5.10 (`938b2b47eb2a7c2d12fd0f23aa14b560249883ca`). The [pinned IJK build lane](https://github.com/CarGuo/ijkplayer/blob/5b95c0d76ea3ee571babf00fa019b529f062ddf3/doc/FFMPEG6.md) records toolchains, dependency pins and source instructions.
 
 - `arm64-v8a` and `x86_64`: 16 KiB ELF page layout. The consuming APK/AAB must also be packaged for 16 KiB.
 - `armeabi-v7a`: retains its 4 KiB layout. Legacy `armeabi` and `x86`, RTMP, and other player backends are unchanged.
@@ -10,8 +10,8 @@ The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://
 
 ## Source and upgrade notes
 
-- [FFmpeg #1](https://github.com/CarGuo/FFmpeg/pull/1) and [IJK #7](https://github.com/CarGuo/ijkplayer/pull/7) introduced the FFmpeg 6 builds used in [GSY #4278](https://github.com/CarGuo/GSYVideoPlayer/pull/4278). The **final** libraries come from [GSY #4279](https://github.com/CarGuo/GSYVideoPlayer/pull/4279), after [FFmpeg #2](https://github.com/CarGuo/FFmpeg/pull/2) restored initial RTSP redirects and [IJK #9](https://github.com/CarGuo/ijkplayer/pull/9) restored local symbol binding and static OpenSSL settings. Rebuild using the [pinned toolchains](BUILD_SO_EN.md).
-- The source includes [#4273](https://github.com/CarGuo/GSYVideoPlayer/pull/4273) for AudioTrack reopening and [#4275](https://github.com/CarGuo/GSYVideoPlayer/pull/4275) for small SoundTouch timestamp differences. No extra patch is needed. The separate integer-sample issue in [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) remains open.
+- [FFmpeg #1](https://github.com/CarGuo/FFmpeg/pull/1) and [IJK #7](https://github.com/CarGuo/ijkplayer/pull/7) introduced the FFmpeg 6 builds used in [GSY #4278](https://github.com/CarGuo/GSYVideoPlayer/pull/4278). The previous v15.0.0 libraries come from [GSY #4279](https://github.com/CarGuo/GSYVideoPlayer/pull/4279), after [FFmpeg #2](https://github.com/CarGuo/FFmpeg/pull/2) restored initial RTSP redirects and [IJK #9](https://github.com/CarGuo/ijkplayer/pull/9) restored local symbol binding and static OpenSSL settings. Rebuild using the [pinned toolchains](BUILD_SO_EN.md).
+- The source includes [#4273](https://github.com/CarGuo/GSYVideoPlayer/pull/4273) for AudioTrack reopening and [#4275](https://github.com/CarGuo/GSYVideoPlayer/pull/4275) for small SoundTouch timestamp differences. No extra patch is needed. The portable integer-sample energy calculation described in [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) was corrected in [IJK #10](https://github.com/CarGuo/ijkplayer/pull/10). This bundle is rebuilt from IJK `5b95c0d76ea3ee571babf00fa019b529f062ddf3` with the same FFmpeg and OpenSSL source pins.
 - Keep the default `find_stream_info=1` for MP4/MOV rotation. Give extensionless HLS playlists the correct [MIME type](DECODERS_EN.md#hls-playlists-without-a-filename-extension).
 - The [async protocol warning](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/ijkutils.c#L78-L79) still mentions FFmpeg 5.1. Identify FFmpeg by `av_version_info()` and verify the shipped files against the hashes below.
 
@@ -21,19 +21,19 @@ The standalone and `ex_so` copies have identical SHA-256 hashes.
 
 | ABI | File | SHA-256 |
 | --- | --- | --- |
-| `arm64-v8a` | `libijkffmpeg.so` | `7de7ccb701a2e474a2f1ab0f08c88b74bed01d1c0508b4e3193d7cc36eefacee` |
-| `arm64-v8a` | `libijkplayer.so` | `a9410ba8afe168d30ccf380342ad6dbea61440ed53cc0125fc9127f12f6fda87` |
-| `arm64-v8a` | `libijksdl.so` | `4bf14ee70b0059bc18e9b38d86d42f384ef5c740b234339563ef7560f3c3688a` |
-| `armeabi-v7a` | `libijkffmpeg.so` | `69a816c75c2fb268c2e0dc66e3ff5eb774712d72c791785dac5a3368a336b105` |
-| `armeabi-v7a` | `libijkplayer.so` | `fbd8db076b21526efcb48421acf5dc864a30c3afd1dac1b0e2feee0b5fd4f0be` |
-| `armeabi-v7a` | `libijksdl.so` | `f7d035bb45de1c0317f1067e99585cfdf877b0c4084ae9a3093673c12ad6847f` |
-| `x86_64` | `libijkffmpeg.so` | `a0043fc8d3b565eaa42e5ed139098fd4fbe00d03b191bae6d181927cb79a44f5` |
-| `x86_64` | `libijkplayer.so` | `5596c017b7d1ea9e525eba9ec768810fd8cbfc6462c5c0471aade985016e3893` |
-| `x86_64` | `libijksdl.so` | `562307061c9133dd04e15edc741513215248587962c846ad288d573c9a1da62c` |
+| `arm64-v8a` | `libijkffmpeg.so` | `31fa24a6ac7720f2297af6e973a9610a6f19a3852d54ff1cfea1138697185195` |
+| `arm64-v8a` | `libijkplayer.so` | `75b6eb96525a606f7063b477524860ac1077f38a1ef6ecdc66e002f74a62603e` |
+| `arm64-v8a` | `libijksdl.so` | `acb3f8e57c4c79d6b7cef0702bdd272260c81c0cd4d5afdbba8c6b62f57d688c` |
+| `armeabi-v7a` | `libijkffmpeg.so` | `a15e10f2d0c362ffb97b3881a04af28fa927807886169392202c3298af5546d1` |
+| `armeabi-v7a` | `libijkplayer.so` | `d54c0ee2d52696f1c945d49bacc3144cd3b28a6de480d34a8496eea424e66ba4` |
+| `armeabi-v7a` | `libijksdl.so` | `bde4068b2475ed3a1eceb91ff9fdfd686bc7985d82e8b922c0c0f2d9ac1cfb53` |
+| `x86_64` | `libijkffmpeg.so` | `ff76eb1c82e325d6a9f4f72e8cc291f41c55aa6e2551286824c826bd28c478b5` |
+| `x86_64` | `libijkplayer.so` | `b34596cb9f0d810cd92ac739a672c8743729f7b36b881f692e71c608d625468c` |
+| `x86_64` | `libijksdl.so` | `8c7145e987e4778c2b1b86221f8da6c64ea23c8cd55bbdb4c4c188642dea6db8` |
 
-## Verification on 2026-12-16
+## Previous v15.0.0 verification on 2026-12-16
 
-The GSY demo used a separate debug application ID and test-only fixtures on a Redmi M2104K10AC running Android 13 (API 33, 4 KiB pages). Each run checked process bitness and exercised `GSYVideoBaseManager` with the native files identified above. Both ABIs also passed independent CA loading with the actual FFmpeg library.
+The GSY demo used a separate debug application ID and test-only fixtures on a Redmi M2104K10AC running Android 13 (API 33, 4 KiB pages). Each run checked process bitness and exercised `GSYVideoBaseManager` with the pre-#4280 native files from GSY #4279. Both ABIs also passed independent CA loading with the actual FFmpeg library.
 
 | Device check | arm64-v8a | armeabi-v7a |
 | --- | ---: | ---: |
