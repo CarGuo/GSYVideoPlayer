@@ -5,6 +5,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.opengl.GLSurfaceView;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.Surface;
 import android.view.View;
@@ -24,6 +26,9 @@ import com.shuyu.gsyvideoplayer.utils.MeasureHelper;
 import com.shuyu.gsyvideoplayer.render.effect.NoEffect;
 
 import java.io.File;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
 
 
 /**
@@ -65,6 +70,10 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
     private boolean mRendererInitialized;
 
     private Surface mCurrentSurface;
+    private final FrameCapture capture = new FrameCapture();
+    private volatile boolean closed;
+    private boolean transferring;
+    private volatile boolean releasedOnGL;
 
     public interface ShaderInterface {
         String getShader(GLSurfaceView mGlSurfaceView);
@@ -140,6 +149,8 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
 
     @Override
     public void onSurfaceAvailable(Surface surface) {
+        if (closed || !mRenderer.ownsView(this) || !surface.isValid()) return;
+        if (mCurrentSurface != null && mCurrentSurface != surface) notifySurfaceDestroyedForPlayer();
         mCurrentSurface = surface;
         if (mIGSYSurfaceListener != null) {
             mIGSYSurfaceListener.onSurfaceAvailable(surface);
@@ -175,31 +186,27 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
      */
     @Override
     public void taskShotPic(GSYVideoShotListener gsyVideoShotListener, boolean shotHigh) {
-        if (gsyVideoShotListener == null) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> taskShotPic(gsyVideoShotListener, shotHigh));
             return;
         }
-        setGSYVideoShotListener(gsyVideoShotListener, shotHigh);
-        takeShotPic();
+        FrameCapture.Request request = capture.begin(gsyVideoShotListener);
+        if (request == null) return;
+        if (closed || !mRendererInitialized || !mRenderer.ownsView(this) || mCurrentSurface == null) {
+            request.run();
+            return;
+        }
+        runOnGLThread(() -> {
+            if (request.isActive() && mRenderer.ownsView(this)) {
+                mRenderer.setGSYVideoShotListener(request, shotHigh);
+                mRenderer.takeShotPic();
+            }
+        });
     }
 
-    /**
-     * 保存截图
-     *
-     * @param high 是否需要高清的
-     */
     @Override
-    public void saveFrame(final File file, final boolean high, final GSYVideoShotSaveListener gsyVideoShotSaveListener) {
-        GSYVideoShotListener gsyVideoShotListener = new GSYVideoShotListener() {
-            @Override
-            public void getBitmap(Bitmap bitmap) {
-                boolean success = bitmap != null && FileUtils.saveBitmapToFile(bitmap, file);
-                if (gsyVideoShotSaveListener != null) {
-                    gsyVideoShotSaveListener.result(success, file);
-                }
-            }
-        };
-        setGSYVideoShotListener(gsyVideoShotListener, high);
-        takeShotPic();
+    public void saveFrame(final File file, final boolean high, final GSYVideoShotSaveListener listener) {
+        taskShotPic(bitmap -> FileUtils.saveFrameAsync(bitmap, file, listener), high);
     }
 
     @Override
@@ -314,7 +321,21 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
 
 
     public void initRender() {
-        setRenderer(mRenderer);
+        // Post-15.0.0 / R03: late EGL callbacks from a closed window must not
+        // recreate the input or overwrite the next window's GL names.
+        setRenderer(new Renderer() {
+            @Override public void onSurfaceCreated(GL10 gl, EGLConfig config) {
+                if (!closed && mRenderer.ownsView(GSYVideoGLView.this)) mRenderer.onSurfaceCreated(gl, config);
+            }
+
+            @Override public void onSurfaceChanged(GL10 gl, int width, int height) {
+                if (!closed && mRenderer.ownsView(GSYVideoGLView.this)) mRenderer.onSurfaceChanged(gl, width, height);
+            }
+
+            @Override public void onDrawFrame(GL10 gl) {
+                if (!closed && mRenderer.ownsView(GSYVideoGLView.this)) mRenderer.onDrawFrame(gl);
+            }
+        });
         mRendererInitialized = true;
         super.setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
         requestRender();
@@ -339,8 +360,12 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
             Debuger.printfLog(getClass().getSimpleName() + " not support setCustomRenderer after initRender");
             return;
         }
+        if (!CustomRender.bindView(this)) {
+            Debuger.printfWarning("GL renderer is already owned by another output");
+            return;
+        }
+        if (mRenderer != CustomRender) mRenderer.unbindView(this);
         this.mRenderer = CustomRender;
-        mRenderer.setSurfaceView(GSYVideoGLView.this);
         mRenderer.setGSYSurfaceListener(this.mOnGSYSurfaceListener);
         mRenderer.setEffect(mEffect);
         if (mMVPMatrix != null && mMVPMatrix.length == 16) {
@@ -410,26 +435,49 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
     }
 
     public void releaseAll() {
-        if (mRenderer != null) {
-            final GSYVideoGLViewBaseRender renderer = mRenderer;
-            renderer.markReleaseRequested();
-            notifySurfaceDestroyedForPlayer();
-            if (mRendererInitialized) {
-                try {
-                    queueEvent(new Runnable() {
-                        @Override
-                        public void run() {
-                            renderer.releaseAll();
-                        }
-                    });
-                    requestRender();
-                } catch (IllegalStateException e) {
-                    renderer.releaseNonGLResources();
-                }
-            } else {
-                renderer.releaseAll();
-            }
+        closeOutput(false);
+    }
+
+    public void releaseForTransfer() {
+        closeOutput(true);
+    }
+
+    private void closeOutput(boolean transfer) {
+        if (closed) return;
+        closed = true;
+        transferring = transfer;
+        capture.cancel();
+        notifySurfaceDestroyedForPlayer();
+        final GSYVideoGLViewBaseRender renderer = mRenderer;
+        if (renderer == null || !renderer.ownsView(this)) return;
+        renderer.markReleaseRequested();
+        if (mRendererInitialized && isAttachedToWindow()) {
+            queueEvent(() -> {
+                if (!renderer.ownsView(this)) return;
+                if (transfer) renderer.releaseForTransfer();
+                else renderer.releaseAll();
+                releasedOnGL = true;
+                renderer.unbindView(this);
+            });
+        } else {
+            releaseAfterDetach();
         }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        capture.cancel();
+        notifySurfaceDestroyedForPlayer();
+        if (mRenderer.ownsView(this)) mRenderer.markReleaseRequested();
+        super.onDetachedFromWindow();
+        // GLSurfaceView may terminate its worker before a queued cleanup can run.
+        releaseAfterDetach();
+    }
+
+    private void releaseAfterDetach() {
+        if (releasedOnGL || !mRenderer.ownsView(this)) return;
+        if (closed && !transferring) mRenderer.releaseNonGLResources();
+        else mRenderer.releaseVideoInput();
+        if (closed) mRenderer.unbindView(this);
     }
 
     public GSYVideoGLViewBaseRender getRenderer() {
@@ -469,14 +517,10 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
         gsyVideoGLView.setIGSYSurfaceListener(gsySurfaceListener);
         gsyVideoGLView.setRotation(rotate);
         gsyVideoGLView.initRender();
-        gsyVideoGLView.setGSYVideoGLRenderErrorListener(new GSYVideoGLRenderErrorListener() {
-            @Override
-            public void onError(GSYVideoGLViewBaseRender render, String Error, int code, boolean byChangedRenderError) {
-                if (byChangedRenderError)
-                    addGLView(context, textureViewContainer, rotate, gsySurfaceListener, videoParamsListener, render.getEffect(), render.hasCustomMVPMatrix() ? render.getMVPMatrix() : transform, render, renderMode);
-
-            }
-        });
+        // A rejected shader retains the last valid program. Recreating a View with the
+        // same invalid shader used to retry indefinitely and orphan the render proxy.
+        gsyVideoGLView.setGSYVideoGLRenderErrorListener((render, error, code, changed) ->
+                Debuger.printfError("GL renderer: " + error));
         if (transform != null && transform.length == 16) {
             gsyVideoGLView.setMVPMatrix(transform);
         } else if (rotate != 0) {
@@ -490,7 +534,7 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
     }
 
     private void runOnGLThread(final Runnable runnable) {
-        if (runnable == null) {
+        if (runnable == null || closed) {
             return;
         }
         if (!mRendererInitialized) {
@@ -498,10 +542,12 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
             return;
         }
         try {
-            queueEvent(runnable);
+            queueEvent(() -> {
+                if (!closed && mRenderer.ownsView(this)) runnable.run();
+            });
             requestRender();
         } catch (IllegalStateException e) {
-            runnable.run();
+            capture.cancel();
         }
     }
 

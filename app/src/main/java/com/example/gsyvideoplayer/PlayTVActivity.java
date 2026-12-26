@@ -1,8 +1,6 @@
 package com.example.gsyvideoplayer;
 
-import android.annotation.TargetApi;
 import android.content.pm.ActivityInfo;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.transition.Transition;
@@ -63,7 +61,7 @@ public class PlayTVActivity extends AppCompatActivity {
                 //释放所有
                 binding.videoPlayerTv.setVideoAllCallBack(null);
                 GSYVideoManager.releaseAllVideos();
-                if (isTransition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                if (isTransition) {
                     finishAfterTransition();
                 } else {
                     new Handler().postDelayed(new Runnable() {
@@ -163,7 +161,6 @@ public class PlayTVActivity extends AppCompatActivity {
         binding.videoPlayerTv.onVideoResume();
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -172,7 +169,7 @@ public class PlayTVActivity extends AppCompatActivity {
     }
 
     private void initTransition() {
-        if (isTransition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        if (isTransition) {
             postponeEnterTransition();
             ViewCompat.setTransitionName(binding.videoPlayerTv, IMG_TRANSITION);
             addTransitionListener();
@@ -182,7 +179,6 @@ public class PlayTVActivity extends AppCompatActivity {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     private boolean addTransitionListener() {
         transition = getWindow().getSharedElementEnterTransition();
         if (transition != null) {
@@ -201,7 +197,7 @@ public class PlayTVActivity extends AppCompatActivity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        binding.videoPlayerTv.onKeyDown(keyCode,event);
-        return super.onKeyDown(keyCode, event);
+        // 16.0.0：电视播放器已经接收的按键不再交给系统执行第二次。
+        return binding.videoPlayerTv.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event);
     }
 }

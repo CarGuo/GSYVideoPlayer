@@ -3,6 +3,7 @@
     android:id="@+id/app_video_brightness_box"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:layoutDirection="ltr"
     android:gravity="center|end"
     android:orientation="vertical">
 
@@ -13,6 +14,7 @@
 
         <ImageView
             android:id="@+id/app_video_brightness_icon"
+            android:contentDescription="@string/gsy_player_brightness"
             android:layout_width="40dp"
             android:layout_height="40dp"
             android:layout_alignParentEnd="true"
@@ -29,8 +31,7 @@
             android:layout_centerHorizontal="true"
             android:gravity="center"
             android:paddingTop="8dp"
-            android:text="50%"
             android:textColor="@android:color/white"
-            android:textSize="16dp" />
+            android:textSize="16sp" />
     </RelativeLayout>
 </LinearLayout>

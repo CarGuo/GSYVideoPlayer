@@ -4,7 +4,7 @@ apply from: "$rootDir/gradle/publish.gradle"
 apply from: "$rootDir/gradle/maven-central-publish.gradle"
 
 android {
-    namespace 'com.shuyu.gsyvideoplayer.cast'
+    namespace = 'com.shuyu.gsyvideoplayer.cast'
 
     defaultConfig {
         // 13.2.1：Jetty 9.4.53 使用 MethodHandle.invoke，D8 与 Android VM 的真实下限均为 API 26。
@@ -14,11 +14,12 @@ android {
 
 dependencies {
     api project(":gsyVideoPlayer-java")
+    testImplementation rootProject.ext.testDependencies.robolectric
 
-    api viewDependencies.jupnpCore
-    api viewDependencies.jupnpAndroid
-    api viewDependencies.jupnpSupport
-    api viewDependencies.jettyServer
-    api viewDependencies.jettyServlet
-    api viewDependencies.jettyClient
+    api rootProject.ext.viewDependencies.jupnpCore
+    api rootProject.ext.viewDependencies.jupnpAndroid
+    api rootProject.ext.viewDependencies.jupnpSupport
+    api rootProject.ext.viewDependencies.jettyServer
+    api rootProject.ext.viewDependencies.jettyServlet
+    api rootProject.ext.viewDependencies.jettyClient
 }

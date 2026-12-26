@@ -22,9 +22,9 @@ references:
 
 ## 依赖
 
-- 推荐整包：`io.github.carguo:gsyvideoplayer:15.0.0`（已含 Java、Exo2、三 ABI ex_so）。
-- 分模块主库：`io.github.carguo:gsyvideoplayer-java:15.0.0`。
-- 分模块 IJK so：选 `io.github.carguo:gsyvideoplayer-ex_so:15.0.0`，或所需独立 artifact `gsyvideoplayer-arm64` / `gsyvideoplayer-armv7a` / `gsyvideoplayer-x64`，不重复引入同 ABI 两套库。
+- 推荐整包：`io.github.carguo:gsyvideoplayer:16.0.0`（已含 Java、Exo2、三 ABI ex_so）。
+- 分模块主库：`io.github.carguo:gsyvideoplayer-java:16.0.0`。
+- 分模块 IJK so：选 `io.github.carguo:gsyvideoplayer-ex_so:16.0.0`，或所需独立 artifact `gsyvideoplayer-arm64` / `gsyvideoplayer-armv7a` / `gsyvideoplayer-x64`，不重复引入同 ABI 两套库。
 - 默认 ABI 为 `arm64-v8a` / `armeabi-v7a` / `x86_64`（FFmpeg n6.1.7 / OpenSSL 3.5.10）；旧 armv5/x86 未升级，仅旧架构项目显式使用。
 - 权限：`INTERNET`、`WAKE_LOCK`、`ACCESS_NETWORK_STATE`（AndroidManifest）
 
@@ -43,7 +43,8 @@ references:
 | `onVideoPause()` / `onVideoResume()` / `onVideoResume(boolean seek)` | [GSYVideoView#L518-L577](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 对应 Activity `onPause / onResume`；直播场景传 `seek=false` |
 | `release()` | [GSYVideoView#L818](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 释放当前 Player 与 Surface |
 | `GSYVideoManager.releaseAllVideos()` | [GSYVideoManager#L99-L104](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java) | 全局收尾（切页面时兜底） |
-| `GSYVideoManager.onPause() / onResume()` | [GSYVideoManager#L110-L135](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java) | 全局暂停/恢复所有 GSY player |
+| `player.getCurrentPlayer().onHostPause() / onHostResume()` | [GSYVideoView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 页面级暂停/恢复（推荐，保留用户手动暂停） |
+| `GSYVideoManager.onPause() / onResume()` | [GSYVideoManager#L106-L131](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L106-L131) | 全局暂停/恢复当前监听的 GSY player（旧用法） |
 
 ## 参数表：`setUp(...)`
 
@@ -51,7 +52,7 @@ references:
 |---|---|---|
 | `url` | `String` | 支持 http/https/file/asset/rtmp/rtsp/自定义 scheme；`ProxyCacheManager` 会自动拦截可缓存的普通 http |
 | `cacheWithPlay` | `boolean` | true → 边播边缓；对直播 / m3u8 / DRM 建议 false |
-| `cachePath` | `File?` | 自定义缓存目录，默认 `context.cacheDir/videoCache` |
+| `cachePath` | `File?` | 自定义缓存目录，默认 `context.cacheDir/gsy-proxy-v2（Exo 流缓存 exo-v2，离线下载 filesDir/gsy-download-v2）` |
 | `mapHeadData` | `Map<String,String>?` | HTTP 请求头（Referer、Cookie、Auth 等） |
 | `title` | `String` | 顶部标题栏文案，会显示在 `R.id.title` |
 

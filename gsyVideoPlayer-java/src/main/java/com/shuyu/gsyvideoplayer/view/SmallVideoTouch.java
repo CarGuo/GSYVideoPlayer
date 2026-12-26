@@ -2,6 +2,7 @@ package com.shuyu.gsyvideoplayer.view;
 
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
 import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
@@ -11,67 +12,61 @@ import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
  */
 public class SmallVideoTouch implements View.OnTouchListener {
 
-    private int mDownX, mDownY;
-    private int mMarginLeft, mMarginTop;
-    private int _xDelta, _yDelta;
-    private GSYBaseVideoPlayer mGsyBaseVideoPlayer;
+    private final GSYBaseVideoPlayer player;
+    private final int maxLeft, maxTop, touchSlop;
+    private int downX, downY, initialLeft, initialTop;
+    private boolean tracking, dragging;
 
-
-    public SmallVideoTouch(GSYBaseVideoPlayer gsyBaseVideoPlayer, int marginLeft,  int marginTop) {
-        super();
-        mMarginLeft = marginLeft;
-        mMarginTop = marginTop;
-        mGsyBaseVideoPlayer = gsyBaseVideoPlayer;
+    public SmallVideoTouch(GSYBaseVideoPlayer gsyBaseVideoPlayer, int marginLeft, int marginTop) {
+        player = gsyBaseVideoPlayer;
+        maxLeft = Math.max(0, marginLeft);
+        maxTop = Math.max(0, marginTop);
+        touchSlop = ViewConfiguration.get(player.getContext()).getScaledTouchSlop();
     }
 
     @Override
     public boolean onTouch(View view, MotionEvent event) {
-        final int X = (int) event.getRawX();
-        final int Y = (int) event.getRawY();
-        switch (event.getAction() & MotionEvent.ACTION_MASK) {
+        if (!(player.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            tracking = false;
+            return false;
+        }
+        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) player.getLayoutParams();
+        int x = (int) event.getRawX();
+        int y = (int) event.getRawY();
+        // 16.0.0: own the full gesture. A drag ending near its origin is still a drag.
+        switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                mDownX = X;
-                mDownY = Y;
-
-                FrameLayout.LayoutParams lParams = (FrameLayout.LayoutParams) mGsyBaseVideoPlayer
-                        .getLayoutParams();
-                _xDelta = X - lParams.leftMargin;
-                _yDelta = Y - lParams.topMargin;
-
+                tracking = true;
+                dragging = false;
+                downX = x;
+                downY = y;
+                initialLeft = params.leftMargin;
+                initialTop = params.topMargin;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!tracking) break;
+                dragging |= moved(x, y);
+                if (dragging) {
+                    params.leftMargin = Math.max(0, Math.min(maxLeft, initialLeft + x - downX));
+                    params.topMargin = Math.max(0, Math.min(maxTop, initialTop + y - downY));
+                    player.setLayoutParams(params);
+                }
                 break;
             case MotionEvent.ACTION_UP:
-                if (Math.abs(mDownY - Y) < 5 && Math.abs(mDownX - X) < 5) {
-                    return false;
-                } else {
-                    return true;
+                if (tracking && !dragging && !moved(x, y) && view.hasOnClickListeners()) {
+                    view.performClick();
                 }
-            case MotionEvent.ACTION_MOVE:
-                FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) mGsyBaseVideoPlayer
-                        .getLayoutParams();
-
-                layoutParams.leftMargin = X - _xDelta;
-                layoutParams.topMargin = Y - _yDelta;
-
-                if (layoutParams.leftMargin >= mMarginLeft) {
-                    layoutParams.leftMargin = mMarginLeft;
-                }
-
-                if (layoutParams.topMargin >= mMarginTop) {
-                    layoutParams.topMargin = mMarginTop;
-                }
-
-                if (layoutParams.leftMargin <= 0) {
-                    layoutParams.leftMargin = 0;
-                }
-
-                if (layoutParams.topMargin <= 0) {
-                    layoutParams.topMargin = 0;
-                }
-
-                mGsyBaseVideoPlayer.setLayoutParams(layoutParams);
-
+                tracking = false;
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_CANCEL:
+                tracking = false;
+                break;
         }
-        return false;
+        return true;
     }
 
+    private boolean moved(int x, int y) {
+        return Math.abs(x - downX) > touchSlop || Math.abs(y - downY) > touchSlop;
+    }
 }

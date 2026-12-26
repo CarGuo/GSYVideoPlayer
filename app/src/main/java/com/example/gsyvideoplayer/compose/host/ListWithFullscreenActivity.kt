@@ -63,6 +63,7 @@ private fun ListWithFullscreenScreen() {
     val controller = rememberGSYPlayerController()
     var playingIndex by remember { mutableIntStateOf(-1) }
     var fullscreen by remember { mutableStateOf(false) }
+    var fullscreenIndex by remember { mutableIntStateOf(-1) }
     val listState = rememberLazyListState()
     val context = LocalContext.current
     val activity = remember(context) { context as android.app.Activity }
@@ -108,6 +109,7 @@ private fun ListWithFullscreenScreen() {
                     url = item.url,
                     isPlaying = playingIndex == index,
                     onPlayClick = {
+                        fullscreenIndex = -1
                         if (playingIndex == index) {
                             controller.togglePlayPause()
                         } else {
@@ -120,10 +122,17 @@ private fun ListWithFullscreenScreen() {
                             controller.setUp(item.url, false, item.title, autoPlay = true)
                             playingIndex = index
                         }
-                        controller.enterFullscreen(activity)
+                        fullscreenIndex = index
                     },
                     surface = { mod ->
                         GSYPlayerSurface(controller = controller, modifier = mod)
+                        // 16.0.0: 首次点击时，目标行的 AndroidView 在本轮组合后才拥有播放会话。
+                        if (fullscreenIndex == index) {
+                            LaunchedEffect(index) {
+                                fullscreenIndex = -1
+                                controller.enterFullscreen(activity)
+                            }
+                        }
                     },
                 )
             }

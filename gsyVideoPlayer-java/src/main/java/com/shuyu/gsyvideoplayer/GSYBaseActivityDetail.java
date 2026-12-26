@@ -90,7 +90,7 @@ public abstract class GSYBaseActivityDetail<T extends GSYBaseVideoPlayer> extend
     @Override
     protected void onPause() {
         super.onPause();
-        getGSYVideoPlayer().getCurrentPlayer().onVideoPause();
+        getGSYVideoPlayer().getCurrentPlayer().onHostPause();
         if (orientationUtils != null) {
             orientationUtils.setIsPause(true);
         }
@@ -100,7 +100,7 @@ public abstract class GSYBaseActivityDetail<T extends GSYBaseVideoPlayer> extend
     @Override
     protected void onResume() {
         super.onResume();
-        getGSYVideoPlayer().getCurrentPlayer().onVideoResume();
+        getGSYVideoPlayer().getCurrentPlayer().onHostResume();
         if (orientationUtils != null) {
             orientationUtils.setIsPause(false);
         }
@@ -110,9 +110,8 @@ public abstract class GSYBaseActivityDetail<T extends GSYBaseVideoPlayer> extend
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (isPlay) {
-            getGSYVideoPlayer().getCurrentPlayer().release();
-        }
+        // 15.0.0 之后：在 prepared 前退出也要释放当前页面持有的会话。
+        if (getGSYVideoPlayer() != null) getGSYVideoPlayer().getCurrentPlayer().release();
         if (orientationUtils != null)
             orientationUtils.releaseListener();
     }

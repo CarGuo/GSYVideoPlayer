@@ -22,7 +22,13 @@ import static tv.danmaku.ijk.media.exo2.ExoSourceManager.getHttpDataSourceFactor
 import android.content.Context;
 import android.net.Uri;
 
-import androidx.media3.database.StandaloneDatabaseProvider;
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.annotation.WorkerThread;
+import androidx.media3.exoplayer.offline.Download;
+import androidx.media3.exoplayer.offline.DefaultDownloadIndex;
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory;
 import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
@@ -33,9 +39,15 @@ import androidx.media3.exoplayer.offline.DownloadRequest;
 import java.io.File;
 import java.io.IOException;
 import java.util.Map;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 
 ///https://github.com/google/ExoPlayer/issues/10831
 public class CacheHelper {
@@ -46,17 +58,17 @@ public class CacheHelper {
 
     private static ExecutorService downloadExecutorService;
 
-    private static Context downloadContext;
-
-    private static File downloadCacheDir;
-
-    private static String downloadCachePath;
+    private static final ExecutorService cleanup = Executors.newSingleThreadExecutor();
+    private static ExoSourceManager.CacheHolder downloaded;
+    private static String configuration;
 
     public CacheHelper() {
 
     }
 
-    protected CacheWriter cacheWriter;
+    protected volatile CacheWriter cacheWriter;
+    private final Set<CacheWriter> activeWriters = new HashSet<>();
+    private long cancellation;
 
     /**
      * 需要自己创建线程
@@ -76,27 +88,43 @@ public class CacheHelper {
                               long length, CacheWriter.ProgressListener progressListener)
         throws IOException {
         CacheDataSource.Factory factory = new CacheDataSource.Factory();
-        Cache cache = ExoSourceManager.acquireCacheSingleInstance(context, cacheDir);
         DataSpec dataSpec = new DataSpec(uri, /* position= */ 0, length);
+        long generation;
+        synchronized (this) {
+            generation = cancellation;
+        }
+        Map<String, String> snapshot = mapHeadData == null ? null : snapshotHeaders(mapHeadData);
+        CacheWriter writer = null;
+        Cache cache = ExoSourceManager.acquireCacheSingleInstance(context, cacheDir);
         try {
             factory.setCache(cache)
-                .setCacheReadDataSourceFactory(getDataSourceFactory(context, preview, uerAgent, mapHeadData))
+                .setCacheKeyFactory(ExoSourceManager.keysFor(snapshot))
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                .setUpstreamDataSourceFactory(getHttpDataSourceFactory(context, preview, uerAgent, mapHeadData));
+                .setUpstreamDataSourceFactory(getDataSourceFactory(context, preview, uerAgent, snapshot));
 
-            cacheWriter =
-                new CacheWriter(
-                    factory.createDataSource(), dataSpec, /* temporaryBuffer= */ null, /* progrtessListener= */ progressListener);
-            cacheWriter.cache();
+            // 16.0.0: overlapping preloads must never run or cancel another
+            // invocation's writer. Cancellation also covers cache initialization.
+            writer = new CacheWriter(factory.createDataSource(), dataSpec, null, progressListener);
+            synchronized (this) {
+                if (generation != cancellation) throw new java.io.InterruptedIOException("Cancelled preload");
+                activeWriters.add(writer);
+                cacheWriter = writer;
+            }
+            writer.cache();
         } finally {
+            synchronized (this) {
+                activeWriters.remove(writer);
+                if (cacheWriter == writer) {
+                    cacheWriter = activeWriters.isEmpty() ? null : activeWriters.iterator().next();
+                }
+            }
             ExoSourceManager.releaseCacheSingleInstance(context, cacheDir);
         }
     }
 
-    public void cancel() {
-        if (cacheWriter != null) {
-            cacheWriter.cancel();
-        }
+    public synchronized void cancel() {
+        cancellation++;
+        for (CacheWriter writer : activeWriters) writer.cancel();
     }
 
     public static synchronized DownloadManager getDownloadManager() throws Exception {
@@ -107,79 +135,219 @@ public class CacheHelper {
     }
 
 
-    public static synchronized void ensureDownloadManagerInitialized(Context context, File cacheDir, boolean preview, String uerAgent, Map<String, String> mapHeadData) {
-        Context appContext = context.getApplicationContext();
-        String cachePath = ExoSourceManager.getCachePath(appContext, cacheDir);
-        if (downloadManager != null && !cachePath.equals(downloadCachePath)) {
-            release();
+    // 16.0.0: cache identity and the HTTP request must see the same credentials,
+    // even if the caller changes accounts while the disk cache is opening.
+    static Map<String, String> snapshotHeaders(Map<String, String> mapHeadData) {
+        Map<String, String> headers = new HashMap<>();
+        if (mapHeadData != null) {
+            for (Map.Entry<String, String> entry : mapHeadData.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    headers.put(entry.getKey(), entry.getValue());
+                }
+            }
         }
-        if (downloadManager == null) {
-            Cache cache = ExoSourceManager.acquireCacheSingleInstance(appContext, cacheDir, true);
-            if (cache == null) {
-                init = false;
+        return Collections.unmodifiableMap(headers);
+    }
+
+    public static synchronized void ensureDownloadManagerInitialized(Context context, File cacheDir, boolean preview, String uerAgent, Map<String, String> mapHeadData) {
+        // Post-15.0.0 / 16.0.0 N06: the retained store and download index must have the
+        // same identity as PreparedCache / inspect / export (derived solely from mapHeadData).
+        Context app = context.getApplicationContext();
+        Map<String, String> snapshot = snapshotHeaders(mapHeadData);
+        String indexName = indexName(app, cacheDir, snapshot);
+        String key = indexName + ":" + preview + ":" + (uerAgent == null ? "" : uerAgent);
+        if (downloadManager != null && key.equals(configuration)) return;
+        if (downloadManager != null) release();
+        downloaded = ExoSourceManager.acquireDownloads(app, cacheDir, snapshot, true);
+        if (downloaded == null) return;
+        try {
+            ExoSourceManager.CacheHolder lease = downloaded;
+            downloadExecutorService = new ThreadPoolExecutor(6, 6, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>()) {
+                @Override protected void terminated() {
+                    cleanup.execute(lease::release);
+                }
+            };
+            CacheDataSource.Factory factory = new CacheDataSource.Factory().setCache(downloaded.cache)
+                .setUpstreamDataSourceFactory(getHttpDataSourceFactory(app, preview, uerAgent, snapshot));
+            downloadManager = new DownloadManager(app, new DefaultDownloadIndex(ExoSourceManager.database(app), indexName),
+                new DefaultDownloaderFactory(factory, downloadExecutorService));
+            configuration = key;
+            init = true;
+        } catch (RuntimeException error) {
+            release();
+            throw error;
+        }
+    }
+
+    private static String indexName(Context context, File dir, Map<String, String> headers) {
+        String root = (dir == null ? ExoSourceManager.filesRoot(context) : dir).getAbsolutePath();
+        return "gsy" + ExoSourceManager.cacheScope(
+            Collections.singletonMap(root, ExoSourceManager.cacheScope(headers))).substring(0, 64);
+    }
+
+    /** 16.0.0 N06: 移除指定离线下载条目及分片。 */
+    public static synchronized void removeDownload(Context context, File cacheDir,
+                                                   Map<String, String> headers, String contentId) {
+        if (contentId == null || contentId.isEmpty()) return;
+        requestRemoval(context.getApplicationContext(), cacheDir, headers, contentId);
+    }
+
+    /** 16.0.0 N06: 清理指定作用域下的全部离线下载条目与分片。 */
+    public static synchronized void clearDownloads(Context context, File cacheDir, Map<String, String> headers) {
+        requestRemoval(context.getApplicationContext(), cacheDir, headers, null);
+    }
+
+    private static void requestRemoval(Context app, File dir, Map<String, String> headers, String contentId) {
+        Map<String, String> snapshot = snapshotHeaders(headers);
+        File knownRoot = dir == null ? ExoSourceManager.knownDownloadRoot() : dir;
+        if (knownRoot != null && removeFromActive(app, knownRoot, snapshot, contentId)) return;
+        cleanup.execute(() -> {
+            // 16.0.0: resolve cold storage on the worker. Recheck ownership
+            // after queueing so a newly active manager owns its index changes.
+            File root;
+            try {
+                root = dir == null ? ExoSourceManager.filesRoot(app) : dir;
+            } catch (IllegalStateException | SecurityException unavailable) {
+                android.util.Log.w("GSYDownload", "Download storage unavailable");
                 return;
             }
+            if (removeFromActive(app, root, snapshot, contentId)) return;
+            ExoSourceManager.CacheHolder holder = ExoSourceManager.acquireDownloads(app, root, snapshot, false);
+            if (holder == null) return;
             try {
-                downloadExecutorService = Executors.newFixedThreadPool(/* nThreads= */ 6);
-                downloadManager =
-                    new DownloadManager(
-                        appContext,
-                        ExoSourceManager.getDatabaseProvider() != null ? ExoSourceManager.getDatabaseProvider()
-                            : new StandaloneDatabaseProvider(appContext),
-                        cache,
-                        getHttpDataSourceFactory(appContext, preview, uerAgent, mapHeadData),
-                        downloadExecutorService);
-                downloadContext = appContext;
-                downloadCacheDir = cacheDir;
-                downloadCachePath = cachePath;
-            } catch (RuntimeException e) {
-                if (downloadExecutorService != null) {
-                    downloadExecutorService.shutdownNow();
-                    downloadExecutorService = null;
+                DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(app),
+                    indexName(app, root, snapshot));
+                CacheDataSource.Factory local = new CacheDataSource.Factory()
+                    .setCache(holder.cache).setCacheWriteDataSinkFactory(null);
+                DefaultDownloaderFactory factory = new DefaultDownloaderFactory(local);
+                if (contentId != null) {
+                    Download record = index.getDownload(contentId);
+                    if (record != null) removeRecord(index, factory, record);
+                } else {
+                    try (androidx.media3.exoplayer.offline.DownloadCursor cursor = index.getDownloads()) {
+                        while (cursor.moveToNext()) removeRecord(index, factory, cursor.getDownload());
+                    }
                 }
-                ExoSourceManager.releaseCacheSingleInstance(appContext, cacheDir);
-                throw e;
+            } catch (IOException failure) {
+                android.util.Log.w("GSYDownload", "Download index cleanup failed");
+            } finally {
+                ExoSourceManager.clearKnownCompleteForDownloads(app, root, snapshot);
+                holder.release();
             }
+        });
+    }
+
+    private static synchronized boolean removeFromActive(Context app, File root, Map<String, String> headers,
+                                                           String contentId) {
+        if (downloadManager == null || configuration == null
+            || !configuration.startsWith(indexName(app, root, headers) + ":")) return false;
+        DownloadManager manager = downloadManager;
+        onOwner(manager, () -> {
+            if (contentId == null) manager.removeAllDownloads();
+            else manager.removeDownload(contentId);
+        });
+        ExoSourceManager.clearKnownCompleteForDownloads(app, root, headers);
+        return true;
+    }
+
+    private static void removeRecord(DefaultDownloadIndex index, DefaultDownloaderFactory factory, Download record)
+        throws IOException {
+        try {
+            factory.createDownloader(record.request).remove();
+        } catch (RuntimeException failure) {
+            // Keep the index record so the host can retry cleanup.
+            android.util.Log.w("GSYDownload", "Download removal failed");
+            return;
         }
-        init = true;
+        index.removeDownload(record.request.id);
+    }
+
+    public enum Availability { UNKNOWN, PARTIAL, COMPLETE, OFFLINE_READY }
+
+    /**
+     * Post-15.0.0 N05. Verify the selected Media3 request, including its manifest,
+     * initialization ranges and segments. No network upstream or cache writer is supplied.
+     * This checks bytes, not DRM license validity.
+     */
+    @WorkerThread
+    public static Availability inspect(Context context, File dir, Map<String, String> headers,
+                                       String contentId, String url) throws IOException, InterruptedException {
+        if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("Use a worker thread");
+        Map<String, String> snapshot = snapshotHeaders(headers);
+        try (ExoSourceManager.PreparedCache caches =
+                 new ExoSourceManager.PreparedCache(context, dir, url, null, snapshot)) {
+            if (caches.downloads != null && contentId != null) {
+                DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(context),
+                    indexName(context, dir, snapshot));
+                Download record = index.getDownload(contentId);
+                if (record != null && record.request.uri.toString().equals(url)) {
+                    if (record.state != Download.STATE_COMPLETED) return Availability.PARTIAL;
+                    CacheDataSource.Factory local = new CacheDataSource.Factory().setCache(caches.downloads.cache)
+                        .setCacheWriteDataSinkFactory(null);
+                    try {
+                        new DefaultDownloaderFactory(local).createDownloader(record.request).download(null);
+                        return record.request.keySetId == null ? Availability.OFFLINE_READY : Availability.COMPLETE;
+                    } catch (IOException missing) {
+                        return Availability.PARTIAL;
+                    }
+                }
+            }
+            if (caches.complete) return Availability.COMPLETE;
+            if (caches.streaming != null && !caches.streaming.cache.getCachedSpans(
+                ExoSourceManager.buildCacheKey(url, snapshot)).isEmpty()) return Availability.PARTIAL;
+            return Availability.UNKNOWN;
+        }
+    }
+
+    /** Bind a task and its immutable request settings in one operation. */
+    public static synchronized void download(Context context, File cacheDir, boolean preview, String userAgent,
+                                             Map<String, String> headers, String contentId, Uri contentUri) {
+        ensureDownloadManagerInitialized(context, cacheDir, preview, userAgent, headers);
+        if (downloadManager == null) throw new IllegalStateException("Download cache unavailable");
+        download(contentId, contentUri);
+    }
+
+    private static void onOwner(DownloadManager manager, Runnable action) {
+        if (manager.getApplicationLooper() == Looper.myLooper()) action.run();
+        else new Handler(manager.getApplicationLooper()).post(action);
     }
 
     public static synchronized void download(String contentId, Uri contentUri) {
-        if (downloadManager != null) {
-            downloadManager.addDownload(
-                new DownloadRequest.Builder(contentId, contentUri).build());
-            downloadManager.resumeDownloads();
-        }
+        DownloadManager manager = downloadManager;
+        if (manager != null) onOwner(manager, () -> {
+            manager.addDownload(new DownloadRequest.Builder(contentId, contentUri).build());
+            manager.resumeDownloads();
+        });
     }
 
     public static synchronized void pause() {
-        if (downloadManager != null) {
-            downloadManager.pauseDownloads();
-        }
+        DownloadManager manager = downloadManager;
+        if (manager != null) onOwner(manager, manager::pauseDownloads);
     }
 
     public static synchronized void release() {
-        if (downloadManager != null) {
-            downloadManager.pauseDownloads();
-            downloadManager.release();
-        }
-        if (downloadExecutorService != null) {
-            downloadExecutorService.shutdownNow();
-            try {
-                downloadExecutorService.awaitTermination(2, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            downloadExecutorService = null;
-        }
-        if (downloadContext != null) {
-            ExoSourceManager.releaseCacheSingleInstance(downloadContext, downloadCacheDir);
-        }
+        DownloadManager manager = downloadManager;
+        ExecutorService executor = downloadExecutorService;
+        ExoSourceManager.CacheHolder cache = downloaded;
         downloadManager = null;
-        downloadContext = null;
-        downloadCacheDir = null;
-        downloadCachePath = null;
+        downloadExecutorService = null;
+        downloaded = null;
+        configuration = null;
         init = false;
+        if (manager != null) {
+            onOwner(manager, () -> {
+                try {
+                    manager.pauseDownloads();
+                    manager.release();
+                } finally {
+                    // The last worker releases the cache, never join it from a UI callback.
+                    executor.shutdownNow();
+                }
+            });
+        } else if (executor != null) {
+            executor.shutdownNow();
+        } else if (cache != null) {
+            cleanup.execute(cache::release);
+        }
     }
-
 }

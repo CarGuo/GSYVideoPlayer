@@ -1,11 +1,9 @@
 package com.example.gsyvideoplayer.video;
 
 import android.content.Context;
-import android.os.Handler;
 import android.util.AttributeSet;
 
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
-import com.shuyu.gsyvideoplayer.GSYVideoADManager;
 
 import java.util.Random;
 
@@ -23,12 +21,45 @@ public class RequestListADVideoPlayer extends ListADVideoPlayer {
         super(context, attrs);
     }
 
+    // 16.0.0: the simulated response must not create a decoder in the background.
+    private int requestId;
+    private boolean paused;
+    private Runnable deferred;
+
+    @Override public void onHostPause() {
+        paused = true;
+        super.onHostPause();
+    }
+
+    @Override public void onHostResume() {
+        paused = false;
+        super.onHostResume();
+        Runnable response = deferred;
+        deferred = null;
+        if (response != null) response.run();
+    }
+
+    @Override public void release() {
+        requestId++;
+        deferred = null;
+        super.release();
+    }
+
     @Override
     public void startPlayLogic() {
         //模拟请求
-        new Handler().postDelayed(new Runnable() {
+        deferred = null;
+        int request = ++requestId;
+        Object binding = mPlaybackBinding;
+        com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener owner = getGSYVideoManager().listener();
+        postDelayed(new Runnable() {
             @Override
             public void run() {
+                if (request != requestId || !canContinueStart(binding, owner)) return;
+                if (paused) {
+                    deferred = this;
+                    return;
+                }
                 int min = 1;
                 int max = 10;
                 Random random = new Random();
@@ -40,11 +71,13 @@ public class RequestListADVideoPlayer extends ListADVideoPlayer {
                 } else if (i % 4 == 0) {
                     //模拟请求失败
                     onError(0, 0);
+                    return;
                 } else {
                     mOriginUrl = DemoVideoUrls.MP4_BBB;
                     mUrl = DemoVideoUrls.MP4_BBB;
                     mTitle = "ffff1";
                 }
+                mMapHeadData = new java.util.HashMap<>();
                 mCache = false;
                 RequestListADVideoPlayer.super.startPlayLogic();
             }

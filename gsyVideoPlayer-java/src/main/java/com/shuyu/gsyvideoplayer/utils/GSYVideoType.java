@@ -31,7 +31,7 @@ public class GSYVideoType {
     /**
      * 自定义的显示比例
      */
-    private static float sScreenScaleRatio = 0;
+    private static volatile float sScreenScaleRatio = 0;
 
     /**
      * GLSurfaceView 主要用于OpenGL渲染的
@@ -50,19 +50,19 @@ public class GSYVideoType {
 
 
     //显示比例类型
-    private static int TYPE = SCREEN_TYPE_DEFAULT;
+    private static volatile int TYPE = SCREEN_TYPE_DEFAULT;
 
     //硬解码标志
-    private static boolean MEDIA_CODEC_FLAG = false;
+    private static volatile boolean MEDIA_CODEC_FLAG = false;
 
     //硬解码失败后是否允许自动回退软解
-    private static boolean SMART_MEDIA_CODEC_FLAG = false;
+    private static volatile boolean SMART_MEDIA_CODEC_FLAG = false;
 
     //渲染类型
-    private static int sRenderType = TEXTURE;
+    private static volatile int sRenderType = TEXTURE;
 
     //是否使用硬解码优化
-    private static boolean sTextureMediaPlay = false;
+    private static volatile boolean sTextureMediaPlay = false;
 
 
     /**

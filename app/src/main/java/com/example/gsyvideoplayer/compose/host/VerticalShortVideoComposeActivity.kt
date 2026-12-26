@@ -43,6 +43,7 @@ class VerticalShortVideoComposeActivity : ComponentActivity() {
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun VerticalShortVideoScreen() {
     val items = remember { DemoSamples.SAMPLE_LIST }
     val controller = rememberGSYPlayerController()

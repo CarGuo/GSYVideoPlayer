@@ -15,7 +15,6 @@ import com.example.gsyvideoplayer.video.SampleCoverVideo;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
-import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 
@@ -74,7 +73,7 @@ public class ListNormalAdapter extends BaseAdapter {
         final ViewHolder holder;
         if (convertView == null) {
             holder = new ViewHolder();
-            convertView = inflater.inflate(R.layout.list_video_item_normal, null);
+            convertView = inflater.inflate(R.layout.list_video_item_normal, parent, false);
             holder.gsyVideoPlayer = (SampleCoverVideo) convertView.findViewById(R.id.video_item_player);
             convertView.setTag(holder);
         } else {
@@ -106,7 +105,7 @@ public class ListNormalAdapter extends BaseAdapter {
 
         /************************下方为其他路径************************************/
         //如果一个列表的缓存路劲都一一致
-        holder.gsyVideoPlayer.setUp(url, true, new File(FileUtils.getTestPath()), "这是title");
+        holder.gsyVideoPlayer.setUp(url, true, new File(context.getCacheDir(), "video-cache"), "这是title");
 
         /************************下方为其他路径************************************/
         //如果一个列表里的缓存路劲不一致
@@ -123,7 +122,7 @@ public class ListNormalAdapter extends BaseAdapter {
             @Override
             public void onClick(View v) {
                 //需要切换缓存路径的
-                holder.gsyVideoPlayer.setUp(url, true, new File(FileUtils.getTestPath(), ""));
+                holder.gsyVideoPlayer.setUp(url, true, new File(context.getCacheDir(), "video-cache"));
                 holder.gsyVideoPlayer.startPlayLogic();
             }
         });
@@ -132,7 +131,7 @@ public class ListNormalAdapter extends BaseAdapter {
             @Override
             public void onClick(View v) {
                 //需要切换缓存路径的
-                holder.gsyVideoPlayer.setUp(url, true, new File(FileUtils.getTestPath(), ""));
+                holder.gsyVideoPlayer.setUp(url, true, new File(context.getCacheDir(), "video-cache"));
                 holder.gsyVideoPlayer.startPlayLogic();
             }
         });*/
@@ -167,6 +166,7 @@ public class ListNormalAdapter extends BaseAdapter {
 
         holder.gsyVideoPlayer.setPlayPosition(position);
 
+        holder.gsyVideoPlayer.setMuteWhenInline(true);
         holder.gsyVideoPlayer.setVideoAllCallBack(new GSYSampleCallBack() {
             @Override
             public void onClickStartIcon(String url, Object... objects) {
@@ -178,9 +178,6 @@ public class ListNormalAdapter extends BaseAdapter {
                 super.onPrepared(url, objects);
                 Debuger.printfLog("onPrepared");
                 boolean full = holder.gsyVideoPlayer.getCurrentPlayer().isIfCurrentIsFullscreen();
-                if (!holder.gsyVideoPlayer.getCurrentPlayer().isIfCurrentIsFullscreen()) {
-                    GSYVideoManager.instance().setNeedMute(true);
-                }
                 if (holder.gsyVideoPlayer.getCurrentPlayer().isIfCurrentIsFullscreen()) {
                    GSYVideoManager.instance().setLastListener(holder.gsyVideoPlayer);
                 }
@@ -198,7 +195,6 @@ public class ListNormalAdapter extends BaseAdapter {
             public void onQuitFullscreen(String url, Object... objects) {
                 super.onQuitFullscreen(url, objects);
                 isFull = false;
-                GSYVideoManager.instance().setNeedMute(true);
                 if (getListNeedAutoLand()) {
                     ListNormalAdapter.this.onQuitFullscreen();
                 }
@@ -207,7 +203,6 @@ public class ListNormalAdapter extends BaseAdapter {
             @Override
             public void onEnterFullscreen(String url, Object... objects) {
                 super.onEnterFullscreen(url, objects);
-                GSYVideoManager.instance().setNeedMute(false);
                 isFull = true;
                 holder.gsyVideoPlayer.getCurrentPlayer().getTitleTextView().setText((String) objects[0]);
             }

@@ -37,7 +37,23 @@ sealed class GSYPlayerEvent {
      * @param what  原始 MediaPlayer.OnError what
      * @param extra 原始 MediaPlayer.OnError extra
      */
-    data class Error(val what: Int, val extra: Int) : GSYPlayerEvent()
+    data class Error(val what: Int, val extra: Int) : GSYPlayerEvent() {
+        /** 网络切换通知可能没有内核错误码，旧接口仍以 0, 0 表示。 */
+        var hasBackendCodes: Boolean = true
+            private set
+
+        internal companion object {
+            fun fromCallback(args: Array<out Any?>): Error {
+                // Post-15.0.0 / U02: Java passes title, View, what, extra. Older adapters omit metadata.
+                val offset = if (args.size >= 4) 2 else 0
+                val what = args.getOrNull(offset) as? Int
+                val extra = args.getOrNull(offset + 1) as? Int
+                return Error(what ?: 0, extra ?: 0).also {
+                    it.hasBackendCodes = what != null && extra != null
+                }
+            }
+        }
+    }
 
     /**
      * 进入"窗口层全屏"。由 [GSYPlayerController.enterFullscreen] 触发，

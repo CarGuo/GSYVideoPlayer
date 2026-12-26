@@ -88,9 +88,8 @@ private fun ListPlayNativeScreen() {
                 if (idx in 0 until items.size) {
                     if (idx < first || idx > last) {
                         if (releaseOffscreen) {
-                            // setUp 重置：等价"离屏 release"语义 —— 释放 surface 与数据源，
-                            // 重新滑回时需要再点一次播放重新拉流
-                            controller.setUp("", false, "", autoPlay = false)
+                            // 16.0.0: 离屏时 Surface 可能已经解绑，仍需释放保留的会话。
+                            controller.release()
                         } else {
                             controller.pause()
                         }

@@ -3,7 +3,10 @@ apply plugin: "com.android.library"
 apply from: "$rootDir/gradle/base.gradle"
 
 android {
-    defaultConfig {
-        consumerProguardFiles "consumer-rules.pro"
+    // 16.0.0: disable AGP 9 built-in Kotlin for pure-Java / native library modules.
+    // gsyVideoPlayer-compose opts back in explicitly.
+    enableKotlin = false
+    if (file("consumer-rules.pro").isFile()) {
+        defaultConfig.consumerProguardFiles "consumer-rules.pro"
     }
 }

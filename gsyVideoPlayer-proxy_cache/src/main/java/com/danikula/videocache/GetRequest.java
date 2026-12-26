@@ -21,16 +21,20 @@ import java.util.regex.Pattern;
  */
 class GetRequest {
 
-    private static final Pattern RANGE_HEADER_PATTERN = Pattern.compile("[R,r]ange:[ ]?bytes=(\\d*)-");
+    private static final Pattern RANGE_HEADER_PATTERN = Pattern.compile("(?im)^Range:\\s*bytes=(\\d+)-(\\d*)\\s*$");
     private static final Pattern URL_PATTERN = Pattern.compile("GET /(.*) HTTP");
 
     public final String uri;
     public final long rangeOffset;
     public final boolean partial;
+    public final long rangeEnd;
 
     public GetRequest(String request) {
         checkNotNull(request);
-        long offset = findRangeOffset(request);
+        Matcher range = RANGE_HEADER_PATTERN.matcher(request);
+        long offset = range.find() ? Long.parseLong(range.group(1)) : -1;
+        this.rangeEnd = offset < 0 || range.group(2).isEmpty() ? -1 : Long.parseLong(range.group(2));
+        if (rangeEnd >= 0 && rangeEnd < offset) throw new IllegalArgumentException("Invalid range");
         this.rangeOffset = Math.max(0, offset);
         this.partial = offset >= 0;
         this.uri = findUri(request);
@@ -46,30 +50,17 @@ class GetRequest {
         return new GetRequest(stringRequest.toString());
     }
 
-    private long findRangeOffset(String request) {
-        Matcher matcher = RANGE_HEADER_PATTERN.matcher(request);
-        if (matcher.find()) {
-            String rangeValue = matcher.group(1);
-            return Long.parseLong(rangeValue);
-        }
-        return -1;
-    }
-
     private String findUri(String request) {
         Matcher matcher = URL_PATTERN.matcher(request);
         if (matcher.find()) {
             return matcher.group(1);
         }
-        throw new IllegalArgumentException("Invalid request `" + request + "`: url not found!");
+        throw new IllegalArgumentException("Invalid proxy request");
     }
 
     @NonNull
     @Override
     public String toString() {
-        return "GetRequest{" +
-            "rangeOffset=" + rangeOffset +
-            ", partial=" + partial +
-            ", uri='" + uri + '\'' +
-            '}';
+        return "GetRequest{rangeOffset=" + rangeOffset + ", partial=" + partial + "}";
     }
 }

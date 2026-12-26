@@ -146,13 +146,13 @@ public class FoldDetailActivity extends AppCompatActivity {
             ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
 
         if (isBook) {
-            binding.foldPosture.setText("左右折叠 · BOOK 竖向折痕");
+            binding.foldPosture.setText(R.string.demo_fold_book);
         } else if (isTabletop) {
-            binding.foldPosture.setText("上下折叠 · TABLETOP 横向折痕");
+            binding.foldPosture.setText(R.string.demo_fold_tabletop);
         } else if (isLandscapeFlat) {
-            binding.foldPosture.setText("横向正向 · 大屏左右分栏");
+            binding.foldPosture.setText(R.string.demo_fold_landscape);
         } else {
-            binding.foldPosture.setText("展开态");
+            binding.foldPosture.setText(R.string.demo_fold_open);
         }
 
         boolean showDivider = isBook || isTabletop;

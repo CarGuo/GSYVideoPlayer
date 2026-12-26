@@ -63,7 +63,7 @@ public class SwitchListVideoAdapter extends BaseAdapter {
         final ViewHolder holder;
         if (convertView == null) {
             holder = new ViewHolder();
-            convertView = inflater.inflate(R.layout.switch_list_video_item, null);
+            convertView = inflater.inflate(R.layout.switch_list_video_item, parent, false);
             holder.gsyVideoPlayer = (SwitchVideo) convertView.findViewById(R.id.video_item_player);
             holder.imageView = new ImageView(context);
             convertView.setTag(holder);

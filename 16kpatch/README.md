@@ -1,6 +1,6 @@
 # 16kpatch 使用说明（64位16K + 32位可构建）
 
-> v15.0.0 的三 ABI 使用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，构建方法见 [BUILD_SO.md](../doc/BUILD_SO.md)。本目录的补丁仅供复现 FFmpeg n4.3 历史产物。
+> v15.0.0 的三 ABI 使用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，构建方法见 [BUILD_SO.md](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/BUILD_SO.md)。本目录的补丁仅供复现 FFmpeg n4.3 历史产物。
 
 ## 适用范围
 - 基线项目：默认 `ijkplayer`

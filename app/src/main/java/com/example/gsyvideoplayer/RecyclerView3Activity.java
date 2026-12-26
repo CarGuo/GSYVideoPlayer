@@ -1,7 +1,6 @@
 package com.example.gsyvideoplayer;
 
 import android.graphics.Point;
-import android.os.Build;
 import android.os.Bundle;
 import android.transition.Explode;
 import android.view.View;
@@ -58,11 +57,9 @@ public class RecyclerView3Activity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // 设置一个exit transition
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().requestFeature(Window.FEATURE_CONTENT_TRANSITIONS);
-            getWindow().setEnterTransition(new Explode());
-            getWindow().setExitTransition(new Explode());
-        }
+        getWindow().requestFeature(Window.FEATURE_CONTENT_TRANSITIONS);
+        getWindow().setEnterTransition(new Explode());
+        getWindow().setExitTransition(new Explode());
 
         super.onCreate(savedInstanceState);
 
@@ -182,7 +179,11 @@ public class RecyclerView3Activity extends AppCompatActivity {
                     if ((position < firstVisibleItem || position > lastVisibleItem)) {
                         //释放掉视频
                         smallVideoHelper.releaseVideoPlayer();
-                        recyclerBaseAdapter.notifyDataSetChanged();
+                        binding.listItemRecycler.post(() -> {
+                            if (position < recyclerBaseAdapter.getItemCount()) {
+                                recyclerBaseAdapter.notifyItemChanged(position);
+                            }
+                        });
                     }
                 }
 
@@ -200,8 +201,6 @@ public class RecyclerView3Activity extends AppCompatActivity {
             VideoModel videoModel = new VideoModel();
             dataList.add(videoModel);
         }
-        if (recyclerBaseAdapter != null)
-            recyclerBaseAdapter.notifyDataSetChanged();
     }
 
 

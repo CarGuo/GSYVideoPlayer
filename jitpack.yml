@@ -1,3 +1,5 @@
 # https://jitpack.io/docs/BUILDING/#custom-commands
 jdk:
   - openjdk17
+install:
+  - ./gradlew publishReleasePublicationToMavenLocal -PPUBLISH_TARGET=github -x test -x lint -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseParallelGC -Dfile.encoding=UTF-8"

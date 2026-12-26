@@ -1,0 +1,222 @@
+apply plugin: "com.android.application"
+// Preserve the artifact name even when the test applications run under distinct Gradle paths.
+base.archivesName = "r8-consumer"
+
+// 16.0.0: build a separate real Compose APK without changing the Java consumer's classpath or outputs.
+def composeSmoke = providers.gradleProperty("gsyComposeSmoke").isPresent()
+def playbackLab = providers.gradleProperty("gsyPlaybackLab").isPresent()
+// 16.0.0: one common Java API surface for the two versions, separate from the smoke APKs.
+if (playbackLab) {
+    if (composeSmoke) throw new GradleException("Select one device fixture")
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/playback-lab"))
+    android.sourceSets.main {
+        java.setSrcDirs(["src/playbackLab/java"])
+        res.srcDir("src/playbackLab/res")
+        manifest.srcFile("src/playbackLab/AndroidManifest.xml")
+    }
+    // 16.0.0: run device assertions against the optimized app. Keep runner code out of the app.
+    android.testBuildType = "release"
+    android.defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    android.sourceSets.androidTest.java.srcDir("src/playbackLabTest/java")
+}
+if (composeSmoke) {
+    apply plugin: "org.jetbrains.kotlin.plugin.compose"
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/compose-smoke"))
+    android {
+        buildFeatures.compose = true
+        sourceSets.main.kotlin.srcDir("src/composeSmoke/kotlin")
+        sourceSets.release.manifest.srcFile("src/composeSmoke/AndroidManifest.xml")
+        compileOptions {
+            sourceCompatibility JavaVersion.VERSION_17
+            targetCompatibility JavaVersion.VERSION_17
+        }
+    }
+}
+
+android {
+    namespace = "com.shuyu.gsy.fulltest"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "com.shuyu.gsy.fulltest"
+        // Loopback-only HTTP needs Network Security Config (API 24). Both smoke hosts still target 23.
+        minSdk = playbackLab ? 24 : 23
+        targetSdk = 36
+        versionCode = 1
+        versionName = "1"
+        ndk.abiFilters.addAll(["arm64-v8a", "armeabi-v7a", "x86_64"])
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+        }
+    }
+    // Reuse one local project fixture without adding media to the AAR.
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/smoke-assets").get().asFile)
+}
+def copyFixture = tasks.register("copyFixture", Copy) {
+    from(rootProject.file("app/src/main/res/raw/test.mp4"))
+    if (playbackLab) from(rootProject.file("app/src/main/res/raw/test4.mp4"))
+    into(layout.buildDirectory.dir("generated/smoke-assets"))
+}
+tasks.named("preBuild").configure { dependsOn(copyFixture) }
+
+// A separate Gradle invocation can resolve the actual packaged AARs and their metadata.
+// Only GSY coordinates use the isolated local repository, never a remote fallback.
+def packaged = providers.gradleProperty("gsyConsumerRepository").orNull
+if (packaged) {
+    repositories.exclusiveContent {
+        forRepository {
+            project.repositories.maven { url = uri(packaged) }
+        }
+        filter { includeGroup(PROJ_GROUP) }
+    }
+}
+
+// 16.0.0: Reconfigure the consumer itself so AGP resolves each published graph.
+def host = providers.gradleProperty("gsyKotlinHost").getOrElse("aggregate")
+if (!(host in ["aggregate", "aggregate-compose", "compose"]) || (!packaged && host != "aggregate")) {
+    throw new GradleException("Unexpected host or missing gsyConsumerRepository: ${host}")
+}
+dependencies {
+    if (playbackLab) {
+        androidTestImplementation "androidx.test:runner:1.5.1"
+        // The runner exposes these annotations in its API, including InlineMe and MustBeClosed.
+        androidTestCompileOnly "com.google.errorprone:error_prone_annotations:2.36.0"
+        androidTestImplementation "junit:junit:4.13.2"
+    }
+    if (packaged) {
+        if (host != "compose") implementation "${PROJ_GROUP}:gsyvideoplayer:${PROJ_VERSION}"
+        if (host != "aggregate") implementation "${PROJ_GROUP}:gsyvideoplayer-compose:${PROJ_VERSION}"
+    } else {
+        implementation project(":gsyVideoPlayer")
+    }
+    implementation rootProject.ext.androidDependencies.appCompat
+    if (composeSmoke) {
+        if (host != "aggregate-compose") throw new GradleException("Compose smoke requires aggregate-compose")
+        def compose = rootProject.ext.composeDependencies
+        implementation platform(compose.bom)
+        implementation compose.activityCompose
+        implementation compose.lifecycleRuntime
+        implementation compose.ui
+        implementation compose.foundation
+        implementation compose.runtime
+        implementation "org.jetbrains.kotlin:kotlin-stdlib:${rootProject.ext.kotlinVersion}"
+    }
+}
+
+def matrixVersions = ["1.9.20", "2.0.21", "2.1.0", "2.2.10"]
+def compilerConfigs = matrixVersions.collectEntries { ver ->
+    [(ver): configurations.detachedConfiguration(
+        dependencies.create("org.jetbrains.kotlin:kotlin-compiler-embeddable:${ver}")
+    )]
+}
+def stdlibConfigs = matrixVersions.collectEntries { ver ->
+    def cfg = configurations.detachedConfiguration(
+        dependencies.create("org.jetbrains.kotlin:kotlin-stdlib:${ver}")
+    )
+    cfg.transitive = false
+    [(ver): cfg]
+}
+def verifierScript = rootProject.file("tests/verify-kotlin-consumer.py")
+
+def runCheck = { String ver, List<String> args ->
+    def cmd = ["python3", verifierScript.absolutePath, "--compiler-classpath", compilerConfigs[ver].asPath] + args
+    def proc = new ProcessBuilder(cmd).redirectErrorStream(true).start()
+    def out = proc.inputStream.getText("UTF-8")
+    if (proc.waitFor() != 0) {
+        throw new GradleException("Kotlin consumer ${host}, compiler ${ver}, ${args} failed:\n${out}")
+    }
+}
+
+def sdkBoot = files(androidComponents.sdkComponents.bootClasspath)
+afterEvaluate {
+    def consumerCompileCp = configurations.named("releaseCompileClasspath")
+    def consumerRuntimeCp = configurations.named("releaseRuntimeClasspath")
+    if (playbackLab) {
+        // 16.0.0: AGP deduplicates runner dependencies against the app before R8
+        // removes unused app code. Package the runner's Trace calls in the test APK
+        // without keeping instrumentation-only entry points in the measured player.
+        def tracing = consumerRuntimeCp.get().incoming.artifactView {
+            componentFilter { it instanceof ModuleComponentIdentifier &&
+                    it.group == "androidx.tracing" && it.module == "tracing" }
+            attributes.attribute(Attribute.of("artifactType", String), "android-classes-jar")
+        }.files
+        def testTracing = tasks.register("copyRunnerTracing", Sync) {
+            from(tracing)
+            into(layout.buildDirectory.dir("generated/runner-tracing"))
+        }
+        dependencies.add("androidTestImplementation", files(testTracing.map { it.destinationDir })
+                .asFileTree.matching { include "*.jar" })
+    }
+    // Avoid hand-picking classes.jar files. A single transitive .kotlin_module can break
+    // Kotlin 1.9 even if the compiler is only asked to call a Java method.
+    def compileJars = consumerCompileCp.get().incoming.artifactView {
+        attributes.attribute(Attribute.of("artifactType", String), "android-classes-jar")
+    }.files
+    def stdlib = { config ->
+        def jars = config.get().files.findAll { it.name ==~ /kotlin-stdlib-\d.*\.jar/ }
+        if (jars.size() != 1) {
+            throw new GradleException("Expected one kotlin-stdlib in ${config.name}, found: ${jars}")
+        }
+        jars.first()
+    }
+
+    tasks.register("verifyKotlinHost") {
+        inputs.file(verifierScript)
+        inputs.files(compileJars, sdkBoot)
+        inputs.files(consumerRuntimeCp)
+        doLast {
+            if (!packaged) throw new GradleException("verifyKotlinHost requires gsyConsumerRepository")
+            def runtime = consumerRuntimeCp.get().files
+            def cast = runtime.findAll { it.name.startsWith("play-services-cast-framework-") }
+            if (cast.size() != (host == "compose" ? 0 : 1)) {
+                throw new GradleException("Unexpected Cast runtime for ${host}: ${cast}")
+            }
+            // AGP 8 can align compile with runtime. A newer stdlib on runtime alone
+            // broke real Kotlin 1.9 Android builds even after the 9.x compile checks passed.
+            def compileStdlib = stdlib(consumerCompileCp)
+            def runtimeStdlib = stdlib(consumerRuntimeCp)
+            if (compileStdlib.name != runtimeStdlib.name) {
+                throw new GradleException("Host ${host} stdlib mismatch: compile=${compileStdlib.name}, runtime=${runtimeStdlib.name}")
+            }
+            logger.lifecycle("Kotlin host ${host} compile/runtime: ${compileStdlib.name}")
+            def cp = new File(temporaryDir, "${host}.classpath")
+            cp.setText((compileJars + sdkBoot).asPath, "UTF-8")
+            def args = ["--host-classpath", cp.absolutePath]
+            if (host == "aggregate") args.add("--builder")
+            matrixVersions.each { ver ->
+                logger.lifecycle("verifyKotlinHost: ${host} compiler=${ver} artifacts=${compileJars.files.size()}")
+                runCheck(ver, args)
+            }
+            logger.lifecycle("Kotlin host ${host} PASSED: ${matrixVersions.size()}/${matrixVersions.size()}")
+        }
+    }
+
+    // Retain the 12 narrower checks for Compose AAR metadata and alternate host standard libraries.
+    tasks.register("verifyKotlinConsumerMatrix") {
+        dependsOn(":gsyVideoPlayer-compose:assembleRelease", ":gsyVideoPlayer-java:assembleRelease", ":gsyVideoPlayer-base:assembleRelease")
+        inputs.file(verifierScript)
+        inputs.files(consumerCompileCp)
+        inputs.files(consumerRuntimeCp)
+        doLast {
+            def compileStdlib = stdlib(consumerCompileCp)
+            def runtimeStdlib = stdlib(consumerRuntimeCp)
+            if (compileStdlib.name != "kotlin-stdlib-2.0.20.jar" || compileStdlib.name != runtimeStdlib.name) {
+                throw new GradleException("Expected aggregate kotlin-stdlib 2.0.20, found ${compileStdlib.name} / ${runtimeStdlib.name}")
+            }
+            logger.lifecycle("Resolved consumer kotlin-stdlib: compile=${compileStdlib.name}, runtime=${runtimeStdlib.name}")
+
+            def passed = 0
+            matrixVersions.each { ver ->
+                [stdlibConfigs[ver].singleFile, compileStdlib, stdlibConfigs["2.0.21"].singleFile].each { jar ->
+                    logger.lifecycle("verifyKotlinConsumerMatrix: kotlinc=${ver} stdlib=${jar.name}")
+                    runCheck(ver, ["--stdlib", jar.absolutePath])
+                    passed++
+                }
+            }
+            logger.lifecycle("Kotlin consumer matrix PASSED: ${passed}/${matrixVersions.size() * 3}")
+        }
+    }
+}

@@ -21,7 +21,7 @@ import java.util.List;
 public class RecyclerNormalAdapter extends RecyclerView.Adapter {
     private final static String TAG = "RecyclerBaseAdapter";
 
-    private List<VideoModel> itemDataList = null;
+    private final List<VideoModel> itemDataList;
     private Context context = null;
 
     public RecyclerNormalAdapter(Context context, List<VideoModel> itemDataList) {
@@ -57,8 +57,4 @@ public class RecyclerNormalAdapter extends RecyclerView.Adapter {
         return 1;
     }
 
-    public void setListData(List<VideoModel> data) {
-        itemDataList = data;
-        notifyDataSetChanged();
-    }
 }

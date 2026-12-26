@@ -26,6 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import com.shuyu.gsyvideoplayer.compose.R
 import java.util.Locale
 
 /**
@@ -64,29 +70,37 @@ fun GSYDefaultControls(
 
     // 拖拽中本地预览：dragging != null 时 UI 跟随手指，但不真正 seek；
     // 抬手（onValueChangeFinished）才一次性提交 seekTo，避免每帧 seek 卡顿。
-    var dragging by remember { mutableStateOf<Float?>(null) }
+    var dragging by remember(controller, snap.duration) { mutableStateOf<Float?>(null) }
+    val positionText = formatTime(displayPositionMs(snap.currentPosition, snap.duration, dragging))
+    val durationText = formatTime(snap.duration)
+    val seekLabel = stringResource(R.string.gsy_compose_seek)
+    val seekStatus = stringResource(R.string.gsy_compose_position, positionText, durationText)
 
     Box(modifier) {
         // 中央按钮 / loading
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
             when (snap.state) {
                 GSYPlayState.Preparing, GSYPlayState.Buffering -> {
-                    CircularProgressIndicator(color = Color.White)
+                    val label = stringResource(R.string.gsy_compose_loading)
+                    CircularProgressIndicator(
+                        modifier = Modifier.semantics { contentDescription = label },
+                        color = Color.White,
+                    )
                 }
                 GSYPlayState.Idle, GSYPlayState.Paused, GSYPlayState.Error -> {
-                    IconButton(onClick = { controller.togglePlayPause() }) {
+                    IconButton(onClick = { controller.togglePlayPause() }, enabled = !snap.isLocked) {
                         Icon(
                             imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = "Play",
+                            contentDescription = stringResource(R.string.gsy_compose_play),
                             tint = Color.White,
                         )
                     }
                 }
                 GSYPlayState.Completed -> {
-                    IconButton(onClick = { controller.togglePlayPause() }) {
+                    IconButton(onClick = { controller.togglePlayPause() }, enabled = !snap.isLocked) {
                         Icon(
                             imageVector = Icons.Filled.Replay,
-                            contentDescription = "Replay",
+                            contentDescription = stringResource(R.string.gsy_compose_replay),
                             tint = Color.White,
                         )
                     }
@@ -107,14 +121,19 @@ fun GSYDefaultControls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            IconButton(onClick = { controller.togglePlayPause() }) {
+            IconButton(
+                onClick = { controller.togglePlayPause() },
+                enabled = !snap.isLocked && snap.state != GSYPlayState.Preparing,
+            ) {
                 Icon(
                     imageVector = if (snap.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = null,
+                    contentDescription = stringResource(
+                        if (snap.isPlaying) R.string.gsy_compose_pause else R.string.gsy_compose_play,
+                    ),
                     tint = Color.White,
                 )
             }
-            Text(formatTime(displayPositionMs(snap.currentPosition, snap.duration, dragging)), color = Color.White)
+            Text(positionText, color = Color.White)
             Box(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 val durationMs: Long = snap.duration.coerceAtLeast(0L)
                 val livedProgress: Float = if (durationMs > 0L) {
@@ -132,12 +151,18 @@ fun GSYDefaultControls(
                     progress = { bufferProgress },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .clearAndSetSemantics { }
                         .height(2.dp)
                         .fillMaxWidth(),
                     color = Color(0x66FFFFFF),
                     trackColor = Color.Transparent,
                 )
                 Slider(
+                    modifier = Modifier.semantics {
+                        contentDescription = seekLabel
+                        stateDescription = seekStatus
+                    },
+                    enabled = durationMs > 0L && !snap.isLocked,
                     value = progress,
                     onValueChange = { v ->
                         // 拖拽期间：仅更新本地预览状态，不调用 seekTo
@@ -156,7 +181,7 @@ fun GSYDefaultControls(
                     valueRange = 0f..1f,
                 )
             }
-            Text(formatTime(snap.duration), color = Color.White)
+            Text(durationText, color = Color.White)
         }
     }
 }

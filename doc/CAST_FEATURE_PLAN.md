@@ -46,7 +46,7 @@
 
 ## 2. 分层架构
 
-对齐 [ARCHITECTURE.md](./ARCHITECTURE.md#近期播放能力补充) 中的原则 **"播放内核只负责媒体解码和时间线，跨内核能力尽量放在播放器 UI 或 GSY 管理层"**。
+对齐 [ARCHITECTURE.md](./ARCHITECTURE.md) 中的原则 **"播放内核只负责媒体解码和时间线，跨内核能力尽量放在播放器 UI 或 GSY 管理层"**。
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -148,7 +148,7 @@ app/src/main/java/com/example/gsyvideoplayer/cast/
 | [StandardGSYVideoPlayer.java](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) | 零改动 | 投屏按钮/UI 走 Demo 子类 `SampleCastControlVideo`，不修改父类 |
 | [video_layout_standard.xml](../gsyVideoPlayer-java/src/main/res/layout/video_layout_standard.xml) | 零改动 | 投屏按钮放 Demo 层 layout：`sample_cast_video.xml` |
 | [PlayerFactory](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/PlayerFactory.java) 三内核切换 | 零改动 | 投屏通过 SPI 与内核解耦 |
-| [ARCHITECTURE.md](./ARCHITECTURE.md) "近期播放能力补充"表 | 追加 1 行 | 见 §6 |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | 架构说明 | 对齐分层原则 |
 | [gradle/dependencies.gradle](../gradle/dependencies.gradle) | 追加 `jUPnP 3.0.3` 可选依赖 | 只在启用 cast 源集时生效，不进入基础 AAR classpath |
 | [publish.gradle](../gradle/publish.gradle) 发布链 | 零改动 | 投屏并入 `gsyVideoPlayer-java`，不新增发布 artifact |
 
@@ -156,7 +156,7 @@ app/src/main/java/com/example/gsyvideoplayer/cast/
 
 ## 6. ARCHITECTURE.md 追加行（预告，在 M0 末尾提交）
 
-将在 [ARCHITECTURE.md](./ARCHITECTURE.md) "近期播放能力补充"表格末尾追加：
+将在 [ARCHITECTURE.md](./ARCHITECTURE.md) 表格中维护投屏分层说明：
 
 | 能力 | 所在层级 | 设计说明 |
 | --- | --- | --- |

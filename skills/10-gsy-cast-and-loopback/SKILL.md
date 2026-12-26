@@ -43,16 +43,18 @@ CastCapability (单例)  ← 主线程 API 入口
 
 | 方法 | 位置 | 说明 |
 |---|---|---|
-| `getInstance()` | [#L38-L47](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | DCL 单例 |
-| `registerProvider(CastProvider)` | [#L85-L90](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 注册；`protocol` 相同则覆盖 |
-| `unregisterProvider(String)` | [#L93-L103](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 反注册并停止其发现 |
-| `startDiscovery(Context)` | [#L106-L125](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 所有已注册 provider 同时开始发现 |
-| `stopDiscovery()` | [#L128-L135](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 全部停止 |
-| `getAvailableDevices()` | [#L138-L146](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 快照，跨 provider 聚合 |
-| `connect(CastDevice, ConnectCallback)` | [#L154-L183](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 会自动 disconnect 旧会话 |
-| `disconnect()` | [#L186-L196](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | release 当前 session |
-| `getActiveSession()` | [#L199-L201](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 拿当前会话（可能 null） |
-| `addListener / removeListener` | [#L203-L209](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) | 主线程 listener |
+| `getInstance()` | [#L38-L47](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L38-L47) | DCL 单例 |
+| `registerProvider(CastProvider)` | [#L88-L96](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L88-L96) | 注册；`protocol` 相同则先注销旧值再覆盖 |
+| `unregisterProviderIfCurrent(CastProvider)` | [#L99-L103](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L99-L103) | 仅当当前注册的 provider 匹配时注销，避免旧页面误卸新实例 |
+| `unregisterProvider(String)` | [#L106-L117](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L106-L117) | 反注册并停止其发现 |
+| `startDiscovery(Context)` | [#L120-L149](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L120-L149) | 所有已注册 provider 同时开始发现 |
+| `stopDiscovery()` | [#L152-L162](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L152-L162) | 全部停止 |
+| `getAvailableDevices()` | [#L165-L173](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L165-L173) | 快照，跨 provider 聚合 |
+| `connect(CastDevice, ConnectCallback)` | [#L181-L244](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L181-L244) | 会自动 disconnect 旧会话 |
+| `disconnectIfActive(CastSession)` | [#L247-L251](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L247-L251) | 仅当指定 session 为当前活跃会话时断开 |
+| `disconnect()` | [#L253-L268](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L253-L268) | release 当前 session |
+| `getActiveSession()` | [#L270-L272](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L270-L272) | 拿当前会话（可能 null） |
+| `addListener / removeListener` | [#L274-L280](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L274-L280) | 主线程 listener |
 
 ### CastProvider（SPI 契约）
 
@@ -71,17 +73,17 @@ CastCapability (单例)  ← 主线程 API 入口
 
 | 方法 | 说明 |
 |---|---|
-| `load(CastMediaInfo)` | 推送要投的 URL |
+| `setMediaItem(CastMediaInfo)` | 推送要投的 URL |
 | `play() / pause() / stop()` | 播控 |
 | `seekTo(long ms)` | 定位 |
-| `setVolume(int 0-100)` / `setMute(boolean)` | 音量 |
-| `getState(): CastState` | IDLE / CONNECTING / CONNECTED / LOADING / PLAYING / PAUSED / STOPPED / ERROR，见 [CastState](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastState.java) |
+| `setVolume(float volume)` | 音量（`0f..1f`） |
+| `getState(): CastState` | IDLE / CONNECTING / LOADING / PLAYING / PAUSED / BUFFERING / STOPPED / ERROR，见 [CastState](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastState.java) |
 | `addListener(SessionListener)` | 位置/状态回调 |
 | `release()` | 归还 |
 
 ### CastMediaInfo（要投的媒体）
 
-见 [CastMediaInfo](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastMediaInfo.java)。字段：`url`、`title`、`durationMs`、`mimeType`、`headers`、`metadata`（`Map`）。
+见 [CastMediaInfo](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastMediaInfo.java)。字段：`url`、`title`、`mimeType`、`durationMs`、`startPositionMs`。
 
 ## DLNA 参考实现
 
@@ -117,3 +119,9 @@ app 模块下的 [cast/](../../app/src/main/java/com/example/gsyvideoplayer/cast
 - Provider 网络 IO 必须在自己线程，`CastCapability` 不做 main 切换。
 - Wi-Fi 多播锁没拿 → DLNA 发现不到设备：Provider 需要 `WifiManager.MulticastLock`。
 - Loopback 与真实设备同网段时会同时被发现，Demo 里有过滤示例。
+
+
+## 16.0.0 投屏契约说明
+
+- `CastMediaInfo` 字段为 `url`、`title`、`mimeType`、`durationMs`、`startPositionMs`。
+- 发现回调只属于当前一轮。普通控制拒绝和位置查询失败不会自动切回本地。示例恢复本地播放需确认远端已停止且页面在前台。手动 IP 只匹配已发现的唯一设备。

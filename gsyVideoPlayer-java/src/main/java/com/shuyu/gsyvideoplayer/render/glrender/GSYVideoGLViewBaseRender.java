@@ -13,11 +13,13 @@ import android.view.Surface;
 
 import com.shuyu.gsyvideoplayer.render.view.listener.GSYVideoGLRenderErrorListener;
 import com.shuyu.gsyvideoplayer.render.view.GSYVideoGLView;
+import com.shuyu.gsyvideoplayer.render.view.FrameCapture;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.render.view.listener.GLSurfaceListener;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 
 import java.nio.IntBuffer;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.microedition.khronos.opengles.GL10;
 
@@ -33,7 +35,8 @@ public abstract class GSYVideoGLViewBaseRender implements GLSurfaceView.Renderer
 
     protected GLSurfaceListener mGSYSurfaceListener;
 
-    protected GLSurfaceView mSurfaceView;
+    protected volatile GLSurfaceView mSurfaceView;
+    private final AtomicLong bindingId = new AtomicLong();
 
     protected float[] mMVPMatrix = new float[16];
 
@@ -65,13 +68,44 @@ public abstract class GSYVideoGLViewBaseRender implements GLSurfaceView.Renderer
 
     public void setSurfaceView(GLSurfaceView surfaceView) {
         this.mSurfaceView = surfaceView;
+        bindingId.incrementAndGet();
+    }
+
+    public boolean ownsView(GLSurfaceView view) {
+        return mSurfaceView == view;
+    }
+
+    /** Post-15.0.0 / R03: a custom renderer has a single GL thread and context at a time. */
+    public synchronized boolean bindView(GLSurfaceView view) {
+        if (mSurfaceView != null && mSurfaceView != view) return false;
+        setSurfaceView(view);
+        return true;
+    }
+
+    public synchronized void unbindView(GLSurfaceView view) {
+        if (mSurfaceView != view) return;
+        markReleaseRequested();
+        mSurfaceView = null;
+        mGSYSurfaceListener = null;
+        mGSYVideoGLRenderErrorListener = null;
+    }
+
+    /** Post-15.0.0 / R02: output migration must preserve extension-owned input assets. */
+    public void releaseForTransfer() {
+        releaseVideoInput();
+    }
+
+    public void releaseVideoInput() {
+        mReleased = true;
+        notifyShotBitmap(null);
     }
 
     public void sendSurfaceForPlayer(final Surface surface) {
+        final long id = bindingId.incrementAndGet();
         mHandler.post(new Runnable() {
             @Override
             public void run() {
-                if (!mReleased && mGSYSurfaceListener != null) {
+                if (!mReleased && id == bindingId.get() && mGSYSurfaceListener != null) {
                     mGSYSurfaceListener.onSurfaceAvailable(surface);
                 }
             }
@@ -79,6 +113,7 @@ public abstract class GSYVideoGLViewBaseRender implements GLSurfaceView.Renderer
     }
 
     public void markReleaseRequested() {
+        bindingId.incrementAndGet();
         mReleased = true;
     }
 
@@ -88,6 +123,7 @@ public abstract class GSYVideoGLViewBaseRender implements GLSurfaceView.Renderer
     }
 
     protected int loadShader(int shaderType, String source) {
+        if (source == null || source.isEmpty()) return 0;
         int shader = GLES20.glCreateShader(shaderType);
         if (shader != 0) {
             GLES20.glShaderSource(shader, source);
@@ -140,29 +176,19 @@ public abstract class GSYVideoGLViewBaseRender implements GLSurfaceView.Renderer
     }
 
     protected void checkGlError(final String op) {
-        final int error;
-        if ((error = GLES20.glGetError()) != GLES20.GL_NO_ERROR) {
-            Debuger.printfError(op + ": glError " + error);
-            mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    if (mGSYVideoGLRenderErrorListener != null) {
-                        mGSYVideoGLRenderErrorListener.onError(GSYVideoGLViewBaseRender.this, op + ": glError " + error, error, mChangeProgramSupportError);
-                    }
-                    mChangeProgramSupportError = false;
-                }
-            });
-            //throw new RuntimeException(op + ": glError " + error);
+        int error = GLES20.glGetError();
+        if (error != GLES20.GL_NO_ERROR) {
+            notifyRenderError(op + ": glError " + error, error, mChangeProgramSupportError);
+            mChangeProgramSupportError = false;
         }
     }
 
     protected void notifyRenderError(final String error, final int code, final boolean byChangedRenderError) {
-        mHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                if (mGSYVideoGLRenderErrorListener != null) {
-                    mGSYVideoGLRenderErrorListener.onError(GSYVideoGLViewBaseRender.this, error, code, byChangedRenderError);
-                }
+        final GLSurfaceView owner = mSurfaceView;
+        mHandler.post(() -> {
+            GSYVideoGLRenderErrorListener listener = mGSYVideoGLRenderErrorListener;
+            if (owner != null && ownsView(owner) && listener != null) {
+                listener.onError(this, error, code, byChangedRenderError);
             }
         });
     }
@@ -186,36 +212,35 @@ public abstract class GSYVideoGLViewBaseRender implements GLSurfaceView.Renderer
      * 创建bitmap截图
      */
     protected Bitmap createBitmapFromGLSurface(int x, int y, int w, int h, GL10 gl) {
-        int bitmapBuffer[] = new int[w * h];
-        int bitmapSource[] = new int[w * h];
-        IntBuffer intBuffer = IntBuffer.wrap(bitmapBuffer);
-        intBuffer.position(0);
+        // Post-15.0.0 / R05: convert rows in place, avoiding a second full-size int[].
+        if (!FrameCapture.fitsBudget(w, h, mHighShot ? 8 : 6)) return null;
+        int[] pixels = new int[w * h];
         try {
-            gl.glReadPixels(x, y, w, h, GL10.GL_RGBA, GL10.
-                            GL_UNSIGNED_BYTE,
-                    intBuffer);
-            int offset1, offset2;
-            for (int i = 0; i < h; i++) {
-                offset1 = i * w;
-                offset2 = (h - i - 1) * w;
-                for (int j = 0; j < w; j++) {
-                    int texturePixel = bitmapBuffer[offset1 + j];
-                    int blue = (texturePixel >> 16) & 0xff;
-                    int red = (texturePixel << 16) & 0x00ff0000;
-                    int pixel = (texturePixel & 0xff00ff00) | red | blue;
-                    bitmapSource[offset2 + j] = pixel;
-                }
-            }
+            gl.glReadPixels(x, y, w, h, GL10.GL_RGBA, GL10.GL_UNSIGNED_BYTE, IntBuffer.wrap(pixels));
+            if (gl.glGetError() != GL10.GL_NO_ERROR) return null;
+            flipAndConvert(pixels, w, h);
         } catch (GLException e) {
             return null;
         }
-        if (mHighShot) {
-            return Bitmap.createBitmap(bitmapSource, w, h, Bitmap.Config.ARGB_8888);
-        } else {
-            return Bitmap.createBitmap(bitmapSource, w, h, Bitmap.Config.RGB_565);
+        return Bitmap.createBitmap(pixels, w, h,
+                mHighShot ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565);
+    }
+
+    static void flipAndConvert(int[] pixels, int width, int height) {
+        for (int y = 0; y < (height + 1) / 2; y++) {
+            int top = y * width;
+            int bottom = (height - 1 - y) * width;
+            for (int x = 0; x < width; x++) {
+                int a = pixels[top + x], b = pixels[bottom + x];
+                pixels[top + x] = swapRedAndBlue(b);
+                pixels[bottom + x] = swapRedAndBlue(a);
+            }
         }
     }
 
+    private static int swapRedAndBlue(int rgba) {
+        return (rgba & 0xff00ff00) | ((rgba >> 16) & 0xff) | ((rgba & 0xff) << 16);
+    }
 
     public void setGSYSurfaceListener(GLSurfaceListener onSurfaceListener) {
         this.mGSYSurfaceListener = onSurfaceListener;

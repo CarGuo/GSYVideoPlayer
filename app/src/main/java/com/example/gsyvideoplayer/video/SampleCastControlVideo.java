@@ -1,9 +1,8 @@
 package com.example.gsyvideoplayer.video;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.os.Handler;
-import android.os.Looper;
 import android.text.InputType;
 import android.util.AttributeSet;
 import android.util.Log;
@@ -16,6 +15,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
 
 import com.example.gsyvideoplayer.R;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
@@ -27,7 +28,7 @@ import com.shuyu.gsyvideoplayer.cast.CastProvider;
 import com.shuyu.gsyvideoplayer.cast.CastSession;
 import com.shuyu.gsyvideoplayer.cast.CastState;
 import com.shuyu.gsyvideoplayer.cast.SessionListener;
-import com.shuyu.gsyvideoplayer.cast.dlna.JupnpDlnaProvider;
+import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
@@ -37,16 +38,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * M7-a-5 Cast demo player, ported to the internal Cast SPI
- * ({@link CastCapability} + {@link JupnpDlnaProvider}). All legacy private-protocol
- * plumbing (GSYCastModule / mDNS / manual host+port + polling) is gone; the entry now
- * pops a DLNA renderer list sourced from {@link CastCapability#getAvailableDevices()} and
- * status flows in via {@link SessionListener} — no more sender-side polling.
- *
- * <p>Manual IP fallback is preserved for LAN debugging: we synthesise a {@link CastDevice}
- * whose protocol is {@link JupnpDlnaProvider#PROTOCOL} so the same provider handles it.
- */
+/** The DLNA demo keeps one remote controller across embedded and fullscreen views. */
 public class SampleCastControlVideo extends StandardGSYVideoPlayer {
 
     private static final String TAG = "SampleCastControlVideo";
@@ -73,16 +65,16 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
                 return t;
             });
 
-    private Handler mMain;
+    private enum Exit { DISCONNECT, RESUME, SWITCH }
+    private Exit mPendingExit;
+    private long mConnectAttempt;
+    private String mCastUrl;
 
     private CastListener mCapListener;
 
     private SessionListener mSessionListener;
 
-    /**
-     * 当前活跃 session 的强引用。仅供 detach / disconnect 时 removeListener 使用，防止匿名内部类
-     * 通过 CopyOnWriteArrayList 持 Activity Context 泄漏。connect 成功时赋值，release 时清空。
-     */
+    // The view owns the listener only while attached. Fullscreen transfers the same session.
     private CastSession mBoundSession;
 
     // ------------------------------------------------------------------
@@ -98,8 +90,6 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
     private TextView mCastRemoteTotal;
     private SeekBar mCastRemoteVolume;
 
-    /** Playback progress recorded when the user started casting, used to resume local play on disconnect. */
-    private volatile long mLastLocalPositionMs = 0L;
     /** Latest remote progress polled from the receiver via jUPnP (1Hz). Used as seek target on resume. */
     private volatile long mRemoteLastPositionMs = 0L;
     private volatile long mRemoteLastDurationMs = 0L;
@@ -108,23 +98,10 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
     /** Set to true after we release local IJK, so onDisconnected knows it needs to rebuild + seek. */
     private volatile boolean mLocalReleasedForCast = false;
 
-    /**
-     * 用户点 play/pause 按钮后的 icon "乐观翻转抑制窗口" 到期时间戳（uptimeMillis）。
-     * <p>问题：点了 pause，我们本地立刻把 icon 画成 play；但下一次 1Hz 轮询回来时远端可能
-     * 还没应用 Pause，状态仍是 PLAYING，会把 icon 又翻回去。用户看到"闪一下"。
-     * <p>方案：本地手动翻转后开 1500ms 抑制窗口，期间轮询回调只更新进度、不覆盖 icon；
-     * 之后远端权威状态生效。</p>
-     */
-    private volatile long mIconOptimisticUntilMs = 0L;
-    private static final long ICON_OPTIMISTIC_WINDOW_MS = 1500L;
-
     private void ensureCastFields() {
         // 首次调用（父类 init 期间）把 non-final 字段全部实例化，避免 super() → init(Context) NPE。
         if (mDevices == null) {
             mDevices = new ArrayList<>();
-        }
-        if (mMain == null) {
-            mMain = new Handler(Looper.getMainLooper());
         }
         if (mCapListener == null) {
             mCapListener = new CastListener() {
@@ -138,81 +115,73 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
 
                 @Override
                 public void onSessionStateChanged(CastSession session, CastState state) {
-                    // 13.2.1: A manual disconnect marks the session inactive before CastCapability
-                    // emits IDLE. Only a still-active cast may turn a terminal callback into the
-                    // unexpected-end recovery path; otherwise the explicit disconnect path owns it.
-                    final boolean wasActiveCast = mCastSession;
-                    mLastState = state == null ? CastState.IDLE : state;
-                    if (mLastState == CastState.IDLE || mLastState == CastState.STOPPED
-                            || mLastState == CastState.ERROR) {
-                        // 远端主动结束 / 播完 / 出错：如果本实例正处于塌陷态，必须把 overlay 撤下
-                        // 并把本地播放器接回来。否则 surface_container 会露出裸黑框。
-                        final boolean wasCollapsed = mLocalReleasedForCast;
-                        mCastSession = false;
-                        if (wasActiveCast && wasCollapsed) {
-                            mMain.post(SampleCastControlVideo.this::handleUnexpectedRemoteEnd);
-                        } else {
-                            mMain.post(SampleCastControlVideo.this::applyCastEntryUi);
-                        }
-                    } else {
-                        applyCastEntryUi();
-                    }
+                    // A replacement or external disconnect revokes ownership. It says nothing
+                    // about whether the previous renderer is still playing.
+                    if (mBoundSession != null && !owns(mBoundSession)) clearRemoteUi();
                 }
 
-                @Override
-                public void onError(Throwable error) {
-                    if (getContext() == null) return;
-                    Toast.makeText(getContext().getApplicationContext(),
-                            getContext().getString(R.string.cast_toast_error,
-                                    error == null ? "?" : error.getMessage()),
-                            Toast.LENGTH_LONG).show();
-                }
-            };
-        }
-        if (mSessionListener == null) {
-            mSessionListener = new SessionListener() {
-                @Override
-                public void onStateChanged(CastState state) {
-                    mLastState = state == null ? CastState.IDLE : state;
-                    applyCastEntryUi();
-                }
-
-                @Override
-                public void onPositionChanged(long positionMs, long durationMs) {
-                    // 缓存最近一次远端进度，供断开时 seek 恢复本地播放
-                    mRemoteLastPositionMs = positionMs;
-                    mRemoteLastDurationMs = durationMs;
-                    final CastState s = mLastState;
-                    final String label = stateLabel(s) + " · "
-                            + (positionMs / 1000) + "/" + (durationMs / 1000) + "s";
-                    mMain.post(() -> {
-                        if (mCastStatusChip != null && mCastSession) {
-                            mCastStatusChip.setVisibility(View.VISIBLE);
-                            mCastStatusChip.setText(label);
-                        }
-                        // 遥控 overlay 进度回写（用户拖动时不回写，避免抢焦点）
-                        if (mCastRemoteOverlay != null
-                                && mCastRemoteOverlay.getVisibility() == View.VISIBLE
-                                && !mRemoteSeekbarUserDragging) {
-                            updateRemoteOverlayProgress(positionMs, durationMs);
-                        }
-                    });
-                }
-
-                @Override
-                public void onError(Throwable error) {
-                    // 会话级错误：会话置无效，如果处于塌陷态必须走完整恢复流程，不能只清 flag。
-                    Log.e(TAG, "SessionListener.onError", error);
-                    final boolean wasCollapsed = mLocalReleasedForCast;
-                    mCastSession = false;
-                    if (wasCollapsed) {
-                        mMain.post(SampleCastControlVideo.this::handleUnexpectedRemoteEnd);
-                    } else {
-                        mMain.post(SampleCastControlVideo.this::applyCastEntryUi);
+                @Override public void onError(Throwable error) {
+                    // The owning session and connect callback report their own failures.
+                    if (!mCastSession && mLastState != CastState.ERROR && getCurrentPlayer() == SampleCastControlVideo.this) {
+                        showCastError(error);
                     }
                 }
             };
         }
+    }
+
+    private void showCastError(Throwable error) {
+        Toast.makeText(getContext().getApplicationContext(), getContext().getString(
+                R.string.cast_toast_error, error == null ? "?" : error.getMessage()), Toast.LENGTH_LONG).show();
+    }
+
+    private boolean owns(CastSession session) {
+        return session != null && session == mBoundSession && mCastSession
+                && GSYVideoManager.instance().getCastCapability().getActiveSession() == session;
+    }
+
+    private void detachSessionListener() {
+        if (mSessionListener != null && mBoundSession != null) mBoundSession.removeListener(mSessionListener);
+        mSessionListener = null;
+    }
+
+    // 16.0.0: bind callbacks to the exact view/session pair. A late result, including a
+    // STOPPED from a previous fullscreen view, cannot restore or control another player.
+    private void bindSession(final CastSession owner) {
+        detachSessionListener();
+        mBoundSession = owner;
+        mCastSession = true;
+        mSessionListener = new SessionListener() {
+            private boolean current() {
+                return mSessionListener == this && owns(owner) && isAttachedToWindow();
+            }
+
+            @Override public void onStateChanged(CastState state) {
+                if (!current()) return;
+                mLastState = state;
+                if (state == CastState.STOPPED && owner.getState() == CastState.STOPPED) {
+                    finishRemote(owner);
+                    return;
+                }
+                applyCastEntryUi();
+                refreshRemoteButton();
+            }
+
+            @Override public void onPositionChanged(long positionMs, long durationMs) {
+                if (!current()) return;
+                mRemoteLastPositionMs = positionMs;
+                mRemoteLastDurationMs = durationMs;
+                if (!mRemoteSeekbarUserDragging) updateRemoteOverlayProgress(positionMs, durationMs);
+            }
+
+            @Override public void onError(Throwable error) {
+                if (!current()) return;
+                mPendingExit = null;
+                refreshRemoteButton();
+                showCastError(error);
+            }
+        };
+        owner.addListener(mSessionListener);
     }
 
     public SampleCastControlVideo(Context context, Boolean fullFlag) {
@@ -233,11 +202,21 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
         super.init(context);
         initCastEntry();
         initCastRemoteOverlay();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
         CastCapability cap = GSYVideoManager.instance().getCastCapability();
         cap.addListener(mCapListener);
-        // 冷启动时若外部已经在跑 discovery，把当前设备列表拉一次。
-        mDevices.clear();
-        mDevices.addAll(cap.getAvailableDevices());
+        mCapListener.onDeviceListChanged(cap.getAvailableDevices());
+        if (mBoundSession != null) {
+            if (!owns(mBoundSession)) {
+                clearRemoteUi();
+            } else {
+                bindSession(mBoundSession);
+                mSessionListener.onStateChanged(mBoundSession.getState());
+            }
+        }
     }
 
     private void initCastEntry() {
@@ -260,7 +239,7 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
     }
 
     /**
-     * 遥控 UI 初始化。所有控件默认 gone，直到 {@link #enterRemoteMode(CastDevice)} 触发才 visible。
+     * 遥控 UI 初始化。所有控件默认 gone，直到 {@link #showRemoteOverlay()} 触发才 visible。
      * 交互约定（对齐 Google Cast SDK 的 ExpandedController）：
      *   - 中央大按钮：play/pause，走 {@link #forwardPlay()}/{@link #forwardPause()} → session.play()/pause()
      *   - 进度条 max=1000：用户拖动 → forwardSeek(progress * durationMs / 1000)
@@ -285,16 +264,11 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
             mCastRemotePlayPause.setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    // 目前用 mLastState 来判定是否处于播放态；点一下就翻转。
-                    // 同时开抑制窗口——避免刚点完立刻被 1Hz stale 轮询覆盖回原状态。
-                    mIconOptimisticUntilMs = android.os.SystemClock.uptimeMillis()
-                            + ICON_OPTIMISTIC_WINDOW_MS;
-                    if (mLastState == CastState.PLAYING) {
+                    if (mLastState == CastState.PLAYING || mLastState == CastState.LOADING
+                            || mLastState == CastState.BUFFERING || mLastState == CastState.CONNECTING) {
                         forwardPause();
-                        mCastRemotePlayPause.setImageResource(com.shuyu.gsyvideoplayer.R.drawable.video_click_play_selector);
                     } else {
                         forwardPlay();
-                        mCastRemotePlayPause.setImageResource(com.shuyu.gsyvideoplayer.R.drawable.video_click_pause_selector);
                     }
                 }
             });
@@ -355,19 +329,6 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
             });
         }
 
-        // fullscreen 切换或 Activity 重建时，塌陷字段已迁移到本实例。若上一份实例正处于
-        // 遥控态（mLocalReleasedForCast=true），我们要立刻把 overlay 顶起来，不让 surface
-        // container 露出黑框——本地 IJK 已经被上一份实例 release 掉了。
-        if (mLocalReleasedForCast && mCastSession) {
-            Log.i(TAG, "initCastRemoteOverlay: inheriting collapsed state, re-attaching overlay");
-            View surfaceContainer = findViewById(R.id.surface_container);
-            if (surfaceContainer != null) surfaceContainer.setVisibility(View.GONE);
-            mCastRemoteOverlay.setVisibility(View.VISIBLE);
-            if (mCastRemoteDevice != null && mActiveDevice != null) {
-                mCastRemoteDevice.setText(mActiveDevice.getName() == null ? "" : mActiveDevice.getName());
-            }
-            updateRemoteOverlayProgress(mRemoteLastPositionMs, mRemoteLastDurationMs);
-        }
     }
 
     @Override
@@ -378,8 +339,6 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
     @Override
     public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
         SampleCastControlVideo fullscreen = (SampleCastControlVideo) super.startWindowFullscreen(context, actionBar, statusBar);
-        // 会话级字段：让全屏实例继承本实例的全部投屏视图状态。
-        // 未来任何新增的 cast-related field 都必须在此处补齐——否则全屏后断投必黑屏。
         migrateCastStateTo(fullscreen);
         return fullscreen;
     }
@@ -388,52 +347,32 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
     protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
         super.resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
         if (gsyVideoPlayer instanceof SampleCastControlVideo) {
-            SampleCastControlVideo from = (SampleCastControlVideo) gsyVideoPlayer;
-            from.migrateCastStateTo(this);
+            ((SampleCastControlVideo) gsyVideoPlayer).migrateCastStateTo(this);
         }
     }
 
-    /**
-     * 把当前实例上所有与"投屏塌陷/恢复"相关的可变字段迁移到目标实例。
-     * 一次性完成，避免历史上"少拷一个字段就黑屏"的类型 bug 反复复发。
-     * <p>迁移后：本实例的塌陷标志被清零（因为塌陷所有权已交给 target），target 会在
-     * onAttachedToWindow 后根据这些字段决定是否 enterRemoteMode。</p>
-     */
     private void migrateCastStateTo(SampleCastControlVideo target) {
-        if (target == null) return;
-        target.mCastSession = mCastSession;
+        if (target == null || target == this) return;
+        ++mConnectAttempt;
+        if (!owns(mBoundSession)) return;
         target.mActiveDevice = mActiveDevice;
-        target.mLastState = mLastState;
-        target.mLastLocalPositionMs = mLastLocalPositionMs;
+        target.mCastUrl = mCastUrl;
+        target.mLastState = mBoundSession.getState();
         target.mRemoteLastPositionMs = mRemoteLastPositionMs;
         target.mRemoteLastDurationMs = mRemoteLastDurationMs;
         target.mLocalReleasedForCast = mLocalReleasedForCast;
-        // session 强引用要一并交接，避免旧实例 detach 时把还在用的 listener 摘掉
-        // ——同时旧实例把引用清零，防止旧 Activity 走 detach 时误 remove target 的 listener。
-        if (mBoundSession != null) {
-            // 迁移 listener 归属：从旧实例摘掉，挂到新实例的 mSessionListener 上。
-            try {
-                mBoundSession.removeListener(mSessionListener);
-            } catch (Throwable t) {
-                Log.w(TAG, "migrate: removeListener on old instance failed", t);
-            }
-            target.mBoundSession = mBoundSession;
-            try {
-                mBoundSession.addListener(target.mSessionListener);
-            } catch (Throwable t) {
-                Log.w(TAG, "migrate: addListener on new instance failed", t);
-            }
-            mBoundSession = null;
-        }
-        // 本实例交出塌陷所有权，避免 detach 时对已迁走的 overlay 再做一次 exit。
-        mLocalReleasedForCast = false;
+        target.mPendingExit = mPendingExit;
+        CastSession session = mBoundSession;
+        clearRemoteUi();
+        target.bindSession(session);
+        target.showRemoteOverlay();
+        target.mSessionListener.onStateChanged(session.getState());
     }
 
-    /** Discovery dialog. Shows CastCapability's current devices; last option is a manual IP fallback. */
+    /** Select a current renderer by name or IP address. */
     private void showCastEntryDialog() {
         // Snapshot 最新一次设备列表——CastCapability 已经保证在主线程回调，我们本地缓存即可。
         final List<CastDevice> devices = new ArrayList<>(mDevices);
-        final String scanning = getContext().getString(R.string.cast_dialog_scanning);
         final String manualLabel = getContext().getString(R.string.cast_dialog_manual_entry);
 
         final int itemCount = devices.size() + 1;
@@ -449,23 +388,15 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
         AlertDialog.Builder b = new AlertDialog.Builder(getContext())
                 .setTitle(R.string.cast_dialog_title);
         if (devices.isEmpty()) {
-            b.setMessage(R.string.cast_dialog_no_devices);
+            b.setMessage(R.string.cast_dialog_no_devices)
+                    .setNeutralButton(manualLabel, (dialog, which) -> showManualIpDialog());
         } else {
-            // 打点当前是在扫的
-            Log.i(TAG, "showCastEntryDialog devices=" + devices.size() + " scanning=" + scanning);
+            b.setItems(items, (dialog, which) -> {
+                if (which == itemCount - 1) showManualIpDialog();
+                else connectTo(CastSelection.current(mDevices, devices.get(which)));
+            });
         }
-        b.setItems(items, new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialog, int which) {
-                if (which == itemCount - 1) {
-                    showManualIpDialog();
-                } else {
-                    connectTo(devices.get(which));
-                }
-            }
-        })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        b.setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void showManualIpDialog() {
@@ -473,37 +404,35 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         input.setHint(R.string.cast_manual_dialog_hint);
 
-        new AlertDialog.Builder(getContext())
+        AlertDialog dialog = new AlertDialog.Builder(getContext())
                 .setTitle(R.string.cast_manual_dialog_title)
                 .setView(input)
-                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        String ip = input.getText() == null ? "" : input.getText().toString().trim();
-                        if (!isPlausibleIpv4(ip)) {
-                            Toast.makeText(getContext(),
-                                    getContext().getString(R.string.cast_manual_invalid_ipv4, ip),
-                                    Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        // 用手动 IP 合成一个 CastDevice。此路径下 provider.connect 里
-                        // 由于 raw 不是 RemoteDevice 会直接失败，manual 输入只作为最后
-                        // 的诊断入口，等真机验证 DLNA 电视时才有意义。
-                        CastDevice manual = new CastDevice(
-                                "manual:" + ip,
-                                getContext().getString(R.string.cast_manual_device_name, ip),
-                                ip,
-                                0,
-                                JupnpDlnaProvider.PROTOCOL,
-                                null);
-                        connectTo(manual);
-                    }
-                })
+                .setPositiveButton(android.R.string.ok, null)
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+        // Keep the input open for correction or retry while SSDP discovery continues.
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(button -> {
+            String ip = input.getText().toString().trim();
+            if (!isPlausibleIpv4(ip)) {
+                input.setError(getContext().getString(R.string.cast_manual_invalid_ipv4, ip));
+                return;
+            }
+            CastDevice device = CastSelection.byAddress(mDevices, ip);
+            if (device == null) {
+                input.setError(getContext().getString(R.string.cast_device_unavailable));
+                return;
+            }
+            dialog.dismiss();
+            connectTo(device);
+        });
     }
 
     private void connectTo(final CastDevice device) {
+        if (!isAttachedToWindow() || getCurrentPlayer() != this) return;
+        if (device == null) {
+            Toast.makeText(getContext(), R.string.cast_device_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
         final String url = getUrl();
         if (url == null || url.isEmpty()) {
             Toast.makeText(getContext(), R.string.cast_toast_no_url, Toast.LENGTH_SHORT).show();
@@ -522,239 +451,96 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
         } catch (Throwable t) {
             Log.e(TAG, "connectTo: read local position failed", t);
         }
-        mLastLocalPositionMs = localPositionMs;
         final long startPositionMs = localPositionMs;
         mActiveDevice = device;
         mLastState = CastState.CONNECTING;
         applyCastEntryUi();
+        final long attempt = ++mConnectAttempt;
+        final Object binding = mPlaybackBinding;
         cap.connect(device, new CastProvider.ConnectCallback() {
-            @Override
-            public void onConnected(final CastSession session) {
-                // capability 已经切主线程了；session 挂 listener，然后进 CAST_EXECUTOR 做 IO。
-                // 强引用留一份，供 detach/disconnect 时 removeListener 用（否则匿名 listener 会
-                // 通过 CopyOnWriteArrayList 泄漏 Activity Context）。
-                if (mBoundSession != null && mBoundSession != session) {
-                    try {
-                        mBoundSession.removeListener(mSessionListener);
-                    } catch (Throwable t) {
-                        Log.w(TAG, "connectTo: stale removeListener failed", t);
-                    }
+            @Override public void onConnected(final CastSession session) {
+                if (attempt != mConnectAttempt || !isAttachedToWindow() || binding != mPlaybackBinding
+                        || !url.equals(getUrl()) || getCurrentPlayer() != SampleCastControlVideo.this
+                        || (getGSYVideoManager().listener() != null && !isCurrentMediaListener())) {
+                    cap.disconnectIfActive(session);
+                    return;
                 }
-                mBoundSession = session;
-                session.addListener(mSessionListener);
-                mCastSession = true;
-                Toast.makeText(ctx,
-                        ctx.getString(R.string.cast_toast_casting_to,
-                                device.getName() == null ? device.getAddress() : device.getName()),
+                // 16.0.0: local release synchronously calls onCompletion. Finish the handover
+                // before attaching the remote controller so it cannot stop its own new session.
+                if (isCurrentMediaListener()) GSYVideoManager.releaseAllVideos();
+                if (attempt != mConnectAttempt || !isAttachedToWindow() || !url.equals(getUrl())
+                        || cap.getActiveSession() != session
+                        || (getGSYVideoManager().listener() != null && !isCurrentMediaListener())) {
+                    cap.disconnectIfActive(session);
+                    return;
+                }
+                mLocalReleasedForCast = true;
+                mCastUrl = url;
+                mRemoteLastPositionMs = startPositionMs;
+                mRemoteLastDurationMs = 0;
+                bindSession(session);
+                showRemoteOverlay();
+                applyCastEntryUi();
+                Toast.makeText(ctx, ctx.getString(R.string.cast_toast_casting_to,
+                        device.getName() == null ? device.getAddress() : device.getName()),
                         Toast.LENGTH_SHORT).show();
-                CAST_EXECUTOR.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            CastMediaInfo media = new CastMediaInfo(
-                                    url,
-                                    title == null ? "" : title,
-                                    "video/mp4",
-                                    0L,
-                                    startPositionMs);
-                            session.setMediaItem(media);
-                        } catch (Throwable t) {
-                            mMain.post(() -> {
-                                mCastSession = false;
-                                Toast.makeText(ctx,
-                                        ctx.getString(R.string.cast_toast_connect_failed,
-                                                t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()),
-                                        Toast.LENGTH_LONG).show();
-                                applyCastEntryUi();
-                            });
-                        }
-                    }
-                });
-                // sender-变遥控器：从"本地一起播"改成"本地塌陷成纯遥控 UI"
-                // - 记住当前本地位置，供断开时恢复
-                // - 释放 IJK：不解码、不出声、不占内存、不吃流量
-                // - 挂 overlay UI，用户后续所有操作都是发 SOAP 遥控远端
-                enterRemoteMode(device);
-                applyCastEntryUi();
+                send(owner -> owner.setMediaItem(new CastMediaInfo(url, title == null ? "" : title,
+                        "video/mp4", 0L, startPositionMs)));
             }
 
-            @Override
-            public void onError(Throwable error) {
-                mCastSession = false;
+            @Override public void onError(Throwable error) {
+                if (attempt != mConnectAttempt || !isAttachedToWindow() || binding != mPlaybackBinding) return;
                 mLastState = CastState.ERROR;
-                Toast.makeText(ctx,
-                        ctx.getString(R.string.cast_toast_connect_failed,
-                                error == null ? "?" : error.getMessage()),
-                        Toast.LENGTH_LONG).show();
+                Toast.makeText(ctx, ctx.getString(R.string.cast_toast_connect_failed,
+                        error == null ? "?" : error.getMessage()), Toast.LENGTH_LONG).show();
                 applyCastEntryUi();
             }
         });
     }
 
-    // ------------------------------------------------------------------
-    // Reverse-bridge: local play/pause/seek forwarded to remote session
-    // ------------------------------------------------------------------
-
-    @Override
-    public void onVideoPause() {
-        super.onVideoPause();
-        if (mCastSession) {
-            forwardPause();
-        }
+    @Override public void onVideoPause() {
+        if (mCastSession) forwardPause();
+        else super.onVideoPause();
     }
 
-    @Override
-    public void onVideoResume() {
-        super.onVideoResume();
-        if (mCastSession) {
-            forwardPlay();
-        }
+    @Override public void onVideoResume(boolean seek) {
+        if (mCastSession) forwardPlay();
+        else super.onVideoResume(seek);
     }
 
-    @Override
-    public void onCompletion() {
-        super.onCompletion();
-        if (mCastSession) {
-            forwardStop();
-            mCastSession = false;
-            applyCastEntryUi();
-        }
+    @Override public void seekTo(long position) {
+        if (!mCastSession) super.seekTo(position);
+        else if (position >= 0) forwardSeek(position);
     }
 
-    @Override
-    public void seekTo(long position) {
-        super.seekTo(position);
-        if (mCastSession && position >= 0) {
-            forwardSeek(position);
-        }
+    private interface RemoteAction {
+        void submit(CastSession session);
     }
 
-    private void forwardPause() {
-        final CastSession s = GSYVideoManager.instance().getCastCapability().getActiveSession();
-        if (s == null) return;
+    private void send(RemoteAction action) {
+        CastSession owner = mBoundSession;
+        if (!owns(owner) || mPendingExit != null) return;
+        CastCapability cap = GSYVideoManager.instance().getCastCapability();
         CAST_EXECUTOR.execute(() -> {
-            try {
-                Log.i(TAG, "forwardPause -> session.pause()");
-                s.pause();
-            } catch (Throwable t) {
-                Log.e(TAG, "forwardPause failed", t);
-            }
+            if (cap.getActiveSession() == owner) action.submit(owner);
         });
     }
 
-    private void forwardPlay() {
-        final CastSession s = GSYVideoManager.instance().getCastCapability().getActiveSession();
-        if (s == null) return;
-        CAST_EXECUTOR.execute(() -> {
-            try {
-                Log.i(TAG, "forwardPlay -> session.play()");
-                s.play();
-            } catch (Throwable t) {
-                Log.e(TAG, "forwardPlay failed", t);
-            }
-        });
-    }
+    private void forwardPause() { send(CastSession::pause); }
+    private void forwardPlay() { send(CastSession::play); }
+    private void forwardSeek(long positionMs) { send(session -> session.seekTo(positionMs)); }
+    private void forwardVolume(float volume) { send(session -> session.setVolume(volume)); }
 
-    private void forwardStop() {
-        final CastSession s = GSYVideoManager.instance().getCastCapability().getActiveSession();
-        if (s == null) return;
-        CAST_EXECUTOR.execute(() -> {
-            try {
-                Log.i(TAG, "forwardStop -> session.stop()");
-                s.stop();
-            } catch (Throwable t) {
-                Log.e(TAG, "forwardStop failed", t);
-            }
-        });
-    }
-
-    private void forwardSeek(final long positionMs) {
-        final CastSession s = GSYVideoManager.instance().getCastCapability().getActiveSession();
-        if (s == null) return;
-        CAST_EXECUTOR.execute(() -> {
-            try {
-                Log.i(TAG, "forwardSeek -> session.seekTo(" + positionMs + ")");
-                s.seekTo(positionMs);
-            } catch (Throwable t) {
-                Log.e(TAG, "forwardSeek failed", t);
-            }
-        });
-    }
-
-    /**
-     * 遥控 UI 上的音量条 → 发 RenderingControl.SetVolume SOAP 到远端渲染设备。
-     * volume 归一化到 [0f, 1f]，jUPnP 内部会转成 UPnP 定义的 0-100。
-     */
-    private void forwardVolume(final float volume) {
-        final CastSession s = GSYVideoManager.instance().getCastCapability().getActiveSession();
-        if (s == null) return;
-        CAST_EXECUTOR.execute(() -> {
-            try {
-                Log.i(TAG, "forwardVolume -> session.setVolume(" + volume + ")");
-                s.setVolume(volume);
-            } catch (Throwable t) {
-                Log.e(TAG, "forwardVolume failed", t);
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------
-    // Sender 塌陷 / 恢复：类比 Google Cast SDK 的 CastContext.getSessionManager()
-    // ------------------------------------------------------------------
-
-    /**
-     * 进入遥控模式：
-     *   1. 记录当前本地进度（供断开后恢复）
-     *   2. releaseAllVideos() —— 停 IJK、释放解码器、断 socket、释 buffer
-     *   3. 隐藏 surface_container，overlay 上台
-     *   4. 刷设备名 / 播放态图标 / 进度 / 时长
-     */
-    private void enterRemoteMode(CastDevice device) {
-        // 本地位置优先用 connectTo 在 releaseAllVideos 之前就抓好的值（>0 表示已赋值）。
-        // 兜底：如果调用方跳过了 connectTo（例如未来接入其他入口），这里再读一次；
-        // 但正常路径不应走到这兜底分支，因为此时可能 IJK 还没 release，也可能已经 release。
-        if (mLastLocalPositionMs <= 0L) {
-            try {
-                mLastLocalPositionMs = Math.max(0L, getCurrentPositionWhenPlaying());
-            } catch (Throwable t) {
-                Log.e(TAG, "enterRemoteMode: read local position failed", t);
-                mLastLocalPositionMs = 0L;
-            }
-        }
-        try {
-            GSYVideoManager.releaseAllVideos();
-            mLocalReleasedForCast = true;
-        } catch (Throwable t) {
-            Log.e(TAG, "enterRemoteMode: releaseAllVideos failed", t);
-        }
+    private void showRemoteOverlay() {
         if (mCastRemoteOverlay == null) return;
-        View surfaceContainer = findViewById(R.id.surface_container);
-        if (surfaceContainer != null) {
-            surfaceContainer.setVisibility(View.GONE);
-        }
+        View surface = findViewById(R.id.surface_container);
+        if (surface != null) surface.setVisibility(View.GONE);
         mCastRemoteOverlay.setVisibility(View.VISIBLE);
         if (mCastRemoteDevice != null) {
-            mCastRemoteDevice.setText(device == null || device.getName() == null
-                    ? "" : device.getName());
+            mCastRemoteDevice.setText(mActiveDevice == null ? "" : mActiveDevice.getName());
         }
-        if (mCastRemotePlayPause != null) {
-            // 初始 icon 按当前会话状态决定：PAUSED 显示 play（意为"点我继续播"），
-            // 其它情形（PLAYING/LOADING/BUFFERING/CONNECTING）都用 pause icon（意为"点我暂停"）。
-            boolean showPlayIcon = (mLastState == CastState.PAUSED)
-                    || (mLastState == CastState.STOPPED);
-            mCastRemotePlayPause.setImageResource(showPlayIcon
-                    ? com.shuyu.gsyvideoplayer.R.drawable.video_click_play_selector
-                    : com.shuyu.gsyvideoplayer.R.drawable.video_click_pause_selector);
-        }
-        if (mCastRemoteProgress != null) {
-            mCastRemoteProgress.setProgress(0);
-        }
-        if (mCastRemoteCurrent != null) {
-            mCastRemoteCurrent.setText(formatDurationMs(0));
-        }
-        if (mCastRemoteTotal != null) {
-            mCastRemoteTotal.setText(formatDurationMs(0));
-        }
+        updateRemoteOverlayProgress(mRemoteLastPositionMs, mRemoteLastDurationMs);
+        refreshRemoteButton();
     }
 
     /**
@@ -777,15 +563,6 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
      * 让 GSY 走完 setup → prepare → start，然后 seek 到远端最后进度。
      */
     private void resumeLocalPlaybackAt(final long positionMs) {
-        if (!mLocalReleasedForCast) {
-            // 从未 release（理论上不该发生），走保守分支
-            try {
-                super.onVideoResume();
-            } catch (Throwable ignored) {
-            }
-            return;
-        }
-        mLocalReleasedForCast = false;
         try {
             // GSY 提供的 helper：设置 seek 起点，然后触发 startPlayLogic
             setSeekOnStart(positionMs);
@@ -808,22 +585,15 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
             if (progress > 1000) progress = 1000;
             mCastRemoteProgress.setProgress(progress);
         }
-        // 同步 play/pause 图标——但要跳过两种情形：
-        //  1) 抑制窗口未过期：用户刚点过按钮，我们已经乐观翻转；这里不能被 stale 状态覆盖回去。
-        //  2) mLastState ∈ {BUFFERING, LOADING, CONNECTING}：这是过渡态，用户视觉上还在
-        //     "播放中"，此时把 icon 切成 play 反而误导（会以为播放停了）。保持既有 icon。
-        if (mCastRemotePlayPause != null) {
-            long now = android.os.SystemClock.uptimeMillis();
-            if (now < mIconOptimisticUntilMs) return;
-            if (mLastState == CastState.BUFFERING
-                    || mLastState == CastState.LOADING
-                    || mLastState == CastState.CONNECTING) {
-                return;
-            }
-            mCastRemotePlayPause.setImageResource(mLastState == CastState.PLAYING
-                    ? com.shuyu.gsyvideoplayer.R.drawable.video_click_pause_selector
-                    : com.shuyu.gsyvideoplayer.R.drawable.video_click_play_selector);
-        }
+    }
+
+    private void refreshRemoteButton() {
+        if (mCastRemotePlayPause == null) return;
+        boolean showPlay = mLastState == CastState.PAUSED || mLastState == CastState.STOPPED
+                || mLastState == CastState.ERROR || mLastState == CastState.IDLE;
+        mCastRemotePlayPause.setImageResource(showPlay
+                ? com.shuyu.gsyvideoplayer.R.drawable.video_click_play_selector
+                : com.shuyu.gsyvideoplayer.R.drawable.video_click_pause_selector);
     }
 
     private static String formatDurationMs(long ms) {
@@ -836,19 +606,6 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
             return String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s);
         }
         return String.format(java.util.Locale.US, "%02d:%02d", m, s);
-    }
-
-    /**
-     * Sender-变遥控器模式下把本地 IJK 静音 / 恢复。走 GSYVideoBaseManager.setNeedMute(boolean)。
-     */
-    private void applyLocalMute(boolean mute) {
-        try {
-            com.shuyu.gsyvideoplayer.video.base.GSYVideoViewBridge mgr = getGSYVideoManager();
-            if (mgr instanceof com.shuyu.gsyvideoplayer.GSYVideoBaseManager) {
-                ((com.shuyu.gsyvideoplayer.GSYVideoBaseManager) mgr).setNeedMute(mute);
-            }
-        } catch (Throwable ignored) {
-        }
     }
 
     private String getUrl() {
@@ -895,8 +652,7 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
                     public void onClick(DialogInterface dialog, int which) {
                         switch (which) {
                             case 0:
-                                disconnectFromReceiver(false);
-                                showCastEntryDialog();
+                                requestExit(Exit.SWITCH);
                                 break;
                             case 1:
                                 disconnectFromReceiver(false);
@@ -913,80 +669,54 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
                 .show();
     }
 
-    /**
-     * 主动断开投屏。契约（M7-a-5 塌陷模型下的硬性要求）：
-     * <ul>
-     *   <li>无论 resumeLocal 参数如何，只要曾经 {@link #enterRemoteMode} 塌陷过，就必须把本地
-     *       播放器重建回来——否则 surface_container 会露出黑框</li>
-     *   <li>resumeLocal=true：重建后 seek 到远端最后进度，用户体感是"从远端接着播"</li>
-     *   <li>resumeLocal=false：重建后从 0 开始（例如"switch device"场景，用户马上会选新设备）</li>
-     * </ul>
-     */
-    protected void disconnectFromReceiver(final boolean resumeLocal) {
-        final Context ctx = getContext().getApplicationContext();
-        // 先记录一份断开前的远端进度，稍后用于本地 seek
-        final long resumePositionMs = mRemoteLastPositionMs;
-        final boolean wasCollapsed = mLocalReleasedForCast;
-        Log.i(TAG, "disconnectFromReceiver resumeLocal=" + resumeLocal
-                + " wasCollapsed=" + wasCollapsed + " remotePos=" + resumePositionMs);
-        mCastSession = false;
-        // 主动 disconnect：session 已进入死亡窗口，先把 listener 摘掉再走 capability.disconnect()，
-        // 避免 disconnect 后期回调的 STATE=IDLE 再次触发 handleUnexpectedRemoteEnd 递归。
-        final CastSession sessionToStop = mBoundSession;
-        if (sessionToStop != null) {
-            try {
-                sessionToStop.removeListener(mSessionListener);
-            } catch (Throwable t) {
-                Log.w(TAG, "disconnect: pre removeListener failed", t);
-            }
-            mBoundSession = null;
-        }
-        applyCastEntryUi();
-        CAST_EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    // 13.2.1: Disconnecting the controller alone leaves a DLNA renderer playing.
-                    // Submit AVTransport.Stop before releasing the session so remote and local
-                    // playback cannot continue at the same time.
-                    if (sessionToStop != null) {
-                        sessionToStop.stop();
-                    }
-                    GSYVideoManager.instance().getCastCapability().disconnect();
-                } catch (Throwable t) {
-                    Log.e(TAG, "capability.disconnect() failed", t);
-                }
-                mMain.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        Toast.makeText(ctx, R.string.cast_toast_disconnected, Toast.LENGTH_SHORT).show();
-                        // 隐藏遥控 overlay，恢复本地播放器视图层
-                        exitRemoteMode();
-                        applyCastEntryUi();
-                        if (wasCollapsed) {
-                            // 塌陷过：本地 IJK 已 release，必须重建。resumeLocal 只决定要不要 seek。
-                            resumeLocalPlaybackAt(resumeLocal ? resumePositionMs : 0L);
-                        }
-                    }
-                });
-            }
-        });
+    protected void disconnectFromReceiver(boolean resumeLocal) {
+        requestExit(resumeLocal ? Exit.RESUME : Exit.DISCONNECT);
     }
 
-    /**
-     * 远端"意外"结束（播完 / 网络错 / 设备主动 stop）时的塌陷退出。
-     * 与 {@link #disconnectFromReceiver} 不同：不再触发 capability.disconnect()（对端已经断了），
-     * 仅做本地视图/播放器恢复。默认 seek 到远端最后进度。
-     */
-    private void handleUnexpectedRemoteEnd() {
-        Log.i(TAG, "handleUnexpectedRemoteEnd: exit overlay + rebuild IJK");
-        final long resumePositionMs = mRemoteLastPositionMs;
-        final boolean wasCollapsed = mLocalReleasedForCast;
+    private void requestExit(Exit exit) {
+        if (!owns(mBoundSession) || mPendingExit != null) return;
+        if (mBoundSession.getState() == CastState.STOPPED) {
+            mPendingExit = exit;
+            finishRemote(mBoundSession);
+            return;
+        }
+        send(CastSession::stop);
+        mPendingExit = exit;
+    }
+
+    // 16.0.0: submission is not acknowledgement. Keep the controller on rejected Stop,
+    // timeout or telemetry loss. Only an acknowledged end can transfer playback back.
+    private void finishRemote(CastSession owner) {
+        if (!owns(owner) || owner.getState() != CastState.STOPPED) return;
+        Exit exit = mPendingExit;
+        boolean resume = mLocalReleasedForCast && (exit == Exit.RESUME || exit == null);
+        long position = mRemoteLastPositionMs;
+        String source = mCastUrl;
+        CastCapability cap = GSYVideoManager.instance().getCastCapability();
+        clearRemoteUi();
+        if (!cap.disconnectIfActive(owner) || cap.getActiveSession() != null || !isShown()
+                || source == null || !source.equals(getUrl()) || getCurrentPlayer() != this
+                || (getGSYVideoManager().listener() != null && !isCurrentMediaListener())) return;
+        Activity host = CommonUtil.scanForActivity(getContext());
+        if (host == null || host.isFinishing() || host.isDestroyed()) return;
+        if (host instanceof LifecycleOwner && !((LifecycleOwner) host).getLifecycle().getCurrentState()
+                .isAtLeast(Lifecycle.State.RESUMED)) return;
+        if (exit != null) Toast.makeText(getContext(), R.string.cast_toast_disconnected, Toast.LENGTH_SHORT).show();
+        if (exit == Exit.SWITCH) showCastEntryDialog();
+        else if (resume) resumeLocalPlaybackAt(position);
+    }
+
+    private void clearRemoteUi() {
+        detachSessionListener();
+        mBoundSession = null;
+        mCastSession = false;
+        mLocalReleasedForCast = false;
+        mActiveDevice = null;
+        mCastUrl = null;
+        mPendingExit = null;
+        mLastState = CastState.IDLE;
         exitRemoteMode();
         applyCastEntryUi();
-        if (wasCollapsed) {
-            resumeLocalPlaybackAt(resumePositionMs);
-        }
     }
 
     private void applyCastEntryUi() {
@@ -1029,27 +759,14 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
     }
 
     public boolean isCastSessionActive() {
-        return mCastSession;
+        GSYBaseVideoPlayer current = getCurrentPlayer();
+        return current instanceof SampleCastControlVideo && ((SampleCastControlVideo) current).mCastSession;
     }
 
-    @Override
-    protected void onDetachedFromWindow() {
-        try {
-            GSYVideoManager.instance().getCastCapability().removeListener(mCapListener);
-        } catch (Throwable t) {
-            Log.w(TAG, "detach: removeListener(cap) failed", t);
-        }
-        // session listener 泄漏第一防线：任何 detach 路径都必须 remove 一次。
-        // 若是 fullscreen 切换，migrateCastStateTo 已经把 mBoundSession 置 null（listener 归属已迁走），
-        // 这里的 remove 会自动跳过；若是 Activity 真正销毁，则会真正摘掉。
-        if (mBoundSession != null) {
-            try {
-                mBoundSession.removeListener(mSessionListener);
-            } catch (Throwable t) {
-                Log.w(TAG, "detach: removeListener(session) failed", t);
-            }
-            mBoundSession = null;
-        }
+    @Override protected void onDetachedFromWindow() {
+        ++mConnectAttempt;
+        GSYVideoManager.instance().getCastCapability().removeListener(mCapListener);
+        detachSessionListener();
         super.onDetachedFromWindow();
     }
 
@@ -1060,7 +777,7 @@ public class SampleCastControlVideo extends StandardGSYVideoPlayer {
         if (s == null || s.isEmpty()) {
             return false;
         }
-        String[] parts = s.split("\\.");
+        String[] parts = s.split("\\.", -1);
         if (parts.length != 4) {
             return false;
         }

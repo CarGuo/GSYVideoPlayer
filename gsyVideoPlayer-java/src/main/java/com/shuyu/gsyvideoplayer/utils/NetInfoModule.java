@@ -9,6 +9,8 @@ import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import androidx.core.net.ConnectivityManagerCompat;
 
+import java.util.Locale;
+
 /**
  * Module that monitors and provides information about the connectivity state of the device.
  */
@@ -101,7 +103,9 @@ public class NetInfoModule {
             if (networkInfo == null || !networkInfo.isConnected()) {
                 return CONNECTION_TYPE_NONE;
             } else if (ConnectivityManager.isNetworkTypeValid(networkInfo.getType())) {
-                return networkInfo.getTypeName().toUpperCase();
+                // 16.0.0: protocol identifiers must not vary with the user's language.
+                String type = networkInfo.getTypeName();
+                return type == null ? CONNECTION_TYPE_UNKNOWN : type.toUpperCase(Locale.ROOT);
             } else {
                 return CONNECTION_TYPE_UNKNOWN;
             }

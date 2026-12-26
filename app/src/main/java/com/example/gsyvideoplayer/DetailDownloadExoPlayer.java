@@ -1,8 +1,11 @@
 package com.example.gsyvideoplayer;
 
+import android.content.Context;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.ImageView;
 import android.widget.Toast;
@@ -25,18 +28,17 @@ import com.shuyu.gsyvideoplayer.listener.GSYVideoProgressListener;
 import com.shuyu.gsyvideoplayer.listener.LockClickListener;
 import com.shuyu.gsyvideoplayer.player.PlayerFactory;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
-import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 
-import java.io.File;
-import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import tv.danmaku.ijk.media.exo2.CacheHelper;
 import tv.danmaku.ijk.media.exo2.Exo2PlayerManager;
@@ -48,24 +50,61 @@ public class DetailDownloadExoPlayer extends AppCompatActivity {
     private boolean isPlay;
     private boolean isPause;
 
-    //private CacheHelper cacheHelper = new CacheHelper();
     private OrientationUtils orientationUtils;
 
     private ActivityDetailDownloadPlayerBinding binding;
 
-    private File cachePath = new File(FileUtils.getTestPath());
-
-    private Map<String, String> header = new HashMap<>();
+    private final Map<String, String> header = new HashMap<>();
 
 
     private String url = DemoVideoUrls.MP4_BBB;
 
-    private final DownloadManager.Listener downloadListener = new DownloadManager.Listener() {
+    // Post-15.0.0 N06: queue start, pause and detach in tap order. Only the application
+    // owns downloads. Neither the executor nor Media3 retains an Activity reference.
+    private static final ExecutorService DOWNLOAD_COMMANDS = Executors.newSingleThreadExecutor();
+    private final DownloadEvents downloadEvents = new DownloadEvents();
+
+    private static final class DownloadEvents implements DownloadManager.Listener {
+        private DownloadManager observed;
+        private volatile boolean destroyed;
+
+        void start(Context app, String url, Map<String, String> headers) {
+            DOWNLOAD_COMMANDS.execute(() -> {
+                try {
+                    // Match playback's private default directories. Opening cache indexes
+                    // and initializing Media3 must not delay the click handler.
+                    CacheHelper.download(app, null, false, null, headers, getMD5Str(url), Uri.parse(url));
+                    DownloadManager manager = CacheHelper.getDownloadManager();
+                    if (observed == manager || destroyed) return;
+                    detach();
+                    observed = manager;
+                    new Handler(manager.getApplicationLooper()).post(() -> {
+                        if (!destroyed) manager.addListener(this);
+                    });
+                } catch (Exception error) {
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        if (!destroyed) Toast.makeText(app, "下载管理器初始化失败", Toast.LENGTH_SHORT).show();
+                    });
+                }
+            });
+        }
+
+        void close() {
+            destroyed = true;
+            DOWNLOAD_COMMANDS.execute(this::detach);
+        }
+
+        private void detach() {
+            DownloadManager manager = observed;
+            observed = null;
+            if (manager != null) new Handler(manager.getApplicationLooper()).post(() -> manager.removeListener(this));
+        }
+
         @Override
         public void onDownloadChanged(DownloadManager downloadManager, Download download, @Nullable Exception finalException) {
-            Debuger.printfLog("#########", "download " + download.contentLength);
+            if (!destroyed) Debuger.printfLog("#########", "download " + download.contentLength);
         }
-    };
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -99,7 +138,6 @@ public class DetailDownloadExoPlayer extends AppCompatActivity {
         orientationUtils.setEnable(false);
 
         header.put("ee", "33");
-        header.put("allowCrossProtocolRedirects", "true");
         GSYVideoOptionBuilder gsyVideoOption = new GSYVideoOptionBuilder();
         gsyVideoOption.setThumbImageView(imageView)
             .setIsTouchWiget(true)
@@ -112,7 +150,6 @@ public class DetailDownloadExoPlayer extends AppCompatActivity {
             .setMapHeadData(header)
             .setCacheWithPlay(true)
             .setVideoTitle("测试视频")
-            .setCachePath(cachePath)
             .setVideoAllCallBack(new GSYSampleCallBack() {
                 @Override
                 public void onPrepared(String url, Object... objects) {
@@ -198,6 +235,7 @@ public class DetailDownloadExoPlayer extends AppCompatActivity {
             }
         });
 
+        binding.stopDown.setText(R.string.demo_pause_download);
         binding.stopDown.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -238,11 +276,8 @@ public class DetailDownloadExoPlayer extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (isPlay) {
-            getCurPlay().release();
-        }
-        stopDownload();
-        CacheHelper.release();
+        getCurPlay().release();
+        downloadEvents.close();
         if (orientationUtils != null)
             orientationUtils.releaseListener();
     }
@@ -290,42 +325,11 @@ public class DetailDownloadExoPlayer extends AppCompatActivity {
         }
 
 
-        ////参考实现1
-//        new Thread(
-//            () -> {
-//                try {
-//                    cacheHelper.preCacheVideo(getApplicationContext(), Uri.parse(url), cachePath,
-//                        false, null, header, C.LENGTH_UNSET, new CacheWriter.ProgressListener() {
-//                            @Override
-//                            public void onProgress(long requestLength, long bytesCached, long newBytesCached) {
-//                                Debuger.printfLog("#########", "requestLength " + requestLength + " bytesCached " + bytesCached + " newBytesCached  " + newBytesCached);
-//                            }
-//                        });
-//                } catch (IOException e) {
-//                   e.printStackTrace();
-//                }
-//            }
-//        ).start();
-
-
-        ////参考实现2
-        CacheHelper.ensureDownloadManagerInitialized(getApplicationContext(), cachePath,
-            false, null, header);
-        try {
-            DownloadManager downloadManager = CacheHelper.getDownloadManager();
-            downloadManager.removeListener(downloadListener);
-            downloadManager.addListener(downloadListener);
-        } catch (Exception e) {
-            Toast.makeText(this, "下载管理器初始化失败", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        CacheHelper.download(getMD5Str(url), Uri.parse(url));
+        downloadEvents.start(getApplicationContext(), url, new HashMap<>(header));
     }
 
     private void stopDownload() {
-        //cacheHelper.cancel();
-        CacheHelper.pause();
+        DOWNLOAD_COMMANDS.execute(CacheHelper::pause);
     }
 
     public static String getMD5Str(String str) {

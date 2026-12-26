@@ -4,7 +4,6 @@ import android.app.Dialog;
 import android.content.Context;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -47,10 +46,8 @@ public class SwitchVideoTypeDialog extends Dialog {
         this.onItemClickListener = onItemClickListener;
         this.data = data;
 
-        LayoutInflater inflater = LayoutInflater.from(mContext);
-        View view = inflater.inflate(R.layout.switch_video_dialog, null);
-        listView = (ListView) view.findViewById(R.id.switch_dialog_list);
-        setContentView(view);
+        setContentView(R.layout.switch_video_dialog);
+        listView = (ListView) findViewById(R.id.switch_dialog_list);
         adapter = new ArrayAdapter<>(mContext, R.layout.switch_video_dialog_item, data);
         listView.setAdapter(adapter);
         listView.setOnItemClickListener(new OnItemClickListener());

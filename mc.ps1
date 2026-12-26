@@ -36,25 +36,28 @@ foreach ($dir in $matchingDirs) {
         Write-Host "Deleted $mavenFile"
     }
 
-    # Change to target directory
-    Set-Location $TargetDir
+    # Change to target directory without mutating caller CWD
+    Push-Location $TargetDir
+    try {
+        # Process each file in the directory
+        Get-ChildItem -File | Where-Object { $_.Extension -notin @('.asc', '.md5', '.sha1') } | ForEach-Object {
+            $file = $_.Name
 
-    # Process each file in the directory
-    Get-ChildItem -File | Where-Object { $_.Extension -notin @('.asc', '.md5', '.sha1') } | ForEach-Object {
-        $file = $_.Name
+            # Generate GPG signature
+            gpg --batch --yes -ab $file
 
-        # Generate GPG signature
-        gpg -ab $file
+            # Generate MD5 checksum (only the hash)
+            $md5 = Get-FileHash -Algorithm MD5 $file
+            $md5.Hash.ToLower() | Out-File "$file.md5" -Encoding ASCII
 
-        # Generate MD5 checksum (only the hash)
-        $md5 = Get-FileHash -Algorithm MD5 $file
-        $md5.Hash.ToLower() | Out-File "$file.md5" -Encoding ASCII
+            # Generate SHA1 checksum (only the hash)
+            $sha1 = Get-FileHash -Algorithm SHA1 $file
+            $sha1.Hash.ToLower() | Out-File "$file.sha1" -Encoding ASCII
 
-        # Generate SHA1 checksum (only the hash)
-        $sha1 = Get-FileHash -Algorithm SHA1 $file
-        $sha1.Hash.ToLower() | Out-File "$file.sha1" -Encoding ASCII
-
-        Write-Host "Processed: $file in $TargetDir"
+            Write-Host "Processed: $file in $TargetDir"
+        }
+    } finally {
+        Pop-Location
     }
 
     # Create output directory with timestamp and currentBaseDir's last part
@@ -92,15 +95,16 @@ foreach ($dir in $matchingDirs) {
     Copy-Item -Path "$TargetDir\*" -Destination $finalOutputPath -Recurse -Force
     Write-Host "Copied contents to $finalOutputPath"
 
-    # Compress the 'io' directory inside the output directory into a ZIP file
-    $ioDir = Join-Path $outputDir "io"
+    # Compress the top-level package directory inside the output directory into a ZIP file
+    $topPackage = ($PackageName -split '\.')[0]
+    $pkgRootDir = Join-Path $outputDir $topPackage
     $zipFilePath = Join-Path $parentDir "${outputDirName}.zip"
-    if (-not (Test-Path $ioDir -PathType Container)) {
-        Write-Error "Directory $ioDir does not exist"
+    if (-not (Test-Path $pkgRootDir -PathType Container)) {
+        Write-Error "Directory $pkgRootDir does not exist"
         continue
     }
-    Compress-Archive -Path $ioDir -DestinationPath $zipFilePath -Force
-    Write-Host "Compressed contents of $ioDir to $zipFilePath"
+    Compress-Archive -Path $pkgRootDir -DestinationPath $zipFilePath -Force
+    Write-Host "Compressed contents of $pkgRootDir to $zipFilePath"
 
     # Delete the output directory after compression
     Remove-Item -Path $outputDir -Recurse -Force

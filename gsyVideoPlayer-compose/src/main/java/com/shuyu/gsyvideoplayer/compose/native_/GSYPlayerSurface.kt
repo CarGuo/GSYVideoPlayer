@@ -3,11 +3,11 @@ package com.shuyu.gsyvideoplayer.compose.native_
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
-import com.shuyu.gsyvideoplayer.GSYVideoManager
 import com.shuyu.gsyvideoplayer.compose.common.LifecycleEffect
 
 /**
@@ -17,9 +17,8 @@ import com.shuyu.gsyvideoplayer.compose.common.LifecycleEffect
  * @param cacheWithPlay  是否边播边存
  * @param title          视频标题
  * @param autoPlay       attach 完成后是否自动 startPlayLogic
- * @param autoPauseResume **R3 P1-2** 是否在宿主 lifecycle ON_PAUSE/ON_RESUME 时自动调用
- *                       [GSYVideoManager.onPause] / [GSYVideoManager.onResume]，与 Wrapper
- *                       模式行为对齐。默认 `true`：HOME / 切到后台 → 自动暂停；回前台 → 自动恢复。
+ * @param autoPauseResume 是否在宿主 ON_PAUSE 时暂停绑定的播放。默认 `true`，
+ *                       ON_RESUME 仅恢复因宿主进入后台而暂停的播放。
  *                       少数业务（如悬浮窗 / PiP / 自定义后台播放）需要保持后台播放，可显式传 `false`。
  */
 @Composable
@@ -43,17 +42,10 @@ fun rememberGSYPlayerController(
         }
     }
     if (autoPauseResume) {
-        // 与 Wrapper 行为对齐：ON_PAUSE → GSYVideoManager.onPause()，ON_RESUME → onResume()。
-        // 走 GSYVideoManager 全局门面，与 Java 端 [DetailPlayer] 等保持一致；
-        // 内核会判别"当前是否处于播放态"——pause 不会破坏 Idle/Completed 等状态，安全。
         LifecycleEffect { event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> {
-                    runCatching { GSYVideoManager.onPause() }
-                }
-                Lifecycle.Event.ON_RESUME -> {
-                    runCatching { GSYVideoManager.onResume() }
-                }
+                Lifecycle.Event.ON_PAUSE -> controller.onHostPause()
+                Lifecycle.Event.ON_RESUME -> controller.onHostResume()
                 else -> Unit
             }
         }
@@ -73,17 +65,13 @@ fun GSYPlayerSurface(
     controller: GSYPlayerController,
     modifier: Modifier = Modifier,
 ) {
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            GSYComposeHostPlayer(ctx).also { player ->
-                controller.attachHost(player)
-            }
-        },
-        onRelease = {
-            // AndroidView 真正离开 composition 时，解绑 host，
-            // 避免 controller 仍持有已被 detach 的 view，造成 leak。
-            controller.detachHost()
-        }
-    )
+    key(controller) {
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx -> GSYComposeHostPlayer(ctx).also(controller::attachHost) },
+            onRelease = { player ->
+                if (controller.host === player) controller.detachHost()
+            },
+        )
+    }
 }

@@ -6,11 +6,11 @@
     <LinearLayout
         android:id="@+id/activity_main"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingLeft="@dimen/activity_horizontal_margin"
+        android:paddingStart="@dimen/activity_horizontal_margin"
         android:paddingTop="@dimen/activity_vertical_margin"
-        android:paddingRight="@dimen/activity_horizontal_margin"
+        android:paddingEnd="@dimen/activity_horizontal_margin"
         android:paddingBottom="@dimen/activity_vertical_margin">
 
 
@@ -19,14 +19,14 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="简单直接播放" />
+            android:text="@string/demo_simple_play" />
 
         <Button
             android:id="@+id/simple_list_1"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="简单列表1" />
+            android:text="@string/demo_simple_list_1" />
 
 
         <Button
@@ -34,21 +34,21 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="简单列表2" />
+            android:text="@string/demo_simple_list_2" />
 
         <Button
             android:id="@+id/simple_detail_1"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="简单详情1" />
+            android:text="@string/demo_simple_detail_1" />
 
         <Button
             android:id="@+id/simple_detail_2"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="简单详情2" />
+            android:text="@string/demo_simple_detail_2" />
 
     </LinearLayout>
 </ScrollView>

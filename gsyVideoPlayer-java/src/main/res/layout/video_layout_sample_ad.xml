@@ -23,16 +23,15 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_alignParentStart="true"
-            android:layout_alignParentLeft="true"
             android:layout_alignParentTop="true"
             android:layout_alignParentEnd="true"
-            android:layout_alignParentRight="true"
             android:layout_alignParentBottom="true"
             android:background="#000000"
             android:scaleType="fitCenter" />
 
         <ProgressBar
             android:id="@+id/bottom_progressbar"
+            android:layoutDirection="ltr"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="1.5dp"
@@ -42,9 +41,10 @@
 
         <ImageView
             android:id="@+id/back_tiny"
+            android:contentDescription="@string/gsy_player_back"
             android:layout_width="24dp"
             android:layout_height="24dp"
-            android:layout_marginLeft="6dp"
+            android:layout_marginStart="6dp"
             android:layout_marginTop="6dp"
             android:visibility="gone" />
 
@@ -57,23 +57,25 @@
 
             <ImageView
                 android:id="@+id/back"
+                android:contentDescription="@string/gsy_player_back"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:paddingLeft="10dp"
+                android:paddingStart="10dp"
                 android:scaleType="centerInside"
-                android:src="@drawable/video_back" />
+                android:src="@drawable/gsy_player_back" />
 
             <TextView
                 android:id="@+id/title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:paddingLeft="10dp"
+                android:paddingStart="10dp"
                 android:textColor="@android:color/white"
                 android:textSize="18sp" />
         </LinearLayout>
 
         <moe.codeest.enviews.ENDownloadView
             android:id="@+id/loading"
+            android:contentDescription="@string/gsy_player_loading"
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_centerHorizontal="true"
@@ -82,6 +84,7 @@
 
         <ImageView
             android:id="@+id/start"
+            android:contentDescription="@string/gsy_player_play"
             android:layout_width="60dp"
             android:layout_height="60dp"
             android:layout_centerHorizontal="true"
@@ -91,9 +94,10 @@
 
         <ImageView
             android:id="@+id/small_close"
+            android:contentDescription="@string/gsy_player_close_small"
             android:layout_width="30dp"
             android:layout_height="30dp"
-            android:paddingLeft="10dp"
+            android:paddingStart="10dp"
             android:paddingTop="10dp"
             android:scaleType="centerInside"
             android:src="@drawable/video_small_close"
@@ -101,11 +105,12 @@
 
         <ImageView
             android:id="@+id/lock_screen"
+            android:contentDescription="@string/gsy_player_lock"
             android:layout_width="30dp"
             android:layout_height="30dp"
-            android:layout_alignParentRight="true"
+            android:layout_alignParentEnd="true"
             android:layout_centerVertical="true"
-            android:layout_marginRight="50dp"
+            android:layout_marginEnd="50dp"
             android:scaleType="centerInside"
             android:src="@drawable/unlock"
             android:visibility="gone" />
@@ -114,6 +119,7 @@
 
     <LinearLayout
         android:id="@+id/layout_bottom"
+        android:layoutDirection="ltr"
         android:layout_width="match_parent"
         android:layout_height="40dp"
         android:layout_alignParentBottom="true"
@@ -126,12 +132,13 @@
             android:id="@+id/current"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="16dp"
-            android:text="00:00"
+            android:layout_marginStart="16dp"
+            android:text="@string/gsy_player_time_zero"
             android:textColor="#ffffff" />
 
         <SeekBar
             android:id="@+id/progress"
+            android:contentDescription="@string/gsy_player_seek"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_gravity="center_vertical"
@@ -149,15 +156,16 @@
             android:id="@+id/total"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginRight="16dp"
-            android:text="00:00"
+            android:layout_marginEnd="16dp"
+            android:text="@string/gsy_player_time_zero"
             android:textColor="#ffffff" />
 
         <ImageView
             android:id="@+id/fullscreen"
+            android:contentDescription="@string/gsy_player_fullscreen"
             android:layout_width="wrap_content"
             android:layout_height="fill_parent"
-            android:paddingRight="16dp"
+            android:paddingEnd="16dp"
             android:scaleType="center"
             android:src="@drawable/video_enlarge" />
     </LinearLayout>
@@ -167,13 +175,13 @@
         android:id="@+id/jump_ad"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentRight="true"
+        android:layout_alignParentEnd="true"
         android:layout_marginTop="20dp"
-        android:layout_marginRight="20dp"
+        android:layout_marginEnd="20dp"
         android:background="@drawable/video_jump_btn_bg"
-        android:paddingLeft="10dp"
+        android:paddingStart="10dp"
         android:paddingTop="4dp"
-        android:paddingRight="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="4dp"
         android:text="@string/jump_ad"
         android:textColor="#FFFFFF"
@@ -183,15 +191,15 @@
         android:id="@+id/ad_time"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentLeft="true"
-        android:layout_marginLeft="20dp"
+        android:layout_alignParentStart="true"
+        android:layout_marginStart="20dp"
         android:layout_marginTop="20dp"
         android:background="@drawable/video_jump_btn_bg"
-        android:paddingLeft="10dp"
+        android:paddingStart="10dp"
         android:paddingTop="4dp"
-        android:paddingRight="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="4dp"
-        android:text="00"
+        android:text="@string/gsy_player_ad_zero"
         android:textColor="#FFFFFF"
         android:visibility="gone" />
 

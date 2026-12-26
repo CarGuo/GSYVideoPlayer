@@ -78,7 +78,7 @@ references:
 
 ## 关键调用序（VTT 预览 + SRT 字幕）
 
-1. 加载 subtitle：`controller.setSource(new GSYSubtitleSource("cn", "中文", "zh", GSYSubtitleMime.SRT, uri, false))`;
+1. 加载 subtitle：`controller.setSource(new GSYSubtitleSource.Builder(url).setId("cn").setLabel("中文").setLanguage("zh").setMimeType(GSYSubtitleMime.APPLICATION_SUBRIP).build())`;
 2. 播放进度回调（`GSYVideoProgressListener`）中 `controller.updatePosition(current)`；
 3. 预览：`GSYVideoPreviewVttParser.parse(vttText, base)` → 得到 Provider → 注入到 `PreViewGSYVideoPlayer#setPreviewProvider(provider)`；
 4. seekbar 拖动时 SDK 会自动调 `provider.getPreviewFrame(target)` 并做 crop。
@@ -94,3 +94,10 @@ references:
 - SRT 时间轴带 BOM 或换行不规范会直接被 parser 丢弃；先用 UTF-8 无 BOM 保存。
 - VTT 缩略图 URL 相对路径必须传 `baseUrl` 才能拼绝对路径。
 - `updatePosition` 必须在 UI 线程或至少与 `subtitleView` 同线程；`GSYSubtitleController` 内部无线程切换。
+
+
+## 16.0.0 字幕与预览限制
+
+- `GSYSubtitleController` 使用区间索引与媒体时钟边界调度（最小间隔 16ms）；`GSYSubtitleLoader` 支持 `assets://`、`file:///android_asset/` 及跨域重定向剥离自定义请求头，单文件限制 **4 MiB / 100,000 cues**。
+- 预览 WebVTT 单文件限制 **4 MiB**。
+- 核心库 `gsyvideoplayer-exo2` 不直接依赖 `gsyvideoplayer-java`；Exo 内嵌字幕桥接示例位于 Demo `GSYExoSubTitleVideoView`。

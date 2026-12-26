@@ -6,9 +6,9 @@ import android.animation.ObjectAnimator;
 import android.animation.PropertyValuesHolder;
 import android.animation.TimeInterpolator;
 import android.animation.ValueAnimator;
-import android.os.Build;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 
 /**
@@ -23,7 +23,7 @@ public class IFloatWindowImpl extends IFloatWindow {
     private FloatView mFloatView;
     private FloatLifecycle mFloatLifecycle;
     private boolean isShow;
-    private boolean once = true;
+    private boolean dismissed;
     private ValueAnimator mAnimator;
     private TimeInterpolator mDecelerateInterpolator;
 
@@ -33,16 +33,8 @@ public class IFloatWindowImpl extends IFloatWindow {
 
     IFloatWindowImpl(FloatWindow.B b) {
         mB = b;
-        if (mB.mMoveType == MoveType.fixed) {
-            if (Build.VERSION.SDK_INT >=25) {
-                mFloatView = new FloatPhone(b.mApplicationContext);
-            } else {
-                mFloatView = new FloatToast(b.mApplicationContext);
-            }
-        } else {
-            mFloatView = new FloatPhone(b.mApplicationContext);
-            initTouchEvent();
-        }
+        mFloatView = new FloatPhone(b.mApplicationContext);
+        if (mB.mMoveType != MoveType.fixed) initTouchEvent();
         mFloatView.setSize(mB.mWidth, mB.mHeight);
         mFloatView.setGravity(mB.gravity, mB.xOffset, mB.yOffset);
         mFloatView.setView(mB.mView);
@@ -66,28 +58,30 @@ public class IFloatWindowImpl extends IFloatWindow {
 
     @Override
     public void show() {
-        if (once) {
-            mFloatView.init();
-            once = false;
-            isShow = true;
-        } else {
-            if (isShow) return;
-            getView().setVisibility(View.VISIBLE);
-            isShow = true;
-        }
+        if (dismissed) return;
+        mFloatView.init();
+        getView().setVisibility(View.VISIBLE);
+        isShow = true;
     }
 
     @Override
     public void hide() {
-        if (once || !isShow) return;
+        if (dismissed || !isShow) return;
         getView().setVisibility(View.INVISIBLE);
         isShow = false;
     }
 
     @Override
     void dismiss() {
-        mFloatView.dismiss();
+        if (dismissed) return;
+        dismissed = true;
         isShow = false;
+        cancelAnimator();
+        mFloatLifecycle.close();
+        if (mB.mMoveType != MoveType.fixed && mB.mMoveType != MoveType.free) {
+            getView().setOnTouchListener(null);
+        }
+        mFloatView.dismiss();
     }
 
     @Override
@@ -141,7 +135,7 @@ public class IFloatWindowImpl extends IFloatWindow {
     }
 
     void postHide() {
-        if (once || !isShow) return;
+        if (dismissed || !isShow) return;
         getView().post(new Runnable() {
             @Override
             public void run() {
@@ -163,28 +157,42 @@ public class IFloatWindowImpl extends IFloatWindow {
                 break;
             default:
                 getView().setOnTouchListener(new View.OnTouchListener() {
-                    float lastX, lastY, changeX, changeY;
-                    int newX, newY;
+                    final int touchSlop = ViewConfiguration.get(getView().getContext()).getScaledTouchSlop();
+                    float lastX, lastY;
+                    boolean dragging;
 
                     @Override
                     public boolean onTouch(View v, MotionEvent event) {
 
-                        switch (event.getAction()) {
+                        // 16.0.0：子控件未接手的手势由窗口处理。轻触只触发一次点击，拖动不触发。
+                        if (dismissed) return false;
+                        switch (event.getActionMasked()) {
                             case MotionEvent.ACTION_DOWN:
+                                dragging = false;
                                 lastX = event.getRawX();
                                 lastY = event.getRawY();
                                 cancelAnimator();
                                 break;
                             case MotionEvent.ACTION_MOVE:
-                                changeX = event.getRawX() - lastX;
-                                changeY = event.getRawY() - lastY;
-                                newX = (int) (mFloatView.getX() + changeX);
-                                newY = (int) (mFloatView.getY() + changeY);
+                                float changeX = event.getRawX() - lastX;
+                                float changeY = event.getRawY() - lastY;
+                                if (!dragging && Math.hypot(changeX, changeY) < touchSlop) return true;
+                                dragging = true;
+                                int newX = (int) (mFloatView.getX() + changeX);
+                                int newY = (int) (mFloatView.getY() + changeY);
                                 mFloatView.updateXY(newX, newY);
                                 lastX = event.getRawX();
                                 lastY = event.getRawY();
                                 break;
+                            case MotionEvent.ACTION_CANCEL:
+                                dragging = false;
+                                break;
                             case MotionEvent.ACTION_UP:
+                                if (!dragging) {
+                                    if (v.isClickable()) v.performClick();
+                                    break;
+                                }
+                                dragging = false;
                                 switch (mB.mMoveType) {
                                     case MoveType.slide:
                                         int startX = mFloatView.getX();
@@ -219,7 +227,7 @@ public class IFloatWindowImpl extends IFloatWindow {
                                 break;
 
                         }
-                        return false;
+                        return true;
                     }
                 });
         }

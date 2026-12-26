@@ -58,7 +58,7 @@ references:
 | `autoPlay` | false | attach 完成后自动 `startPlayLogic` |
 | `autoPauseResume` | true | 自动订阅 Lifecycle（同 wrapper） |
 
-返回 [GSYPlayerController](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerController.kt)，可以再调 `.play() / .pause() / .seekTo(ms) / .setSpeed(...) / .changeTextureViewShowType() / .setUp(url, cache, title, autoPlay) / .dispose()`；状态订阅走 [GSYPlayerState](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerState.kt)（`StateFlow<GSYPlayerState>`），事件走 [GSYPlayerEvent](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerEvent.kt)。
+返回 [GSYPlayerController](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerController.kt)，可以再调 `.play() / .pause() / .seekTo(ms) / .setSpeed(...) / .changeTextureViewShowType() / .setUp(url, cache, title, autoPlay) / .dispose()`；状态订阅走 [GSYPlayerSnapshot](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerState.kt)（`StateFlow<GSYPlayerSnapshot>`），事件走 [GSYPlayerEvent](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerEvent.kt)。
 
 ## 最小可运行示例
 
@@ -93,19 +93,16 @@ Box(Modifier.fillMaxWidth().aspectRatio(16f/9)) {
 
 ## 生命周期最佳实践
 
+推荐保持默认的 `autoPauseResume = true`（`rememberGSYPlayerController` 内部通过 `LifecycleEffect` 自动桥接宿主 `ON_PAUSE`/`ON_RESUME`，并在离开 Composition 时通过 `DisposableEffect` 自动调用 `dispose()`）。如需自行控制，传 `autoPauseResume = false` 后使用公开的 `controller.pause()` / `controller.resume()`：
+
 ```kotlin
-val lifecycle = LocalLifecycleOwner.current.lifecycle
-DisposableEffect(lifecycle) {
-    val obs = LifecycleEventObserver { _, e ->
-        when (e) {
-            Lifecycle.Event.ON_PAUSE  -> state.pause()
-            Lifecycle.Event.ON_RESUME -> state.resumeIfNeeded()
-            Lifecycle.Event.ON_DESTROY-> state.release()
-            else -> Unit
-        }
+val controller = rememberGSYPlayerController(url = url, autoPlay = true, autoPauseResume = false)
+LifecycleEffect { event ->
+    when (event) {
+        Lifecycle.Event.ON_PAUSE -> controller.pause()
+        Lifecycle.Event.ON_RESUME -> controller.resume()
+        else -> Unit
     }
-    lifecycle.addObserver(obs)
-    onDispose { lifecycle.removeObserver(obs) }
 }
 ```
 
@@ -133,9 +130,9 @@ DisposableEffect(lifecycle) {
 
 样例 hosts 全在 [compose/host/](../../app/src/main/java/com/example/gsyvideoplayer/compose/host)。
 
-## v15.0.0 状态与接入
+## v16.0.0 状态与接入
 
-外部坐标为 `io.github.carguo:gsyvideoplayer-compose:15.0.0`（GitHub Packages 使用 `com.shuyu`）。IJK 使用方还需选择 `ex_so` 或独立 ABI 原生模块；完整组合见 [DEPENDENCIES.md](../../doc/DEPENDENCIES.md)。
+外部坐标为 `io.github.carguo:gsyvideoplayer-compose:16.0.0`（GitHub Packages 使用 `com.shuyu`）。IJK 使用方还需选择 `ex_so` 或独立 ABI 原生模块；完整组合见 [DEPENDENCIES.md](../../doc/DEPENDENCIES.md)。
 
 `detachHost` 只解绑 View 侧回调/tick，`dispose` 统一释放保留的 host；`snapshot.bufferPercent` 合并内核轮询与回调值。`controller.changeTextureViewShowType()` 在主线程更新当前内嵌/全屏比例。Compose Demo 共 25 项，新增折叠屏 BOOK/TABLETOP。详见 [COMPOSE_USE.md](../../doc/COMPOSE_USE.md)。
 
@@ -145,5 +142,14 @@ DisposableEffect(lifecycle) {
 
 - Compose 频繁重组 → `AndroidView` 的 `factory` 只跑一次；不要把 `setUp` 放在 `factory` 里，放到 `update` block，并用 `remember(url)` 做去重。
 - `AndroidView` 内部布局要指定固定高度或 `aspectRatio`，否则 SurfaceView 会 0 高度导致黑屏。
-- 竖直短视频 + `Pager`：切页时用 `pagerState.currentPage` 触发 `state.play(url) / previousState.pause()`；释放放在 `DisposableEffect(pagerState)` 里。
-- 与 Compose 主题深浅色切换：`GSYVideoPlayerCompose` 是原生 View 层，配色需要单独 `setBottomProgressBarDrawable` 等 API。
+- 竖直短视频 + `Pager`：切页时用 `pagerState.currentPage` 触发 `controller.setUp(url, autoPlay = true) / previousState.pause()`；释放放在 `DisposableEffect(pagerState)` 里。
+- 与 Compose 主题深浅色切换：`GSYVideoPlayerView` 是原生 View 层，配色需要单独 `setBottomProgressBarDrawable` 等 API。
+
+
+## 16.0.0 Compose 兼容性与生命周期
+
+- 在每次 `setUp` 前设置 `controller.setHeaders(headers)`。请求头只给下一次配置使用。过渡期间只提交最后一个有效请求。
+
+- `gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。参见[三组真实发布依赖的编译检查](../../doc/COMPOSE_USE.md#宿主编译矩阵)。
+- 读取会话级状态请用 `controller.playbackSnapshot: PlaybackSnapshot?`。
+- `GSYPlayerController.detachHost()` 暂停内联播放器并保留 `host` 供 `dispose()` 销毁；`GSYVideoPlayerView(setUpKey = url, setUp = { ... })` 用于响应切源。

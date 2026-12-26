@@ -21,6 +21,11 @@ import com.shuyu.gsyvideoplayer.video.base.GSYVideoView;
 public abstract class GSYBaseADActivityDetail<T extends GSYBaseVideoPlayer, R extends GSYADVideoPlayer> extends GSYBaseActivityDetail<T> {
 
     protected OrientationUtils mADOrientationUtils;
+    // 16.0.0: a completion can arrive between onPause and onResume. A new
+    // prepare or release cancels the old request, even for the same URI.
+    private enum AdStep { START, PLAYING, RETURN, RETURN_FULLSCREEN }
+    private AdStep adStep;
+    private boolean releasingAd;
 
     @Override
     public void initVideo() {
@@ -59,23 +64,24 @@ public abstract class GSYBaseADActivityDetail<T extends GSYBaseVideoPlayer, R ex
 
                     @Override
                     public void onAutoComplete(String url, Object... objects) {
-                        //广告结束，释放
-                        getGSYADVideoPlayer().getCurrentPlayer().release();
-                        getGSYADVideoPlayer().onVideoReset();
-                        getGSYADVideoPlayer().setVisibility(View.GONE);
-                        //开始播放原视频，根据是否处于全屏状态判断
-                        getGSYVideoPlayer().getCurrentPlayer().startAfterPrepared();
-                        if (getGSYADVideoPlayer().getCurrentPlayer().isIfCurrentIsFullscreen()) {
-                            getGSYADVideoPlayer().removeFullWindowViewOnly();
-                            if (!getGSYVideoPlayer().getCurrentPlayer().isIfCurrentIsFullscreen()) {
-                                showFull();
-                                getGSYVideoPlayer().setSaveBeforeFullSystemUiVisibility(getGSYADVideoPlayer().getSaveBeforeFullSystemUiVisibility());
-                            }
+                        if (adStep != AdStep.PLAYING || releasingAd) return;
+                        boolean fullscreen = getGSYADVideoPlayer().getCurrentPlayer().isIfCurrentIsFullscreen();
+                        adStep = fullscreen ? AdStep.RETURN_FULLSCREEN : AdStep.RETURN;
+                        releaseAd();
+                        advanceAd();
+                    }
+
+                    @Override
+                    public void onPlayError(String url, Object... objects) {
+                        if (getGSYADVideoPlayer().getCurrentPlayer().getCurrentState() == GSYVideoView.CURRENT_STATE_ERROR) {
+                            onAutoComplete(url, objects);
                         }
                     }
 
                     @Override
                     public void onQuitFullscreen(String url, Object... objects) {
+                        // Closing the ad for a handoff is not a user exit.
+                        if (releasingAd) return;
                         //退出全屏逻辑
                         // ------- ！！！如果不需要旋转屏幕，可以不调用！！！-------
                         // 不需要屏幕旋转，还需要设置 setNeedOrientationUtils(false)
@@ -119,19 +125,22 @@ public abstract class GSYBaseADActivityDetail<T extends GSYBaseVideoPlayer, R ex
     @Override
     protected void onPause() {
         super.onPause();
-        GSYVideoADManager.onPause();
+        getGSYADVideoPlayer().getCurrentPlayer().onHostPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        GSYVideoADManager.onResume();
+        // Always pair host callbacks, including when the ad was hidden at pause.
+        getGSYADVideoPlayer().getCurrentPlayer().onHostResume();
+        advanceAd();
     }
 
     @Override
     protected void onDestroy() {
+        adStep = null;
         super.onDestroy();
-        GSYVideoADManager.releaseAllVideos();
+        if (getGSYADVideoPlayer() != null) releaseAd();
         if (mADOrientationUtils != null)
             mADOrientationUtils.releaseListener();
     }
@@ -157,6 +166,7 @@ public abstract class GSYBaseADActivityDetail<T extends GSYBaseVideoPlayer, R ex
     @Override
     public void onStartPrepared(String url, Object... objects) {
         super.onStartPrepared(url, objects);
+        cancelAd();
     }
 
     @Override
@@ -182,7 +192,25 @@ public abstract class GSYBaseADActivityDetail<T extends GSYBaseVideoPlayer, R ex
 
     @Override
     public void onComplete(String url, Object... objects) {
+        cancelAd();
+    }
 
+    private void cancelAd() {
+        boolean playing = adStep == AdStep.PLAYING;
+        adStep = null;
+        if (playing && !releasingAd) releaseAd();
+    }
+
+    private void releaseAd() {
+        releasingAd = true;
+        try {
+            R ad = getGSYADVideoPlayer();
+            ad.getCurrentPlayer().release();
+            ad.onVideoReset();
+            ad.setVisibility(View.GONE);
+        } finally {
+            releasingAd = false;
+        }
     }
 
     protected boolean isADStarted() {
@@ -195,11 +223,33 @@ public abstract class GSYBaseADActivityDetail<T extends GSYBaseVideoPlayer, R ex
      * 显示播放广告
      */
     public void startAdPlay() {
-        getGSYADVideoPlayer().setVisibility(View.VISIBLE);
-        getGSYADVideoPlayer().startPlayLogic();
-        if (getGSYVideoPlayer().getCurrentPlayer().isIfCurrentIsFullscreen()) {
-            showADFull();
-            getGSYADVideoPlayer().setSaveBeforeFullSystemUiVisibility(getGSYVideoPlayer().getSaveBeforeFullSystemUiVisibility());
+        if (adStep != null) return;
+        GSYBaseVideoPlayer content = getGSYVideoPlayer().getCurrentPlayer();
+        if (content.getGSYVideoManager().listener() != content) return;
+        adStep = AdStep.START;
+        content.pauseForAd();
+        advanceAd();
+    }
+
+    private void advanceAd() {
+        if (isPause || adStep == null || adStep == AdStep.PLAYING) return;
+        GSYBaseVideoPlayer content = getGSYVideoPlayer().getCurrentPlayer();
+        if (content.getGSYVideoManager().listener() != content
+                || (content.getCurrentState() != GSYVideoView.CURRENT_STATE_PREPAREING
+                && content.getCurrentState() != GSYVideoView.CURRENT_STATE_PAUSE)) {
+            adStep = null;
+            return;
+        }
+        if (adStep == AdStep.START) {
+            adStep = AdStep.PLAYING;
+            getGSYADVideoPlayer().setVisibility(View.VISIBLE);
+            getGSYADVideoPlayer().startPlayLogic();
+            if (adStep == AdStep.PLAYING && content.isIfCurrentIsFullscreen()) showADFull();
+        } else {
+            boolean enterFull = adStep == AdStep.RETURN_FULLSCREEN && !content.isIfCurrentIsFullscreen();
+            adStep = null;
+            content.resumeAfterAd();
+            if (enterFull && content.getGSYVideoManager().listener() == content) showFull();
         }
     }
 

@@ -32,12 +32,8 @@ public class SwitchVideo extends StandardGSYVideoPlayer {
         detailBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (isInPlayingState()) {
-                    SwitchUtil.savePlayState(SwitchVideo.this);
+                if (isInPlayingState() && isCurrentMediaListener()) {
                     getGSYVideoManager().setLastListener(SwitchVideo.this);
-                    //fixme 页面跳转是，元素共享，效果会有一个中间中间控件的存在
-                    //fixme 这时候中间控件 CURRENT_STATE_PLAYING，会触发 startProgressTimer
-                    //FIXME 但是没有cancel
                     SwitchDetailActivity.startTActivity((Activity) getContext(), SwitchVideo.this);
                 }
             }
@@ -67,20 +63,21 @@ public class SwitchVideo extends StandardGSYVideoPlayer {
         mTitle = title;
     }
 
-    public void setSurfaceToPlay() {
-        addTextureView();
-        getGSYVideoManager().setListener(this);
-        checkoutState();
+    // 16.0.0：直接移交已接收的播放会话。禁止用静态 View 或临时播放器保存跨页面状态。
+    boolean moveToDetail(SwitchVideo detail) {
+        if (!isCurrentMediaListener() || !isInPlayingState()) return false;
+        Object active = mPlaybackBinding;
+        moveInlinePlaybackTo(detail);
+        getGSYVideoManager().setListener(detail);
+        getGSYVideoManager().setLastListener(null);
+        cancelProgressTimer();
+        cancelDismissControlViewTimer();
+        releaseSubtitleController();
+        releaseRenderViewForTransfer();
+        setStateAndUi(CURRENT_STATE_NORMAL);
+        if (!detail.isCurrentMediaListener() || detail.mPlaybackBinding != active) return false;
+        detail.addTextureView();
+        detail.checkoutState();
+        return true;
     }
-
-    public SwitchVideo saveState() {
-        SwitchVideo switchVideo = new SwitchVideo(getContext());
-        cloneParams(this, switchVideo);
-        return switchVideo;
-    }
-
-    public void cloneState(SwitchVideo switchVideo) {
-        cloneParams(switchVideo, this);
-    }
-
 }

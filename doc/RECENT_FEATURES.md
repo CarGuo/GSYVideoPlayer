@@ -20,11 +20,15 @@
 | 折叠屏 | XML / Compose 折叠屏入口 | `FoldDetailActivity`、`FoldComposeActivity` | FLAT / BOOK / TABLETOP、铰链与全屏；Compose 共 25 项。 |
 | Compose 状态与显示比例 | 完整控件 / 缓存 Demo | `GSYPlayerController` | 资源释放、缓冲轮询与比例 API，见 COMPOSE_USE.md。 |
 
+## v16.0.0 IJK
+
+- 成套更新 [IJK 三个原生库](IJK_FFMPEG6_NATIVE.md)。沿用 FFmpeg n6.1.7 与 OpenSSL 3.5.10，修复循环等待过长、HTTP 断流误重播与 SoundTouch 整数溢出。
+
 ## v15.0.0 IJK
 
 - **IJK** 的 arm64-v8a、armeabi-v7a 和 x86_64 升级到 FFmpeg n6.1.7 与 OpenSSL 3.5.10。请成套更新 player、SDL 和 FFmpeg。
 - 保留 RTSP 建连阶段的重定向处理，修复 AudioTrack 重开时因大缓冲导致的无声，以及小幅时间戳抖动引发的 SoundTouch 反复刷新。
-- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见[迁移说明和验证范围](UPDATE_VERSION.md#v1500-2026-12-16)及 [SoundTouch 已知问题 #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280)。
+- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见 [15.0.0 迁移说明](UPDATE_VERSION.md#v1500-2026-12-16)。
 
 ## v14.1.0 状态修复
 
@@ -93,7 +97,7 @@ player.setCustomGLRenderer(render);
 
 LUT 的三张示例 PNG 在 [app/src/main/assets/lut](../app/src/main/assets/lut)，属于 Demo 资产；外部使用方应把所需 LUT 放入自己应用的 assets，再调用 `new LookupEffect("lut/teal_orange.png", 1.0f)`。`TextureShaderInterface` 统一管理额外纹理生命周期，不能把示例 PNG 当作播放器 AAR 的默认资产。
 
-实现与当时的验证记录见 [FBO](FBO_MULTIPASS_FIRST_CARD_PLAN.md)、[金字塔](PYRAMID_ITERATIVE_BLUR_PLAN.md)、[Bloom](BLOOM_FIRST_CARD_PLAN.md)、[LUT](LUT_COLOR_GRADING_FIRST_CARD_PLAN.md)、[美颜](BEAUTY_FIRST_CARD_PLAN.md)、[Glitch/CRT](GLITCH_FIRST_CARD_PLAN.md)、[老电视](OLDTV_SIGNAL_FIRST_CARD_PLAN.md)。
+实现与当时的验证记录见 [FBO](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/FBO_MULTIPASS_FIRST_CARD_PLAN.md)、[金字塔](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/PYRAMID_ITERATIVE_BLUR_PLAN.md)、[Bloom](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/BLOOM_FIRST_CARD_PLAN.md)、[LUT](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/LUT_COLOR_GRADING_FIRST_CARD_PLAN.md)、[美颜](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/BEAUTY_FIRST_CARD_PLAN.md)、[Glitch/CRT](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/GLITCH_FIRST_CARD_PLAN.md)、[老电视](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/OLDTV_SIGNAL_FIRST_CARD_PLAN.md)。
 
 ## v14.0.0 折叠屏与 Compose
 

@@ -6,18 +6,24 @@ package com.shuyu.gsyvideoplayer.player;
  */
 public class PlayerFactory {
 
-    private static Class<? extends IPlayerManager> sPlayerManager;
+    private static volatile Class<? extends IPlayerManager> sPlayerManager;
 
     public static void setPlayManager(Class<? extends IPlayerManager> playManager) {
         sPlayerManager = playManager;
     }
 
+    public static Class<? extends IPlayerManager> getManagerClass() {
+        Class<? extends IPlayerManager> configured = sPlayerManager;
+        return configured == null ? IjkPlayerManager.class : configured;
+    }
+
     public static IPlayerManager getPlayManager() {
-        if (sPlayerManager == null) {
-            sPlayerManager = IjkPlayerManager.class;
-        }
+        return create(getManagerClass());
+    }
+
+    public static IPlayerManager create(Class<? extends IPlayerManager> type) {
         try {
-            return sPlayerManager.newInstance();
+            return type.newInstance();
         } catch (InstantiationException e) {
             e.printStackTrace();
         } catch (IllegalAccessException e) {

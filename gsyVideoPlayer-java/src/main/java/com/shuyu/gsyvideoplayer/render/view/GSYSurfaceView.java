@@ -2,18 +2,13 @@ package com.shuyu.gsyvideoplayer.render.view;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Matrix;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.RectF;
 import android.os.Build;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.PixelCopy;
+import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -29,6 +24,10 @@ import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.MeasureHelper;
 
 import java.io.File;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * SurfaceView
@@ -38,6 +37,15 @@ import java.io.File;
 public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callback2, IGSYRenderView, MeasureHelper.MeasureFormVideoParamsListener {
 
     private IGSYSurfaceListener mIGSYSurfaceListener;
+    private final FrameCapture capture = new FrameCapture();
+    private boolean closed;
+    private Surface displayed;
+    private static final ThreadPoolExecutor COPIER = new ThreadPoolExecutor(
+            1, 1, 20, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1),
+            task -> new Thread(task, "GSY-PixelCopy"));
+    static {
+        COPIER.allowCoreThreadTimeOut(true);
+    }
 
     private MeasureHelper.MeasureFormVideoParamsListener mVideoParamsListener;
 
@@ -65,9 +73,9 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        if (mIGSYSurfaceListener != null) {
-            mIGSYSurfaceListener.onSurfaceAvailable(holder.getSurface());
-        }
+        if (closed) return;
+        displayed = holder.getSurface();
+        if (mIGSYSurfaceListener != null) mIGSYSurfaceListener.onSurfaceAvailable(displayed);
     }
 
     @Override
@@ -79,10 +87,10 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
 
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
-        //清空释放
-        if (mIGSYSurfaceListener != null) {
-            mIGSYSurfaceListener.onSurfaceDestroyed(holder.getSurface());
-        }
+        Surface previous = displayed;
+        displayed = null;
+        if (previous != null && mIGSYSurfaceListener != null) mIGSYSurfaceListener.onSurfaceDestroyed(previous);
+        capture.cancel();
     }
 
     @Override
@@ -112,7 +120,7 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
 
     @Override
     public Bitmap initCover() {
-        if (getSizeW() <= 0 || getSizeH() <= 0) {
+        if (!FrameCapture.fitsBudget(getSizeW(), getSizeH(), 4)) {
             return null;
         }
         Bitmap bitmap = Bitmap.createBitmap(
@@ -126,7 +134,7 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
      */
     @Override
     public Bitmap initCoverHigh() {
-        if (getSizeW() <= 0 || getSizeH() <= 0) {
+        if (!FrameCapture.fitsBudget(getSizeW(), getSizeH(), 4)) {
             return null;
         }
         Bitmap bitmap = Bitmap.createBitmap(
@@ -141,64 +149,47 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
      * @param shotHigh 是否需要高清的
      */
     public void taskShotPic(GSYVideoShotListener gsyVideoShotListener, boolean shotHigh) {
-        if (gsyVideoShotListener == null) {
+        Handler main = new Handler(Looper.getMainLooper());
+        if (Looper.myLooper() != main.getLooper()) {
+            main.post(() -> taskShotPic(gsyVideoShotListener, shotHigh));
             return;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            Debuger.printfLog(getClass().getSimpleName() +
-                " Build.VERSION.SDK_INT < Build.VERSION_CODES.N not support taskShotPic now");
-            gsyVideoShotListener.getBitmap(null);
+        FrameCapture.Request request = capture.begin(gsyVideoShotListener);
+        if (request == null) return;
+        Surface source = displayed;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || source == null || !source.isValid()) {
+            request.run();
             return;
         }
-
-        final Bitmap bitmap;
-        if (shotHigh) {
-            bitmap = initCoverHigh();
-        } else {
-            bitmap = initCover();
-        }
-
-        if (bitmap == null || getHolder() == null || getHolder().getSurface() == null
-            || !getHolder().getSurface().isValid()) {
-            if (bitmap != null && !bitmap.isRecycled()) {
-                bitmap.recycle();
-            }
-            gsyVideoShotListener.getBitmap(null);
+        if (closed) {
+            request.run();
             return;
         }
-
-        final Handler mainHandler = new Handler(Looper.getMainLooper());
-        final HandlerThread handlerThread = new HandlerThread("GSY-PixelCopy");
+        final int width = getSizeW(), height = getSizeH();
+        if (!FrameCapture.fitsBudget(width, height, 4)) {
+            request.run();
+            return;
+        }
         try {
-            handlerThread.start();
-            PixelCopy.request(this, bitmap, new PixelCopy.OnPixelCopyFinishedListener() {
-                @Override
-                public void onPixelCopyFinished(int copyResult) {
-                    final Bitmap result;
-                    if (copyResult == PixelCopy.SUCCESS) {
-                        result = bitmap;
-                    } else {
-                        if (!bitmap.isRecycled()) {
+            COPIER.execute(() -> {
+                if (!request.isActive()) return;
+                Bitmap bitmap = Bitmap.createBitmap(width, height,
+                        shotHigh ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565);
+                try {
+                    PixelCopy.request(source, bitmap, result -> {
+                        if (result == PixelCopy.SUCCESS) request.getBitmap(bitmap);
+                        else {
                             bitmap.recycle();
+                            request.run();
                         }
-                        result = null;
-                    }
-                    handlerThread.quitSafely();
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            gsyVideoShotListener.getBitmap(result);
-                        }
-                    });
+                    }, main);
+                } catch (RuntimeException unavailable) {
+                    bitmap.recycle();
+                    request.run();
                 }
-            }, new Handler(handlerThread.getLooper()));
-        } catch (Exception e) {
-            e.printStackTrace();
-            handlerThread.quitSafely();
-            if (!bitmap.isRecycled()) {
-                bitmap.recycle();
-            }
-            gsyVideoShotListener.getBitmap(null);
+            });
+        } catch (RejectedExecutionException busy) {
+            request.run();
         }
     }
 
@@ -211,10 +202,7 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
         taskShotPic(new GSYVideoShotListener() {
             @Override
             public void getBitmap(Bitmap bitmap) {
-                boolean success = bitmap != null && FileUtils.saveBitmapToFile(bitmap, file);
-                if (gsyVideoShotSaveListener != null) {
-                    gsyVideoShotSaveListener.result(success, file);
-                }
+                FileUtils.saveFrameAsync(bitmap, file, gsyVideoShotSaveListener);
             }
         }, high);
     }
@@ -236,7 +224,12 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
 
     @Override
     public void releaseRenderAll() {
-        Debuger.printfLog(getClass().getSimpleName() + " not support releaseRenderAll now");
+        if (closed) return;
+        closed = true;
+        // The holder owns its Surface. Detach only, never call Surface.release() here.
+        getHolder().removeCallback(this);
+        surfaceDestroyed(getHolder());
+        mIGSYSurfaceListener = null;
     }
 
     @Override

@@ -2,9 +2,7 @@ package com.example.gsyvideoplayer.utils.floatUtil;
 
 import android.content.Context;
 import android.graphics.Point;
-import android.os.Build;
 import android.provider.Settings;
-import androidx.annotation.RequiresApi;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
@@ -22,29 +20,24 @@ public class Util {
         return inflate.inflate(layoutId, null);
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.M)
     public static boolean hasPermission(Context context) {
         return Settings.canDrawOverlays(context);
     }
 
 
-    private static Point sPoint;
+    private static Point screenSize(Context context) {
+        // 16.0.0：折叠姿态和显示区域会变化，不能永久缓存首次测量结果。
+        Point size = new Point();
+        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        wm.getDefaultDisplay().getSize(size);
+        return size;
+    }
 
     static int getScreenWidth(Context context) {
-        if (sPoint == null) {
-            sPoint = new Point();
-            WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-            wm.getDefaultDisplay().getSize(sPoint);
-        }
-        return sPoint.x;
+        return screenSize(context).x;
     }
 
     static int getScreenHeight(Context context) {
-        if (sPoint == null) {
-            sPoint = new Point();
-            WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
-            wm.getDefaultDisplay().getSize(sPoint);
-        }
-        return sPoint.y;
+        return screenSize(context).y;
     }
 }

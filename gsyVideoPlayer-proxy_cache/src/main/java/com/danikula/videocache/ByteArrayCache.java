@@ -1,6 +1,5 @@
 package com.danikula.videocache;
 
-import java.io.ByteArrayInputStream;
 import java.util.Arrays;
 
 /**
@@ -29,7 +28,10 @@ public class ByteArrayCache implements Cache {
         if (offset > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Too long offset for memory cache " + offset);
         }
-        return new ByteArrayInputStream(data).read(buffer, (int) offset, length);
+        byte[] snapshot = data;
+        int count = Math.min(length, snapshot.length - (int) offset);
+        System.arraycopy(snapshot, (int) offset, buffer, 0, count);
+        return count;
     }
 
     @Override

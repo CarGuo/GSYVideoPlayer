@@ -35,8 +35,8 @@ class Config {
         this.trustAllCerts = trustAllCerts;
     }
 
-    File generateCacheFile(String url) {
-        String name = fileNameGenerator.generate(url);
+    File generateCacheFile(ProxyRequest request) {
+        String name = request.fileName(fileNameGenerator);
         return new File(cacheRoot, name);
     }
 

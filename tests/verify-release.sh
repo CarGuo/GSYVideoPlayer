@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Post-15.0.0. Both release workflows call the same tests on their own checkout.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python3 tests/rtsp-session/run_host_tests.py
+
+# Source builds use the same settings as production. No repository upload or release key is required.
+# Isolate Maven Local so the checkout cannot replace a developer's installed release.
+repo="$PWD/build/verification-maven"
+./gradlew "$@" -Dmaven.repo.local="$repo" -PPUBLISH_TARGET=github publishToMavenLocal \
+  :app:assembleDebug :app:assembleRelease :app:bundleRelease :r8-consumer:assembleRelease \
+  :gsyVideoPlayer-java:test :gsyVideoPlayer-exo_player2:test :gsyVideoPlayer-proxy_cache:test \
+  :gsyVideoPlayer-cast:test :gsyVideoPlayer-compose:test :app:testDebugUnitTest :app:testReleaseUnitTest \
+  :gsyVideoPlayer-base:lintRelease :gsyVideoPlayer-java:lintRelease :gsyVideoPlayer-exo_player2:lintRelease \
+  :gsyVideoPlayer-aliplay:lintRelease :gsyVideoPlayer-cast:lintRelease :gsyVideoPlayer-proxy_cache:lintRelease \
+  :gsyVideoPlayer-compose:lintRelease :app:lintRelease :r8-consumer:lintRelease \
+  verifyCastDependencyIsolation generateMetadataFileForReleasePublication generatePomFileForReleasePublication
+./gradlew "$@" -PPUBLISH_TARGET=mavenCentral verifyCastDependencyIsolation \
+  generateMetadataFileForMavenCentralPublication generatePomFileForMavenCentralPublication
+./gradlew "$@" -PgsyConsumerRepository="$repo" :r8-consumer:assembleRelease :r8-consumer:bundleRelease \
+  :r8-consumer:dependencyInsight --configuration releaseRuntimeClasspath --dependency org.jetbrains.kotlin:kotlin-stdlib \
+  :r8-consumer:verifyKotlinConsumerMatrix :r8-consumer:verifyKotlinHost
+for host in aggregate-compose compose; do
+  ./gradlew "$@" -PgsyConsumerRepository="$repo" -PgsyKotlinHost="$host" :r8-consumer:verifyKotlinHost
+done
+# 16.0.0: A compiler snippet alone cannot cover the Compose plugin, AndroidView or R8.
+./gradlew "$@" -PgsyConsumerRepository="$repo" -PgsyKotlinHost=aggregate-compose -PgsyComposeSmoke \
+  :r8-compose-smoke:assembleRelease :r8-compose-smoke:bundleRelease :r8-compose-smoke:lintRelease
+# Check all three consumers after the final build, including incremental reruns.
+./gradlew "$@" -PgsyConsumerRepository="$repo" -PgsyPlaybackLab \
+  :r8-playback-lab:assembleRelease :r8-playback-lab:bundleRelease \
+  :r8-playback-lab:assembleReleaseAndroidTest :r8-playback-lab:lintRelease
+python3 tests/verify-artifacts.py

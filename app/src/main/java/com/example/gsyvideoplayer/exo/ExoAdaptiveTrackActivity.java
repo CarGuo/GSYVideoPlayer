@@ -176,13 +176,13 @@ public class ExoAdaptiveTrackActivity extends GSYBaseActivityDetail<GSYExo2Playe
                     if (which == 0) {
                         success = GSYExoVideoManager.instance().clearVideoTrackOverride();
                         fixedTrackOverride = false;
-                        binding.quality.setText("清晰度：自动");
+                        binding.quality.setText(R.string.demo_quality_auto);
                     } else {
                         GSYExo2MediaPlayer.VideoTrackInfo track = tracks.get(which - 1);
                         success = GSYExoVideoManager.instance()
                             .setVideoTrackOverride(track.groupIndex, track.trackIndex);
                         fixedTrackOverride = success;
-                        binding.quality.setText("清晰度：" + track.getLabel().replace("  *", ""));
+                        binding.quality.setText(getString(R.string.demo_quality_value, track.getLabel().replace("  *", "")));
                     }
                     if (!success) {
                         Toast.makeText(ExoAdaptiveTrackActivity.this, "清晰度切换失败", Toast.LENGTH_SHORT).show();
@@ -236,9 +236,9 @@ public class ExoAdaptiveTrackActivity extends GSYBaseActivityDetail<GSYExo2Playe
         }
         binding.trackInfo.setText(builder.toString());
         if (fixedTrackOverride && selected != null) {
-            binding.quality.setText("清晰度：" + selected);
+            binding.quality.setText(getString(R.string.demo_quality_value, selected));
         } else if (!fixedTrackOverride) {
-            binding.quality.setText("清晰度：自动");
+            binding.quality.setText(R.string.demo_quality_auto);
         }
     }
 
@@ -270,7 +270,7 @@ public class ExoAdaptiveTrackActivity extends GSYBaseActivityDetail<GSYExo2Playe
     @Override
     public void onPlayError(String url, Object... objects) {
         super.onPlayError(url, objects);
-        binding.trackInfo.setText("播放失败：" + url);
+        binding.trackInfo.setText(R.string.demo_play_failed);
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.shuyu.gsyvideoplayer.model;
 
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -19,6 +20,21 @@ public class GSYModel {
 
     float speed = 1;
 
+    // 16.0.0: 未显式设置时保留内核或 optionModelList 的默认值。
+    private Boolean soundTouch;
+
+    public static boolean isValidSpeed(float speed) {
+        return speed > 0 && !Float.isInfinite(speed);
+    }
+
+    public Boolean getSoundTouch() {
+        return soundTouch;
+    }
+
+    public void setSoundTouch(Boolean soundTouch) {
+        this.soundTouch = soundTouch;
+    }
+
     boolean looping;
 
     boolean isCache;
@@ -30,6 +46,23 @@ public class GSYModel {
      */
     boolean mediaCodecDisabled;
 
+    // 15.0.0 之后：队列中的请求和软解重试不能读取下一次播放的全局开关。
+    private boolean mediaCodecEnabled;
+    private boolean smartMediaCodecEnabled;
+
+    public void setMediaCodecOptions(boolean enabled, boolean smart) {
+        mediaCodecEnabled = enabled;
+        smartMediaCodecEnabled = smart;
+    }
+
+    public boolean isMediaCodecEnabled() {
+        return mediaCodecEnabled;
+    }
+
+    public boolean isSmartMediaCodecEnabled() {
+        return smartMediaCodecEnabled;
+    }
+
     /**
      * 视频元数据输入流
      */
@@ -37,18 +70,18 @@ public class GSYModel {
 
     public GSYModel(String url, Map<String, String> mapHeadData, boolean loop, float speed, boolean isCache, File cachePath, String overrideExtension) {
         this.url = url;
-        this.mapHeadData = mapHeadData;
+        this.mapHeadData = mapHeadData == null ? null : new HashMap<>(mapHeadData);
         this.looping = loop;
-        this.speed = speed;
+        if (isValidSpeed(speed)) this.speed = speed;
         this.isCache = isCache;
         this.mCachePath = cachePath;
         this.overrideExtension = overrideExtension;
     }
 
     public GSYModel(BufferedInputStream videoBufferedInputStream, Map<String, String> mapHeadData, boolean loop, float speed, boolean isCache, File cachePath, String overrideExtension) {
-        this.mapHeadData = mapHeadData;
+        this.mapHeadData = mapHeadData == null ? null : new HashMap<>(mapHeadData);
         this.looping = loop;
-        this.speed = speed;
+        if (isValidSpeed(speed)) this.speed = speed;
         this.isCache = isCache;
         this.mCachePath = cachePath;
         this.overrideExtension = overrideExtension;
@@ -68,7 +101,7 @@ public class GSYModel {
     }
 
     public void setMapHeadData(Map<String, String> mapHeadData) {
-        this.mapHeadData = mapHeadData;
+        this.mapHeadData = mapHeadData == null ? null : new HashMap<>(mapHeadData);
     }
 
     public boolean isLooping() {
@@ -84,7 +117,7 @@ public class GSYModel {
     }
 
     public void setSpeed(float speed) {
-        this.speed = speed;
+        if (isValidSpeed(speed)) this.speed = speed;
     }
 
     public boolean isCache() {

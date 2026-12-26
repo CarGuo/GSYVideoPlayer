@@ -15,6 +15,7 @@
         android:id="@+id/list_item_btn"
         android:layout_width="60dp"
         android:layout_height="60dp"
+        android:contentDescription="@string/gsy_player_play"
         android:layout_centerHorizontal="true"
         android:layout_centerVertical="true"
         android:layout_gravity="center_vertical"

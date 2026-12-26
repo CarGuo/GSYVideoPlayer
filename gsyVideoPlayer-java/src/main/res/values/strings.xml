@@ -8,4 +8,26 @@
     <string name="no_url">播放地址无效</string>
     <string name="jump_ad">跳过</string>
 
+    <!-- 16.0.0: shared control labels and the initial timeline placeholders. -->
+    <string name="gsy_player_time_zero" translatable="false">00:00</string>
+    <string name="gsy_player_ad_zero" translatable="false">00</string>
+    <string name="gsy_player_play">播放</string>
+    <string name="gsy_player_pause">暂停</string>
+    <string name="gsy_player_replay">重新播放</string>
+    <string name="gsy_player_retry">重试播放</string>
+    <string name="gsy_player_fullscreen">进入全屏</string>
+    <string name="gsy_player_exit_fullscreen">退出全屏</string>
+    <string name="gsy_player_lock">锁定屏幕</string>
+    <string name="gsy_player_unlock">解锁屏幕</string>
+    <string name="gsy_player_back">返回</string>
+    <string name="gsy_player_close_small">关闭小窗</string>
+    <string name="gsy_player_seek">播放进度</string>
+    <string name="gsy_player_forward">快进</string>
+    <string name="gsy_player_backward">快退</string>
+    <string name="gsy_player_volume">音量</string>
+    <string name="gsy_player_brightness">亮度</string>
+    <string name="gsy_player_brightness_percent">%1$d%%</string>
+    <string name="gsy_player_total_time">\u0020/\u0020%1$s</string>
+    <string name="gsy_player_ad_seconds">%1$d</string>
+    <string name="gsy_player_loading">视频加载中</string>
 </resources>

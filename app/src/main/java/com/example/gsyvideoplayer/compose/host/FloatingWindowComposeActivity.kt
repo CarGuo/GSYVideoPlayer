@@ -1,8 +1,7 @@
 package com.example.gsyvideoplayer.compose.host
 
 import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import androidx.core.net.toUri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.animation.BounceInterpolator
@@ -68,14 +67,14 @@ class FloatingWindowComposeActivity : ComponentActivity() {
 private fun FloatingWindowScreen() {
     val context = LocalContext.current
     var hasOverlayPermission by remember {
-        mutableStateOf(Build.VERSION.SDK_INT < 23 || Util.hasPermission(context))
+        mutableStateOf(Util.hasPermission(context))
     }
     var floatingShown by remember { mutableStateOf(FloatWindow.get() != null) }
 
     val overlayPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        hasOverlayPermission = Build.VERSION.SDK_INT < 23 || Util.hasPermission(context)
+        hasOverlayPermission = Util.hasPermission(context)
     }
 
     DisposableEffect(Unit) {
@@ -98,7 +97,7 @@ private fun FloatingWindowScreen() {
         ) {
             Text(
                 "对齐 Java WindowActivity：通过 SYSTEM_ALERT_WINDOW 权限拉起跨 Activity 的悬浮窗 " +
-                    "(FloatWindow + FloatPlayerView)，演示 Compose Activity 上同样可以驱动" +
+                    "(FloatWindow + FloatPlayerView)，演示 Compose Activity 上同样可以驱动 " +
                     "Wrapper 模式的全局画中画 Player。",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -111,13 +110,11 @@ private fun FloatingWindowScreen() {
 
             if (!hasOverlayPermission) {
                 Button(onClick = {
-                    if (Build.VERSION.SDK_INT >= 23) {
-                        val intent = Intent(
-                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                            Uri.parse("package:${context.packageName}"),
-                        )
-                        overlayPermissionLauncher.launch(intent)
-                    }
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        "package:${context.packageName}".toUri(),
+                    )
+                    overlayPermissionLauncher.launch(intent)
                 }) { Text("申请悬浮窗权限") }
             }
 

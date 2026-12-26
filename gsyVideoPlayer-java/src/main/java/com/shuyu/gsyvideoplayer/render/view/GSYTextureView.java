@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.Surface;
 import android.view.TextureView;
@@ -37,6 +39,10 @@ public class GSYTextureView extends TextureView implements TextureView.SurfaceTe
 
     private SurfaceTexture mSaveTexture;
     private Surface mSurface;
+    private final boolean retainTexture = GSYVideoType.isMediaCodecTexture();
+    private boolean closed;
+    private boolean moving;
+    private SurfaceTexture attachedTexture;
 
     public GSYTextureView(Context context) {
         super(context);
@@ -58,51 +64,78 @@ public class GSYTextureView extends TextureView implements TextureView.SurfaceTe
         setMeasuredDimension(measureHelper.getMeasuredWidth(), measureHelper.getMeasuredHeight());
     }
 
+    // 16.0.0: bind the decoder before start, without publishing a zero-size
+    // output to a host that may change windows or sources in the callback.
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY)
+    @androidx.annotation.RequiresApi(26)
+    public final Surface prepareInitialOutput() {
+        if (closed || moving || attachedTexture != null || mSurface != null
+                || mSaveTexture != null || getSurfaceTexture() != null) return null;
+        SurfaceTexture queue = new SurfaceTexture(false);
+        try {
+            setSurfaceTexture(queue);
+        } catch (RuntimeException error) {
+            queue.release();
+            throw error;
+        }
+        if (retainTexture) mSaveTexture = queue;
+        attachedTexture = queue;
+        mSurface = new Surface(queue);
+        return mSurface;
+    }
+
     @Override
     public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {
-        if (GSYVideoType.isMediaCodecTexture()) {
-            if (mSaveTexture == null) {
-                mSaveTexture = surface;
-                mSurface = new Surface(surface);
-            } else {
-                setSurfaceTexture(mSaveTexture);
-            }
-            if (mIGSYSurfaceListener != null) {
-                mIGSYSurfaceListener.onSurfaceAvailable(mSurface);
-            }
-        } else {
-            mSurface = new Surface(surface);
-            if (mIGSYSurfaceListener != null) {
-                mIGSYSurfaceListener.onSurfaceAvailable(mSurface);
-            }
+        if (closed || attachedTexture == surface) return;
+        if (retainTexture || moving) {
+            if (mSaveTexture == null) mSaveTexture = surface;
+            else if (surface != mSaveTexture) setSurfaceTexture(mSaveTexture);
+            surface = mSaveTexture;
+            moving = false;
+            if (!retainTexture) mSaveTexture = null;
         }
+        attachedTexture = surface;
+        if (mSurface == null) mSurface = new Surface(surface);
+        if (mIGSYSurfaceListener != null) mIGSYSurfaceListener.onSurfaceAvailable(mSurface);
     }
 
     @Override
     public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {
-        if (mIGSYSurfaceListener != null) {
+        if (surface == attachedTexture && mIGSYSurfaceListener != null) {
             mIGSYSurfaceListener.onSurfaceSizeChanged(mSurface, width, height);
         }
+    }
+
+    // 16.0.0: transfer the existing queue once. Some system decoders flush both
+    // tracks and seek backwards to a keyframe on every MediaPlayer.setSurface().
+    @androidx.annotation.RestrictTo(androidx.annotation.RestrictTo.Scope.LIBRARY)
+    public final boolean retainForWindowMove(Surface expected) {
+        if (closed || moving || attachedTexture == null || expected == null
+                || expected != mSurface || !expected.isValid()) return false;
+        mSaveTexture = attachedTexture;
+        moving = true;
+        return true;
     }
 
     @Override
     public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
 
-        //清空释放
-        if (mIGSYSurfaceListener != null) {
-            mIGSYSurfaceListener.onSurfaceDestroyed(mSurface);
+        if (surface != attachedTexture) return surface != mSaveTexture;
+        if (moving && !closed) {
+            attachedTexture = null;
+            return false;
         }
-        if (GSYVideoType.isMediaCodecTexture()) {
-            return (mSaveTexture == null);
-        } else {
-            return true;
-        }
+        detachOutput();
+        // Post-15.0.0 / R02: only a temporary detach may retain the framework texture.
+        if (!closed && mSaveTexture == surface) return false;
+        releaseOwnedSurface();
+        return true;
     }
 
     @Override
     public void onSurfaceTextureUpdated(SurfaceTexture surface) {
         //如果播放的是暂停全屏了
-        if (mIGSYSurfaceListener != null) {
+        if (surface == attachedTexture && mIGSYSurfaceListener != null) {
             mIGSYSurfaceListener.onSurfaceUpdated(mSurface);
         }
     }
@@ -133,29 +166,29 @@ public class GSYTextureView extends TextureView implements TextureView.SurfaceTe
      */
     @Override
     public Bitmap initCover() {
-        if (getSizeW() <= 0 || getSizeH() <= 0) {
-            return null;
-        }
-        Bitmap bitmap = Bitmap.createBitmap(
-            getSizeW(), getSizeH(), Bitmap.Config.RGB_565);
-        return getBitmap(bitmap);
-
+        return captureBitmap(Bitmap.Config.RGB_565);
     }
 
-    /**
-     * 暂停时初始化位图
-     */
     @Override
     public Bitmap initCoverHigh() {
-        if (getSizeW() <= 0 || getSizeH() <= 0) {
-            return null;
-        }
-        Bitmap bitmap = Bitmap.createBitmap(
-            getSizeW(), getSizeH(), Bitmap.Config.ARGB_8888);
-        return getBitmap(bitmap);
-
+        return captureBitmap(Bitmap.Config.ARGB_8888);
     }
 
+    private Bitmap captureBitmap(Bitmap.Config config) {
+        if (closed || !isAvailable() || !FrameCapture.fitsBudget(getSizeW(), getSizeH(), 4)) {
+            return null;
+        }
+        Bitmap bitmap = Bitmap.createBitmap(getSizeW(), getSizeH(), config);
+        Bitmap result = null;
+        try {
+            result = getBitmap(bitmap);
+            return result;
+        } catch (IllegalStateException detached) {
+            return null;
+        } finally {
+            if (result != bitmap) bitmap.recycle();
+        }
+    }
 
     /**
      * 获取截图
@@ -165,6 +198,10 @@ public class GSYTextureView extends TextureView implements TextureView.SurfaceTe
     @Override
     public void taskShotPic(GSYVideoShotListener gsyVideoShotListener, boolean shotHigh) {
         if (gsyVideoShotListener == null) {
+            return;
+        }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> taskShotPic(gsyVideoShotListener, shotHigh));
             return;
         }
         if (shotHigh) {
@@ -181,23 +218,8 @@ public class GSYTextureView extends TextureView implements TextureView.SurfaceTe
      */
     @Override
     public void saveFrame(final File file, final boolean high, final GSYVideoShotSaveListener gsyVideoShotSaveListener) {
-        GSYVideoShotListener gsyVideoShotListener = new GSYVideoShotListener() {
-            @Override
-            public void getBitmap(Bitmap bitmap) {
-                boolean success = bitmap != null && FileUtils.saveBitmapToFile(bitmap, file);
-                if (gsyVideoShotSaveListener != null) {
-                    gsyVideoShotSaveListener.result(success, file);
-                }
-            }
-        };
-        if (high) {
-            gsyVideoShotListener.getBitmap(initCoverHigh());
-        } else {
-            gsyVideoShotListener.getBitmap(initCover());
-        }
-
+        taskShotPic(bitmap -> FileUtils.saveFrameAsync(bitmap, file, gsyVideoShotSaveListener), high);
     }
-
 
     @Override
     public View getRenderView() {
@@ -216,7 +238,25 @@ public class GSYTextureView extends TextureView implements TextureView.SurfaceTe
 
     @Override
     public void releaseRenderAll() {
-        Debuger.printfLog(getClass().getSimpleName() + " not support releaseRenderAll now");
+        if (closed) return;
+        closed = true;
+        detachOutput();
+        releaseOwnedSurface();
+        if (mSaveTexture != null && mSaveTexture != getSurfaceTexture()) mSaveTexture.release();
+        mSaveTexture = null;
+        mIGSYSurfaceListener = null;
+    }
+
+    private void detachOutput() {
+        if (attachedTexture == null && !moving) return;
+        moving = false;
+        attachedTexture = null;
+        if (mSurface != null && mIGSYSurfaceListener != null) mIGSYSurfaceListener.onSurfaceDestroyed(mSurface);
+    }
+
+    private void releaseOwnedSurface() {
+        if (mSurface != null) mSurface.release();
+        mSurface = null;
     }
 
     @Override

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="detail_text">开始播放后，向下滑动页面。回到视频区域时，看看标题、当前进度和控制按钮是否仍然属于刚才选择的视频。\n\n暂停视频，拖动进度条，选一个容易认出的画面。恢复播放时，检查视频是否从新位置继续，而没有退回暂停前的画面。\n\n进入全屏，轻触画面显示或隐藏控制栏。退出全屏后，检查小窗口是否从刚才的位置继续播放。\n\n如果播放器支持倍速，可以调整播放速度，再退出全屏检查速度是否保持。切换到另一条视频时，新视频可以有自己的默认速度。\n\n在视频暂停时切换到其他应用，然后返回这个页面。视频应当保持暂停，直到你再次按下播放按钮。</string>
+    <string name="hello_blank_fragment">空白页面</string>
+    <string name="title_activity_scrolling">滚动播放</string>
+    <string name="large_text">开始播放后，向下滑动页面。回到视频区域时，看看标题、当前进度和控制按钮是否仍然属于刚才选择的视频。\n\n暂停视频，拖动进度条，选一个容易认出的画面。恢复播放时，检查视频是否从新位置继续，而没有退回暂停前的画面。\n\n进入全屏，轻触画面显示或隐藏控制栏。退出全屏后，检查小窗口是否从刚才的位置继续播放。\n\n如果播放器支持倍速，可以调整播放速度，再退出全屏检查速度是否保持。切换到另一条视频时，新视频可以有自己的默认速度。\n\n在视频暂停时切换到其他应用，然后返回这个页面。视频应当保持暂停，直到你再次按下播放按钮。\n\n试着上下滚动几次。先缓慢拖动，再快速滑动。查看页面移动是否流畅，停下后能否立即操作播放按钮。\n\n如果页面提供字幕，选择一条字幕，在有对白的地方暂停。往前拖动进度条后，检查文字是否跟随新位置变化。\n\n网络较慢时，视频可能会停下来加载数据。等待期间仍然可以暂停。数据加载完成后，再按播放按钮继续观看。\n\n页面允许旋转时，改变设备方向，看看画面比例和按钮位置是否合适。恢复原来的方向后，再重复一次刚才的操作。\n\n如果可以打开悬浮小窗，试着在小窗里播放，同时上下滚动这个页面。回到视频区域时，留意是否只有一路声音。\n\n将进度条拖到接近结尾的位置，等视频自然结束，再按播放按钮。看看进度是否从头开始，画面是否出现在正确的窗口里。\n\n在视频还没有加载完时退出页面，再打开另一条视频。即使网络恢复，之前退出的视频也应保持关闭。</string>
+    <string name="action_settings">设置</string>
+
     <!-- M7-a-4 in-app Loopback DevReceiver 中文文案。keys 与 values/strings.xml 一一对应。 -->
     <string name="dev_receiver_toggle_start">启用回环接收器</string>
     <string name="dev_receiver_toggle_stop">停用回环接收器</string>
@@ -21,7 +27,7 @@
     <string name="cast_receiver_floating_badge">投屏 · 接收端</string>
 
     <!-- M7-a-5 DLNA cast 中文文案，与 values/strings.xml 一一对齐 -->
-    <string name="cast_demo_hint">M7-a-5 Cast Demo（DLNA/UPnP）\n\n1）点击右上角《投屏》选择局域网内的 DLNA 设备，或手动输入 IP。\n2）单机自投自收：点右下《启用回环接收器》→ 再点《投屏》→ 选《GSY 回环》。\n3）桌面 gsy-cast-receiver 已下线，验收全部在 App 内闭环。\n\n红线：不修改播放内核 / video_layout_standard / publish.gradle。</string>
+    <string name="cast_demo_hint">点击“投屏”选择局域网内的 DLNA 设备。也可以输入 IP 查找已发现的设备。\n\n如需在本机测试，请开启回环接收器，再选择“GSY 回环”。</string>
     <string name="cast_remote_header">投屏中…</string>
     <string name="cast_remote_toggle_desc">播放 / 暂停</string>
     <string name="cast_remote_volume_label">音量</string>
@@ -30,13 +36,12 @@
     <string name="cast_entry_active_prefix">▣ %1$s · ✕</string>
     <string name="cast_entry_active_unknown_host">?</string>
     <string name="cast_dialog_title">选择 DLNA 设备</string>
-    <string name="cast_dialog_scanning">扫描中…</string>
-    <string name="cast_dialog_no_devices">未发现 DLNA 设备，请重试或手动输入 IP。</string>
-    <string name="cast_dialog_manual_entry">手动输入 IP…</string>
-    <string name="cast_manual_dialog_title">手动 DLNA 地址</string>
+    <string name="cast_dialog_no_devices">暂未发现 DLNA 设备，请确认接收端已连接到同一局域网。</string>
+    <string name="cast_dialog_manual_entry">按 IP 查找…</string>
+    <string name="cast_manual_dialog_title">按 IP 查找已发现的设备</string>
     <string name="cast_manual_dialog_hint">例如 192.168.1.42</string>
     <string name="cast_manual_invalid_ipv4">非法 IPv4：%1$s</string>
-    <string name="cast_manual_device_name">手动 %1$s</string>
+    <string name="cast_device_unavailable">无法匹配唯一的投屏设备，请重新打开设备列表并选择。</string>
     <string name="cast_toast_no_url">尚未加载 URL，无法投屏</string>
     <string name="cast_toast_casting_to">正在投屏至 %1$s</string>
     <string name="cast_toast_connect_failed">投屏失败：%1$s</string>
@@ -60,4 +65,14 @@
     <string name="loopback_renderer_manufacturer">GSY</string>
     <string name="loopback_renderer_model_name">GSY 回环渲染器</string>
     <string name="loopback_renderer_model_description">用于 App 内投屏验证的 DLNA MediaRenderer</string>
+    <string name="gsy_export_done">已导出到应用目录</string>
+    <string name="gsy_export_progress">导出进度 %1$d%%</string>
+    <string name="gsy_export_failed">离线导出失败，请检查视频缓存和存储空间。</string>
+    <string name="handoff_title">在列表和详情间切换播放</string>
+    <string name="handoff_intro">点选视频在列表播放，展开详情后再返回，检查播放进度是否接续。</string>
+    <string name="handoff_state">%1$s · %2$d 毫秒</string>
+    <string name="handoff_select">点击播放</string>
+    <string name="handoff_expand">展开详情</string>
+    <string name="handoff_back">回到列表</string>
+    <string name="handoff_detail">两处画面共用同一播放会话。新位置显示首帧的时间取决于设备和播放内核。</string>
 </resources>

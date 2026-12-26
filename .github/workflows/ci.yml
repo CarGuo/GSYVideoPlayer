@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_call:
   push:
     branches:
       - master
@@ -32,33 +33,17 @@ on:
       - 'NOTICE'
 
 jobs:
-  publish:
-    name: Publish to MavenLocal
+  verify:
+    name: Playback, published metadata and R8 full mode
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-java@v3
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'zulu'
+          distribution: zulu
           java-version: 21
-      - uses: gradle/gradle-build-action@v2
-        with:
-          arguments: publishToMavenLocal verifyCastDependencyIsolation
-
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-java@v3
-        with:
-          distribution: 'zulu'
-          java-version: 21
-      # 14.0.0: Shared callback/timeout changes require the existing session regressions.
-      - name: Check RTSP session lifecycle
-        run: python3 tests/rtsp-session/run_host_tests.py
-      - uses: gradle/gradle-build-action@v2
-        with:
-          # 13.2.1: Release/R8 is required because jUPnP binds local services via reflection.
-          # 14.0.0: Compose buffering regressions must also run before a release.
-          arguments: app:assembleDebug app:assembleRelease gsyVideoPlayer-java:test gsyVideoPlayer-cast:test gsyVideoPlayer-compose:test
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Exercise playback and both publication graphs
+        run: bash tests/verify-release.sh

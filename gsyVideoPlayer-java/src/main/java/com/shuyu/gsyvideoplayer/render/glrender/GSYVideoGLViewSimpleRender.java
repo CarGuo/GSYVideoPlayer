@@ -86,6 +86,7 @@ public class GSYVideoGLViewSimpleRender extends GSYVideoGLViewBaseRender {
     private Surface mPlayerSurface;
 
     private GSYVideoGLView.ShaderInterface mEffect = new NoEffect();
+    private GSYVideoGLView.ShaderInterface mAppliedEffect = mEffect;
 
     private GSYVideoGLView.TextureShaderInterface mReadyTextureEffect;
 
@@ -141,18 +142,26 @@ public class GSYVideoGLViewSimpleRender extends GSYVideoGLViewBaseRender {
 
     @Override
     public void onSurfaceCreated(GL10 glUnused, EGLConfig config) {
+        // Post-15.0.0 / R03: numeric GL names belong to a single EGL context.
+        releaseVideoInput();
         mReleased = false;
         mReadyTextureEffect = null;
-
-        mProgram = createProgram(getVertexShader(), getFragmentShader());
-        if (mProgram == 0) {
-            notifyRenderError("create GL program failed", 0, false);
-            return;
-        }
-        if (!initProgramHandles(mProgram, false)) {
+        mTextureID[0] = mTextureID[1] = 0;
+        mChangeProgram = false;
+        mChangeProgramSupportError = false;
+        mProgram = compileEffect();
+        if (mProgram == 0 || !initProgramHandles(mProgram, false)) {
             deleteProgram();
-            return;
+            notifyRenderError("create GL program failed", 0, false);
+            if (mEffect == mAppliedEffect) return;
+            mEffect = mAppliedEffect;
+            mProgram = compileEffect();
+            if (mProgram == 0 || !initProgramHandles(mProgram, false)) {
+                deleteProgram();
+                return;
+            }
         }
+        mAppliedEffect = mEffect;
 
         GLES20.glGenTextures(2, mTextureID, 0);
 
@@ -178,6 +187,7 @@ public class GSYVideoGLViewSimpleRender extends GSYVideoGLViewBaseRender {
 
     @Override
     synchronized public void onFrameAvailable(SurfaceTexture surface) {
+        if (mReleased || surface != mSurface) return;
         mUpdateSurface = true;
         if (mSurfaceView != null) {
             mSurfaceView.requestRender();
@@ -186,7 +196,11 @@ public class GSYVideoGLViewSimpleRender extends GSYVideoGLViewBaseRender {
 
     @Override
     public void releaseAll() {
-        releaseNonGLResources();
+        releaseForTransfer();
+    }
+
+    @Override public void releaseForTransfer() {
+        releaseVideoInput();
         if (mTextureID[0] != 0 || mTextureID[1] != 0) {
             GLES20.glDeleteTextures(mTextureID.length, mTextureID, 0);
             mTextureID[0] = 0;
@@ -200,8 +214,13 @@ public class GSYVideoGLViewSimpleRender extends GSYVideoGLViewBaseRender {
 
     @Override
     public void releaseNonGLResources() {
-        mReleased = true;
-        notifyPendingShot();
+        releaseVideoInput();
+    }
+
+    @Override public void releaseVideoInput() {
+        super.releaseVideoInput();
+        mTakeShotPic = false;
+        mUpdateSurface = false;
         if (mPlayerSurface != null) {
             mPlayerSurface.release();
             mPlayerSurface = null;
@@ -232,21 +251,32 @@ public class GSYVideoGLViewSimpleRender extends GSYVideoGLViewBaseRender {
         return mEffect;
     }
 
+    private int compileEffect() {
+        try {
+            return createProgram(getVertexShader(), getFragmentShader());
+        } catch (RuntimeException invalidEffect) {
+            // A custom shader provider can fail before the GLES compile step.
+            return 0;
+        }
+    }
+
     protected boolean initDrawFrame() {
         if (mChangeProgram) {
-            int program = createProgram(getVertexShader(), getFragmentShader());
+            int program = compileEffect();
             if (program != 0) {
                 if (initProgramHandles(program, mChangeProgramSupportError)) {
                     if (mProgram != 0) {
                         GLES20.glDeleteProgram(mProgram);
                     }
                     mProgram = program;
+                    mAppliedEffect = mEffect;
                 } else {
                     GLES20.glDeleteProgram(program);
                 }
             } else {
                 notifyRenderError("change GL program failed", 0, mChangeProgramSupportError);
             }
+            mEffect = mAppliedEffect;
             mChangeProgram = false;
             mChangeProgramSupportError = false;
         }

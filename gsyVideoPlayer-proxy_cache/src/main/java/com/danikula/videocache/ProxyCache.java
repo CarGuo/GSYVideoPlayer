@@ -1,69 +1,68 @@
 package com.danikula.videocache;
 
-
 import static com.danikula.videocache.Preconditions.checkNotNull;
 
-import java.util.concurrent.atomic.AtomicInteger;
-
-/**
- * Proxy for {@link Source} with caching support ({@link Cache}).
- * <p/>
- * Can be used only for sources with persistent data (that doesn't change with time).
- * Method {@link #read(byte[], long, int)} will be blocked while fetching data from source.
- * Useful for streaming something with caching e.g. streaming video/audio etc.
- *
- * @author Alexey Danilov (danikula@gmail.com).
- */
+/** A single writer and any number of blocking readers over a persistent resource. */
 class ProxyCache {
-
-    private static final int MAX_READ_SOURCE_ATTEMPTS = 1;
-
     private final Source source;
     private final Cache cache;
-    private final Object wc = new Object();
+    private final Object dataReady = new Object();
     private final Object stopLock = new Object();
-    private final AtomicInteger readSourceErrorsCount;
-    private volatile Thread sourceReaderThread;
+    private Thread sourceReaderThread;
     private volatile boolean stopped;
-    private volatile int percentsAvailable = -1;
+    private boolean endOfInput; // guarded by dataReady
+    private volatile long expectedLength = -1;
+    private volatile ProxyCacheException failure;
+    private int percentsAvailable = -1;
 
-    public ProxyCache(Source source, Cache cache) {
+    ProxyCache(Source source, Cache cache) {
         this.source = checkNotNull(source);
         this.cache = checkNotNull(cache);
-        this.readSourceErrorsCount = new AtomicInteger();
     }
 
     public int read(byte[] buffer, long offset, int length) throws ProxyCacheException {
         ProxyCacheUtils.assertBuffer(buffer, offset, length);
-
-        while (!cache.isCompleted() && cache.available() < (offset + length) && !stopped) {
-            readSourceAsync();
-            waitForSourceData();
-            checkReadSourceErrorsCount();
+        if (length == 0) return 0;
+        synchronized (dataReady) {
+            while (!stopped) {
+                // Post-15.0.0: bytes already written must win over EOF. Wait for the writer
+                // to validate a known-length final block, including a restarted 200 response.
+                long available = cache.available();
+                // 16.0.0: for a live writer the final notification is part of
+                // completion. Do not let the rename alone race ahead of it.
+                if (cache.isCompleted() && (sourceReaderThread == null || endOfInput)) break;
+                if (available > offset && (expectedLength <= 0 || available < expectedLength)) break;
+                if (failure != null) throw failure;
+                if (endOfInput) {
+                    if (available > offset) break;
+                    return -1;
+                }
+                if (sourceReaderThread == null) {
+                    sourceReaderThread = new Thread(this::readSource, "GSY proxy source");
+                    sourceReaderThread.start();
+                }
+                try {
+                    dataReady.wait();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new ProxyCacheException("Interrupted while waiting for media", e);
+                }
+            }
         }
-        int read = cache.read(buffer, offset, length);
-        if (cache.isCompleted() && percentsAvailable != 100) {
-            percentsAvailable = 100;
-            onCachePercentsAvailableChanged(100);
-        }
-        return read;
-    }
-
-    private void checkReadSourceErrorsCount() throws ProxyCacheException {
-        int errorsCount = readSourceErrorsCount.get();
-        if (errorsCount >= MAX_READ_SOURCE_ATTEMPTS) {
-            readSourceErrorsCount.set(0);
-            throw new ProxyCacheException("Error reading source " + errorsCount + " times");
-        }
+        if (stopped) return -1;
+        return cache.read(buffer, offset, length);
     }
 
     public void shutdown() {
+        synchronized (dataReady) {
+            if (stopped) return;
+            stopped = true;
+            if (sourceReaderThread != null) sourceReaderThread.interrupt();
+            dataReady.notifyAll();
+        }
+        closeSource();
         synchronized (stopLock) {
             try {
-                stopped = true;
-                if (sourceReaderThread != null) {
-                    sourceReaderThread.interrupt();
-                }
                 cache.close();
             } catch (ProxyCacheException e) {
                 onError(e);
@@ -71,116 +70,87 @@ class ProxyCache {
         }
     }
 
-    private synchronized void readSourceAsync() throws ProxyCacheException {
-        boolean readingInProgress = sourceReaderThread != null && sourceReaderThread.getState() != Thread.State.TERMINATED;
-        if (!stopped && !cache.isCompleted() && !readingInProgress) {
-            sourceReaderThread = new Thread(new SourceReaderRunnable(), "Source reader for " + source);
-            sourceReaderThread.start();
+    protected final boolean isStopped() {
+        return stopped;
+    }
+
+    final boolean failed() {
+        return failure != null;
+    }
+
+    private void wakeReaders() {
+        synchronized (dataReady) {
+            dataReady.notifyAll();
         }
     }
 
-    private void waitForSourceData() throws ProxyCacheException {
-        synchronized (wc) {
-            try {
-                wc.wait(1000);
-            } catch (InterruptedException e) {
-                throw new ProxyCacheException("Waiting source data is interrupted!", e);
-            }
+    // Post-15.0.0 N04: a last read is not a commit. Never signal 100 for a
+    // truncated, unbounded or interrupted response, even after rounding.
+    protected void onCacheAvailable(long available, long length) {
+        if (length <= 0) return;
+        int percent = Math.min(99, (int) (100d * available / length));
+        if (percent != percentsAvailable) {
+            percentsAvailable = percent;
+            onCachePercentsAvailableChanged(percent);
         }
     }
 
-    private void notifyNewCacheDataAvailable(long cacheAvailable, long sourceAvailable) {
-        onCacheAvailable(cacheAvailable, sourceAvailable);
-
-        synchronized (wc) {
-            wc.notifyAll();
-        }
-    }
-
-    protected void onCacheAvailable(long cacheAvailable, long sourceLength) {
-        boolean zeroLengthSource = sourceLength == 0;
-        int percents = zeroLengthSource ? 100 : (int) ((float) cacheAvailable / sourceLength * 100);
-        boolean percentsChanged = percents != percentsAvailable;
-        boolean sourceLengthKnown = sourceLength >= 0;
-        if (sourceLengthKnown && percentsChanged) {
-            onCachePercentsAvailableChanged(percents);
-        }
-        percentsAvailable = percents;
-    }
-
-    protected void onCachePercentsAvailableChanged(int percentsAvailable) {
+    protected void onCachePercentsAvailableChanged(int percent) {
     }
 
     private void readSource() {
-        long sourceAvailable = -1;
-        long offset = 0;
         try {
-            offset = cache.available();
+            long offset = cache.available();
             source.open(offset);
-            sourceAvailable = source.length();
+            long total = source.length();
+            expectedLength = total;
             byte[] buffer = new byte[ProxyCacheUtils.DEFAULT_BUFFER_SIZE];
-            int readBytes;
-            while ((readBytes = source.read(buffer)) != -1) {
-                synchronized (stopLock) {
-                    if (isStopped()) {
-                        return;
-                    }
-                    cache.append(buffer, readBytes);
+            int count;
+            while (!stopped && (count = source.read(buffer)) != -1) {
+                if (count == 0 || (total >= 0 && count > total - offset)) {
+                    throw new ProxyCacheException("Inconsistent response length");
                 }
-                offset += readBytes;
-                notifyNewCacheDataAvailable(offset, sourceAvailable);
+                synchronized (stopLock) {
+                    if (stopped) return;
+                    cache.append(buffer, count);
+                }
+                offset += count;
+                wakeReaders();
+                onCacheAvailable(offset, total);
             }
-            tryComplete();
-            onSourceRead();
-        } catch (Throwable e) {
-            readSourceErrorsCount.incrementAndGet();
-            onError(e);
+            synchronized (stopLock) {
+                if (stopped) return;
+                // 16.0.0: an initially unknown total can be established by a later 206/416.
+                if (total < 0 && source instanceof HttpUrlSource) total = source.length();
+                if (total >= 0 && offset != total) throw new ProxyCacheException("Truncated response");
+                if (total > 0 && cache.available() == total) {
+                    cache.complete();
+                    onCachePercentsAvailableChanged(100);
+                }
+            }
+        } catch (Exception error) {
+            if (!stopped) {
+                failure = new ProxyCacheException("Media transfer failed", error);
+                onError(error);
+            }
         } finally {
-            closeSource();
-            notifyNewCacheDataAvailable(offset, sourceAvailable);
-        }
-    }
-
-    private void onSourceRead() {
-        // guaranteed notify listeners after source read and cache completed
-        percentsAvailable = 100;
-        onCachePercentsAvailableChanged(percentsAvailable);
-    }
-
-    private void tryComplete() throws ProxyCacheException {
-        synchronized (stopLock) {
-            if (!isStopped() && cache.available() == source.length()) {
-                cache.complete();
+            synchronized (dataReady) {
+                endOfInput = true;
+                dataReady.notifyAll();
             }
+            closeSource();
         }
-    }
-
-    private boolean isStopped() {
-        return Thread.currentThread().isInterrupted() || stopped;
     }
 
     private void closeSource() {
         try {
             source.close();
-        } catch (ProxyCacheException e) {
-            onError(new ProxyCacheException("Error closing source " + source, e));
+        } catch (ProxyCacheException error) {
+            onError(error);
         }
     }
 
-    protected final void onError(final Throwable e) {
-        boolean interruption = e instanceof InterruptedProxyCacheException;
-        if (interruption) {
-            HttpProxyCacheDebuger.printfLog("ProxyCache is interrupted");
-        } else {
-            HttpProxyCacheDebuger.printfError("ProxyCache error", e.getMessage());
-        }
-    }
-
-    private class SourceReaderRunnable implements Runnable {
-
-        @Override
-        public void run() {
-            readSource();
-        }
+    protected final void onError(Throwable error) {
+        if (!stopped) HttpProxyCacheDebuger.printfError("ProxyCache error: " + error.getClass().getSimpleName());
     }
 }

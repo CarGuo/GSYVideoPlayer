@@ -11,26 +11,21 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.exoplayer.SeekParameters;
 
-import com.danikula.videocache.HttpProxyCacheServer;
 import com.example.gsyvideoplayer.databinding.ActivityDetailDownloadPlayerBinding;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
 import com.example.gsyvideoplayer.utils.MemoryCallBack;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder;
-import com.shuyu.gsyvideoplayer.cache.ProxyCacheManager;
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoProgressListener;
 import com.shuyu.gsyvideoplayer.listener.LockClickListener;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
-import com.zhy.http.okhttp.OkHttpUtils;
-import com.zhy.http.okhttp.request.RequestCall;
 
 import java.util.HashMap;
 import java.util.Map;
 
-import okhttp3.Call;
 import tv.danmaku.ijk.media.exo2.Exo2PlayerManager;
 
 
@@ -41,8 +36,7 @@ public class DetailDownloadPlayer extends AppCompatActivity {
 
     private OrientationUtils orientationUtils;
 
-    private HttpProxyCacheServer proxyCacheServer;
-    private RequestCall requestCall;
+    private MemoryCallBack download;
 
     private ActivityDetailDownloadPlayerBinding binding;
 
@@ -71,7 +65,6 @@ public class DetailDownloadPlayer extends AppCompatActivity {
 
         Map<String, String> header = new HashMap<>();
         header.put("ee", "33");
-        header.put("allowCrossProtocolRedirects", "true");
         GSYVideoOptionBuilder gsyVideoOption = new GSYVideoOptionBuilder();
         gsyVideoOption.setThumbImageView(imageView)
             .setIsTouchWiget(true)
@@ -165,8 +158,14 @@ public class DetailDownloadPlayer extends AppCompatActivity {
         binding.startDown.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String url = proxyCacheServer.getProxyUrl(getUrl());
-                startDownload(url);
+                if (download != null) return;
+                download = new MemoryCallBack();
+                download.start(getApplicationContext(), url, header, success -> {
+                    download = null;
+                    if (!success && !isFinishing() && !isDestroyed()) {
+                        Toast.makeText(DetailDownloadPlayer.this, R.string.demo_cache_failed, Toast.LENGTH_SHORT).show();
+                    }
+                });
 
             }
         });
@@ -178,7 +177,6 @@ public class DetailDownloadPlayer extends AppCompatActivity {
             }
         });
 
-        proxyCacheServer = ProxyCacheManager.instance().newProxy(getApplicationContext());
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -256,34 +254,10 @@ public class DetailDownloadPlayer extends AppCompatActivity {
         return url;
     }
 
-    private void startDownload(String url) {
-        if (url == null || !url.startsWith("http")) {
-            Toast.makeText(this, "URL 不是 Http 开头", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        //下载demo然后设置
-        requestCall = OkHttpUtils.get().url(url)
-            .build();
-        requestCall.execute(new MemoryCallBack() {
-            @Override
-            public void onError(Call call, Exception e, int id) {
-            }
-
-            @Override
-            public void onResponse(Boolean response, int id) {
-                stopDownload();
-            }
-
-        });
-    }
-
     private void stopDownload() {
-        if (requestCall != null) {
-            requestCall.cancel();
-            requestCall = null;
-        }
-        if (proxyCacheServer != null) {
-            proxyCacheServer.shutdown();
+        if (download != null) {
+            download.cancel();
+            download = null;
         }
     }
 }

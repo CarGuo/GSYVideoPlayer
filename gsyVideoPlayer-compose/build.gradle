@@ -4,14 +4,13 @@
 // 注意：本模块本身不直接依赖 androidx.media3.*，因此【没有】出现 ${mediaVersion}。
 // media3 的版本统一由根工程 gradle/dependencies.gradle 中的
 //     mediaVersion = "1.x.y"
-// 控制，并通过 :gsyVideoPlayer-java -> :gsyVideoPlayer-exo_player2 链路按需向下游
+// 控制，并仅在测试中引入 :gsyVideoPlayer-exo_player2，不向下游
 // 传递。这里通过 `api project(":gsyVideoPlayer-java")` 间接消费 GSY 内核，避免
 // compose 模块自行钉死 media3 版本，保持与父工程版本对齐。
 //
 // 升级流程：只需在 gradle/dependencies.gradle 改 mediaVersion 即可，本文件无须改动。
 // ---------------------------------------------------------------------------
 
-apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "org.jetbrains.kotlin.plugin.compose"
 
 apply from: "$rootDir/gradle/lib.gradle"
@@ -20,19 +19,17 @@ apply from: "$rootDir/gradle/publish.gradle"
 apply from: "$rootDir/gradle/maven-central-publish.gradle"
 
 android {
-    namespace 'com.shuyu.gsyvideoplayer.compose'
+    namespace = 'com.shuyu.gsyvideoplayer.compose'
+    // 16.0.0: opt back into AGP 9 built-in Kotlin (disabled in gradle/lib.gradle for Java AARs).
+    enableKotlin = true
 
     buildFeatures {
-        compose true
+        compose = true
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     testOptions {
@@ -41,25 +38,36 @@ android {
     }
 }
 
+// 16.0.0: emit Kotlin 2.0 metadata (mv=[2,0,0]) so consumers on Kotlin 1.9/2.0/2.1/2.2 can compile.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach {
+    compilerOptions {
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+    }
+}
+
 dependencies {
-    implementation androidDependencies.appCompat
-    implementation androidDependencies.core
+    api "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
+    implementation rootProject.ext.androidDependencies.appCompat
+    implementation rootProject.ext.androidDependencies.core
 
     api project(":gsyVideoPlayer-java")
 
-    implementation composeDependencies.activityCompose
-    implementation composeDependencies.lifecycleRuntime
+    implementation rootProject.ext.composeDependencies.activityCompose
+    implementation rootProject.ext.composeDependencies.lifecycleRuntime
 
-    def composeBom = platform(composeDependencies.bom)
+    def composeBom = platform(rootProject.ext.composeDependencies.bom)
     implementation composeBom
-    implementation composeDependencies.ui
-    implementation composeDependencies.foundation
-    implementation composeDependencies.runtime
-    implementation composeDependencies.material
-    implementation composeDependencies.material3
-    implementation composeDependencies.materialIcons
-    implementation composeDependencies.uiToolingPreview
-    debugImplementation composeDependencies.uiTooling
+    implementation rootProject.ext.composeDependencies.ui
+    implementation rootProject.ext.composeDependencies.foundation
+    implementation rootProject.ext.composeDependencies.runtime
+    implementation rootProject.ext.composeDependencies.material
+    implementation rootProject.ext.composeDependencies.material3
+    implementation rootProject.ext.composeDependencies.materialIcons
+    implementation rootProject.ext.composeDependencies.uiToolingPreview
+    debugImplementation rootProject.ext.composeDependencies.uiTooling
 
-    testImplementation testDependencies.robolectric
+    testImplementation rootProject.ext.testDependencies.robolectric
+    testImplementation project(":gsyVideoPlayer-exo_player2")
+    testImplementation project(":gsyVideoPlayer-aliplay")
 }

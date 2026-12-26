@@ -10,7 +10,6 @@ import com.example.gsyvideoplayer.databinding.ActivityDetailExoSubtitlePlayerBin
 import com.example.gsyvideoplayer.model.VideoModel;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
 import com.example.gsyvideoplayer.video.SampleCoverVideo;
-import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder;
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
@@ -59,7 +58,7 @@ public class RecyclerItemNormalHolder extends RecyclerItemBaseHolder {
         header.put("ee", "33");
 
         //防止错位，离开释放
-        //gsyVideoPlayer.initUIState();
+        gsyVideoPlayer.setMuteWhenInline(true);
         gsyVideoOptionBuilder
             .setIsTouchWiget(false)
             //.setThumbImageView(imageView)
@@ -75,26 +74,8 @@ public class RecyclerItemNormalHolder extends RecyclerItemBaseHolder {
             .setPlayPosition(position)
             .setVideoAllCallBack(new GSYSampleCallBack() {
                 @Override
-                public void onPrepared(String url, Object... objects) {
-                    super.onPrepared(url, objects);
-                    if (!gsyVideoPlayer.isIfCurrentIsFullscreen()) {
-                        //静音
-                        GSYVideoManager.instance().setNeedMute(true);
-                    }
-
-                }
-
-                @Override
-                public void onQuitFullscreen(String url, Object... objects) {
-                    super.onQuitFullscreen(url, objects);
-                    //全屏不静音
-                    GSYVideoManager.instance().setNeedMute(true);
-                }
-
-                @Override
                 public void onEnterFullscreen(String url, Object... objects) {
                     super.onEnterFullscreen(url, objects);
-                    GSYVideoManager.instance().setNeedMute(false);
                     gsyVideoPlayer.getCurrentPlayer().getTitleTextView().setText((String) objects[0]);
                 }
             }).build(gsyVideoPlayer);

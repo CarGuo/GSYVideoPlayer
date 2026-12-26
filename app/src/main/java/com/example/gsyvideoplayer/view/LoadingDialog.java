@@ -7,7 +7,6 @@ import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -34,9 +33,7 @@ public class LoadingDialog extends Dialog {
     }
 
     public void init() {
-        LayoutInflater inflater = LayoutInflater.from(context);
-        View view = inflater.inflate(R.layout.layout_loading_dialog, null);
-        setContentView(view);
+        setContentView(R.layout.layout_loading_dialog);
 
         setCanceledOnTouchOutside(false);
         setCancelable(false);

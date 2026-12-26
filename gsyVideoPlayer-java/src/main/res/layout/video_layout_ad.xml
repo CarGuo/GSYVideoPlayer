@@ -33,15 +33,17 @@
 
         <ImageView
             android:id="@+id/fullscreen"
+            android:contentDescription="@string/gsy_player_fullscreen"
             android:layout_width="wrap_content"
             android:layout_height="fill_parent"
-            android:paddingRight="16dp"
+            android:paddingEnd="16dp"
             android:scaleType="center"
             android:src="@drawable/video_enlarge" />
     </LinearLayout>
 
     <ProgressBar
         android:id="@+id/loading"
+        android:contentDescription="@string/gsy_player_loading"
         style="?android:attr/progressBarStyleLarge"
         android:layout_width="28dp"
         android:layout_height="28dp"
@@ -51,6 +53,8 @@
 
     <ImageView
         android:id="@+id/start"
+        android:importantForAccessibility="no"
+        android:contentDescription="@string/gsy_player_play"
         android:layout_width="60dp"
         android:layout_height="60dp"
         android:layout_centerHorizontal="true"
@@ -61,13 +65,13 @@
         android:id="@+id/jump_ad"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentRight="true"
+        android:layout_alignParentEnd="true"
         android:layout_marginTop="20dp"
-        android:layout_marginRight="20dp"
+        android:layout_marginEnd="20dp"
         android:background="@drawable/video_jump_btn_bg"
-        android:paddingLeft="10dp"
+        android:paddingStart="10dp"
         android:paddingTop="4dp"
-        android:paddingRight="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="4dp"
         android:text="@string/jump_ad"
         android:textColor="#FFFFFF"
@@ -77,15 +81,15 @@
         android:id="@+id/ad_time"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentLeft="true"
-        android:layout_marginLeft="20dp"
+        android:layout_alignParentStart="true"
+        android:layout_marginStart="20dp"
         android:layout_marginTop="20dp"
         android:background="@drawable/video_jump_btn_bg"
-        android:paddingLeft="10dp"
+        android:paddingStart="10dp"
         android:paddingTop="4dp"
-        android:paddingRight="10dp"
+        android:paddingEnd="10dp"
         android:paddingBottom="4dp"
-        android:text="00"
+        android:text="@string/gsy_player_ad_zero"
         android:textColor="#FFFFFF"
         android:visibility="gone" />
 

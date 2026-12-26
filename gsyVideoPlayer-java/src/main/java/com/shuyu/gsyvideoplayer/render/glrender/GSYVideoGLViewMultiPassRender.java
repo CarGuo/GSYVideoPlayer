@@ -106,8 +106,10 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
     private volatile boolean mTakeShotPic;
 
     private volatile boolean mEffectChanged;
+    private GSYVideoGLViewMultiPassInterface mPendingEffect;
+    private boolean mNeedsRebuild;
 
-    private boolean mResourcesReady;
+    private boolean mAllocationFailed;
 
     public GSYVideoGLViewMultiPassRender() {
         mTriangleVertices = ByteBuffer
@@ -117,11 +119,11 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
     }
 
     public void setMultiPassEffect(GSYVideoGLViewMultiPassInterface effect) {
-        if (mMultiPassEffect != null) {
-            mMultiPassEffect.release();
+        // Post-15.0.0 / R03: only the GL thread may replace an in-use effect.
+        synchronized (this) {
+            mPendingEffect = effect;
+            mEffectChanged = true;
         }
-        mMultiPassEffect = effect;
-        mEffectChanged = true;
         if (mSurfaceView != null) {
             mSurfaceView.requestRender();
         }
@@ -147,14 +149,19 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
             }
         }
 
-        if (!ensureResources()) {
+        if (ensureResources() && renderPasses()) {
+            takeBitmap(glUnused);
+        } else if (mConvertProgram != 0 && mSurface != null && mOesTextureId != 0
+                && mCurrentViewWidth > 0 && mCurrentViewHeight > 0) {
+            // Out of GPU memory or the initial shader was rejected. Present the
+            // unfiltered frame until a size, effect or context change allows a retry.
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
+            GLES20.glViewport(0, 0, mCurrentViewWidth, mCurrentViewHeight);
+            drawConvertPass();
+            takeBitmap(glUnused);
+        } else {
             notifyPendingShot();
-            return;
         }
-
-        renderPasses();
-
-        takeBitmap(glUnused);
     }
 
     @Override
@@ -166,8 +173,14 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
 
     @Override
     public void onSurfaceCreated(GL10 glUnused, EGLConfig config) {
+        // Post-15.0.0 / R03: an equal-sized new context still invalidates every GL name.
+        releaseVideoInput();
         mReleased = false;
-        mResourcesReady = false;
+        mPassPrograms = null;
+        mFboPool.clear();
+        mPoolBaseWidth = mPoolBaseHeight = 0;
+        mNeedsRebuild = true;
+        mAllocationFailed = false;
 
         int[] textures = new int[1];
         GLES20.glGenTextures(1, textures, 0);
@@ -201,6 +214,7 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
 
     @Override
     public synchronized void onFrameAvailable(SurfaceTexture surface) {
+        if (mReleased || surface != mSurface) return;
         mUpdateSurface = true;
         if (mSurfaceView != null) {
             mSurfaceView.requestRender();
@@ -209,7 +223,15 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
 
     @Override
     public void releaseAll() {
-        releaseNonGLResources();
+        releaseForTransfer();
+        if (mMultiPassEffect != null) {
+            mMultiPassEffect.release();
+            mMultiPassEffect = null;
+        }
+    }
+
+    @Override public void releaseForTransfer() {
+        releaseVideoInput();
         deletePassPrograms();
         if (mConvertProgram != 0) {
             GLES20.glDeleteProgram(mConvertProgram);
@@ -220,16 +242,16 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
             GLES20.glDeleteTextures(1, new int[]{mOesTextureId}, 0);
             mOesTextureId = 0;
         }
-        if (mMultiPassEffect != null) {
-            mMultiPassEffect.release();
-            mMultiPassEffect = null;
-        }
     }
 
-    @Override
-    public void releaseNonGLResources() {
-        mReleased = true;
-        notifyPendingShot();
+    @Override public void releaseNonGLResources() {
+        releaseVideoInput();
+    }
+
+    @Override public void releaseVideoInput() {
+        super.releaseVideoInput();
+        mTakeShotPic = false;
+        mUpdateSurface = false;
         if (mPlayerSurface != null) {
             mPlayerSurface.release();
             mPlayerSurface = null;
@@ -251,9 +273,16 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
     }
 
     private boolean ensureResources() {
-        if (mEffectChanged) {
-            buildPassPrograms();
-            mEffectChanged = false;
+        if (mNeedsRebuild || mEffectChanged) {
+            GSYVideoGLViewMultiPassInterface candidate;
+            synchronized (this) {
+                candidate = mEffectChanged ? mPendingEffect : mMultiPassEffect;
+                mEffectChanged = false;
+                mPendingEffect = null;
+            }
+            mNeedsRebuild = false;
+            mAllocationFailed = false;
+            replacePassPrograms(candidate);
         }
         if (mMultiPassEffect == null || mConvertProgram == 0 || mSurface == null
                 || mOesTextureId == 0 || mPassPrograms == null) {
@@ -268,16 +297,18 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
             releaseFboPool();
             mPoolBaseWidth = width;
             mPoolBaseHeight = height;
+            mAllocationFailed = false;
         }
-        return true;
+        return !mAllocationFailed;
     }
 
-    private void renderPasses() {
+    private boolean renderPasses() {
         for (PoolEntry entry : mFboPool) {
             entry.inUse = false;
         }
 
         GLFrameBuffer baseFbo = acquireFbo(mPoolBaseWidth, mPoolBaseHeight);
+        if (baseFbo == null) return false;
         baseFbo.bind();
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
@@ -285,7 +316,7 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
 
         GLFrameBuffer lastOutput = baseFbo;
         boolean composite = mMultiPassEffect instanceof GSYVideoGLViewCompositeInterface;
-        int passCount = mMultiPassEffect.getPassCount();
+        int passCount = mPassPrograms.length;
         for (int i = 0; i < passCount; i++) {
             boolean finalPass = i == passCount - 1;
             GLFrameBuffer output = null;
@@ -297,6 +328,7 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
                 int targetW = Math.max(1, Math.round(mPoolBaseWidth * scale));
                 int targetH = Math.max(1, Math.round(mPoolBaseHeight * scale));
                 output = acquireFbo(targetW, targetH);
+                if (output == null) return false;
                 output.bind();
             }
             GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -309,6 +341,7 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
                 lastOutput = output;
             }
         }
+        return true;
     }
 
     private float resolveOutputScale(int pass) {
@@ -335,7 +368,8 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
             free = new PoolEntry(new GLFrameBuffer());
             if (!free.fbo.setup(width, height)) {
                 notifyRenderError("FBO setup failed: " + width + "x" + height, 0, false);
-                return free.fbo;
+                mAllocationFailed = true;
+                return null;
             }
             mFboPool.add(free);
         }
@@ -418,13 +452,43 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
         checkGlError("pass " + passIndex + " draw");
     }
 
+    private void replacePassPrograms(GSYVideoGLViewMultiPassInterface candidate) {
+        GSYVideoGLViewMultiPassInterface previous = mMultiPassEffect;
+        PassProgram[] previousPrograms = mPassPrograms;
+        mPassPrograms = null;
+        mMultiPassEffect = candidate;
+        buildPassPrograms();
+        if (candidate != null && mPassPrograms == null) {
+            mMultiPassEffect = previous;
+            mPassPrograms = previousPrograms;
+            if (candidate != previous) {
+                candidate.release();
+                if (previous != null && previousPrograms == null) buildPassPrograms();
+            }
+            return;
+        }
+        deletePrograms(previousPrograms);
+        if (previous != null && previous != candidate) previous.release();
+        // A different pyramid can require entirely different intermediate sizes.
+        releaseFboPool();
+    }
+
     private void buildPassPrograms() {
-        deletePassPrograms();
+        try {
+            compilePasses();
+        } catch (RuntimeException invalidEffect) {
+            deletePassPrograms();
+            notifyRenderError("invalid multi-pass shader", 0, false);
+        }
+    }
+
+    private void compilePasses() {
         if (mMultiPassEffect == null) {
             return;
         }
         int count = mMultiPassEffect.getPassCount();
         if (count <= 0) {
+            notifyRenderError("empty multi-pass shader", 0, false);
             return;
         }
         mPassPrograms = new PassProgram[count];
@@ -437,6 +501,7 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
             }
             PassProgram pass = new PassProgram();
             pass.program = program;
+            mPassPrograms[i] = pass;
             pass.positionHandle = GLES20.glGetAttribLocation(program, "aPosition");
             pass.textureCoordHandle = GLES20.glGetAttribLocation(program, "aTextureCoord");
             pass.textureUniformHandle = GLES20.glGetUniformLocation(program, "sTexture");
@@ -449,18 +514,26 @@ public class GSYVideoGLViewMultiPassRender extends GSYVideoGLViewBaseRender {
                             program, baseSampler);
                 }
             }
-            mPassPrograms[i] = pass;
+            if (pass.positionHandle < 0 || pass.textureCoordHandle < 0) {
+                deletePassPrograms();
+                notifyRenderError("missing pass attributes: " + i, 0, false);
+                return;
+            }
         }
     }
 
     private void deletePassPrograms() {
-        if (mPassPrograms != null) {
-            for (PassProgram pass : mPassPrograms) {
+        deletePrograms(mPassPrograms);
+        mPassPrograms = null;
+    }
+
+    private void deletePrograms(PassProgram[] programs) {
+        if (programs != null) {
+            for (PassProgram pass : programs) {
                 if (pass != null && pass.program != 0) {
                     GLES20.glDeleteProgram(pass.program);
                 }
             }
-            mPassPrograms = null;
         }
     }
 

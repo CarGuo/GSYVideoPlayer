@@ -2,9 +2,9 @@
 
 > **当前状态：v13.1.0 起随主版本发布**
 >
-> `gsyVideoPlayer-compose` 模块已纳入 Maven Central / GitHub Packages 发布流。外部项目可直接使用 `io.github.carguo:gsyvideoplayer-compose:15.0.0`；在本仓库内开发或调试时，仍可使用 `implementation project(":gsyVideoPlayer-compose")` 的源码依赖方式。
+> `gsyVideoPlayer-compose` 模块已纳入 Maven Central / GitHub Packages 发布流。外部项目可直接使用 `io.github.carguo:gsyvideoplayer-compose:16.0.0`；在本仓库内开发或调试时，仍可使用 `implementation project(":gsyVideoPlayer-compose")` 的源码依赖方式。
 >
-> 当前能力缺口、已知问题与分轮推进路线图已归档到 [doc/COMPOSE_BACKLOG.md](./COMPOSE_BACKLOG.md)；后续每一轮代码与 demo 推进都会同步更新该文件。
+> 当前改造与回归证据见[开发记录](DEVELOPMENT.md)。
 
 新增模块：`gsyVideoPlayer-compose`，提供两种使用方式：
 
@@ -21,7 +21,7 @@
 
 ```groovy
 // 方式 A：Maven Central（GitHub Packages 改用 com.shuyu）
-implementation "io.github.carguo:gsyvideoplayer-compose:15.0.0"
+implementation "io.github.carguo:gsyvideoplayer-compose:16.0.0"
 
 // 方式 B：本仓库内源码依赖
 implementation project(":gsyVideoPlayer-compose")
@@ -29,7 +29,7 @@ implementation project(":gsyVideoPlayer-compose")
 
 模块本身已 `api` 依赖 `gsyVideoPlayer-java`，无需重复引入；但如果你需要 EXO/Ali 内核，还需按照原有方式额外引入对应坐标。
 
-> **要求**：`minSdk ≥ 23`、Kotlin 2.0.x、本仓库 AGP 8.9.1 / Gradle 8.12、JDK 17。模块内部已通过 `compose-bom 2024.06.00` 统一 Compose 依赖版本，并使用 Compose Compiler Gradle Plugin（无需再单独指定 `composeCompilerVersion`）。
+> 核心 minSdk 23。源码构建参考[工具链](R8_ANALYZER_REPORT.md)，Compose 编译器跟随工程 Kotlin 版本。
 
 ---
 
@@ -137,7 +137,7 @@ fun MyNativeScreen(url: String) {
 }
 ```
 
-`rememberGSYPlayerController` 会在离开 Composition 时自动 `release()`。
+`rememberGSYPlayerController` 离开 Composition 时会调用内部的 `dispose()`，永久释放绑定。业务手动调用 `release()` 会结束当前媒体，仍可在已挂载的 Host 上重新 `setUp`。解绑期间访问 View 的方法不执行。
 
 ### 2. 完全自定义 UI
 
@@ -177,7 +177,7 @@ controller.setUserVideoAllCallBack(object : GSYSampleCallBack() {
     override fun onClickStartIcon(url: String?, vararg objects: Any?) { /* 用户埋点 */ }
 })
 
-// 逃生口：直接拿底层 StandardGSYVideoPlayer 调用尚未封装的方法（必须主线程；release 后 no-op）
+// 逃生口：直接拿底层 StandardGSYVideoPlayer 调用尚未封装的方法（必须主线程，解绑或永久关闭后无效）
 controller.withHost { player ->
     player.setSubTitle("https://example.com/sub.srt")        // 字幕
     player.setMirrorRotation(true)                            // 镜像
@@ -323,7 +323,7 @@ App 模块下入口 `Compose Demo`（[ComposeDemoListActivity.kt](../app/src/mai
 | 9 | Native 滤镜 | [DetailFilterComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/DetailFilterComposeActivity.kt) | 通过 `withHost` 注入 `setEffectFilter`，循环切换 6 种 GLSL 滤镜 |
 | 10 | Native 缓存 / 下载 | [CacheDownloadComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/CacheDownloadComposeActivity.kt) | `ProxyCacheManager` 代理 + `isCacheReady` 状态 + 清缓存 |
 | 11 | Native 字幕 | [SubtitleComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SubtitleComposeActivity.kt) | 3 字幕源切换 + 字号 / 开关，IJK 内核 |
-| 12 | Native Seamless 切换（D8） | [SwitchSeamlessComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) | 同一 controller 跨 list/detail 复用，不重 `setUp` 不重拉流 |
+| 12 | Native Seamless 切换（D8） | [SwitchSeamlessComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) | 列表与详情互斥显示画面，复用同一个 controller，不重复调用 `setUp` |
 | 13 | Native 前贴片广告 | [AdInListComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/AdInListComposeActivity.kt) | 单 controller AD → AutoComplete → 切正片，演示 events 边沿事件链 |
 | 14 | Native Compose 自绘弹幕 | [DanmakuComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/DanmakuComposeActivity.kt) | Canvas + textMeasurer 与 `snapshot.currentPosition` 同步 |
 | 15 | Native EXO 多源切换 | [ExoSwitchSourceComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ExoSwitchSourceComposeActivity.kt) | `PlayerFactory.setPlayManager(Exo2PlayerManager)` + MP4/HLS + 5 档倍速 |
@@ -400,7 +400,7 @@ com.shuyu:gsyvideoplayer-compose:<PROJ_VERSION>
 JitPack 默认会跑 `./gradlew install` / `publishToMavenLocal`（详见根目录 [jitpack.yml](../jitpack.yml)），compose 模块会随聚合发布产出，使用方式：
 
 ```groovy
-implementation 'com.github.CarGuo.GSYVideoPlayer:gsyVideoPlayer-compose:vX.Y.Z'
+implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-compose:v16.0.0'
 ```
 
 > 三个渠道都直接复用现有的 GitHub Action 与 jitpack.yml，**无需额外为 compose 模块新增任务**。本地烟雾测试推荐：
@@ -443,7 +443,7 @@ gsyVideoPlayer-compose/
 | 多窗口"真并行"（同屏多路同时出声） | ⚠️ 受 GSYVideoManager 互斥 | ✅ D7 多 CustomManager 实例 |
 | Compose 原生订阅 events / state（流式驱动 UI） | ❌ 内部仍是命令式 callback | ✅ 推荐：`controller.events`（SharedFlow） + `controller.snapshot`（Compose `State<GSYPlayerSnapshot>`，`val s by controller.snapshot`） / `controller.stateFlow`（StateFlow） |
 | 完全自定义控件层（手势、按钮、字幕、画中画…） | ⚠️ 需要继承 `StandardGSYVideoPlayer` 重写 | ✅ 推荐：`GSYPlayerSurface` + 自绘 |
-| 需要"播完接力下一段"且**零黑屏** | ✅ Wrapper 路径走 SwitchUtil | ❌ 当前 Native setUp 会丢 surface 接管，会闪一下（P0-1 落地后改善，见 D7 注释） |
+| 播完接力下一段 | Wrapper 可使用 SwitchUtil | 不同媒体仍需准备新源。旧片自然结束不会取消保护期内等待的下一条请求。 |
 | 需要在不打断播放的前提下，跨 Activity / Fragment 复用同一个播放实例 | ⚠️ 需要手写 `release` 兜底 | ✅ controller `rememberSaveable` 化是后续 backlog |
 
 **简化决策：**
@@ -484,7 +484,7 @@ GSYVideoPlayerView(
 
 **Compose（Wrapper）**：保持上方 builder 不变，把这三项打开即可，全屏由内部 `OrientationUtils` 接管；返回键拦截在 `BackHandler { ... }` 内调用 `player.onBackFullscreen()`。
 
-**Compose（Native）**：自绘控件层，监听 `controller.snapshot.value.state.isPlaying` + 自定义 fullscreenComposable 切换，参考 [ListWithFullscreenActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ListWithFullscreenActivity.kt)。
+**Compose（Native）**：自绘控件层，监听 `controller.snapshot.value.isPlaying` + 自定义 fullscreenComposable 切换，参考 [ListWithFullscreenActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ListWithFullscreenActivity.kt)。
 
 ### 3) 列表内播放
 
@@ -527,8 +527,37 @@ LaunchedEffect(listState, playingIndex) {
 | 场景 | 路径 | 说明 |
 |---|---|---|
 | 暴力切源（允许一次黑屏 + 重新 prepare） | `controller.setUp(newUrl, ...)` | [SwitchUrlActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchUrlActivity.kt) |
-| 无缝切源（同 controller 跨 Composable 复用，零黑屏） | 同一 `GSYPlayerController` + `GSYPlayerSurface` 在 list/detail 间换位 attach（host 内部 `setSurfaceToPlay` 接管，等价 Java 的 `SwitchUtil.savePlayState/clonePlayState`） | [SwitchSeamlessComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) |
+| 同一媒体在列表和详情间换位 | 保留同一 controller，替换 Surface 时移交播放会话、暂停状态和输出。新 Surface 首次出图的耗时取决于设备和内核。 | [SwitchSeamlessComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) |
 | 列表自动接力下一段 | `controller.events.collect { if (it is AutoComplete) controller.setUp(next) }` | [AutoPlayListActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/AutoPlayListActivity.kt) （顶部 KDoc 注释了 surface 接管取舍） |
+
+换位时将控制器和发起播放的 `LaunchedEffect` 留在稳定的父组件中。用媒体身份作为切源条件，仅在子组件内读取当前展示位置。即使 `AnimatedVisibility` 的进出动画有重叠，也只让一处创建 `GSYPlayerSurface`。将列表滚动状态保存在动画外，返回时原视频才能继续显示。暂停后继续原进度用 `resume()`。主动调用 `play()` 会发起播放准备。
+
+[真机换位用例](../tests/r8-consumer/src/composeSmoke/kotlin/com/shuyu/gsy/fulltest/ComposeSmokeActivity.kt)同时检查会话、准备次数、输出变化、进度和新画面采样。新画面有内容不能证明所有过渡帧连续，也不能用于统计网络请求次数。
 
 > **通用原则**：Java 里"链式 builder + callback"的写法，**Wrapper 路径几乎等价复用**；
 > Native 路径把 callback 换成 `events` / `stateFlow` / `snapshot` 订阅，把 fullscreen 等粘性 View 行为改成"一个 Composable 状态切换"。
+
+
+---
+
+## 附录：16.0.0 状态与生命周期说明
+
+- `controller.playbackSnapshot`：返回只读 `PlaybackSnapshot?`（未绑定或非 `GSYVideoBaseManager` 时为 `null`），包含 `sessionId`、`attemptId`、`outputId`、`playRound`、`seekId`、`eventSeq`、`phase`、`playRequested`、`suppressions`、`actualPlaying`、`waitingFor`、`totalWaitingMs` 与 `hardwareDecoderObserved`。
+- `GSYPlayerSnapshot` 包含 `state`、`isPlaying`、`currentPosition`、`duration`、`bufferPercent`、`videoWidth`、`videoHeight`、`videoSarNum`、`videoSarDen`、`netSpeed`、`netSpeedText`、`isCacheReady`、`speed`、`isLocked`、`errorWhat`、`errorExtra`。
+- `detachHost()` 仅卸载回调并暂停内联播放，保留 `host` 供 `dispose()` 统一释放；全屏/小窗态销毁会同步释放克隆窗口并移除黑底遮罩。
+- 在每次 `setUp` 前设置 `controller.setHeaders(headers)`，只供下一次配置使用。延迟期间再次切源只保留最后一次，`release()` 取消待执行请求。重用 Builder 时可变的业务扩展字段需由子类在 `snapshotForPlayback()` 中自行复制。
+- 后台待播带有原请求身份。通过 `withHost` 直接释放、重置或换源会取消原待播。切换宿主时仅由当前输出持有播放回调。
+
+## 宿主编译矩阵
+
+16.0.0 在 JDK 21 上用本地 Maven 产物做两种检查。表中为 `:r8-consumer:verifyKotlinHost`，使用 AGP 的完整 Release 编译依赖和 Android SDK。聚合包调用 Java Builder，另两组调用 Compose 控制器。
+
+| 发布依赖 | Kotlin 标准库（编译） | 1.9.20 | 2.0.21 | 2.1.0 | 2.2.10 |
+|---|---|---|---|---|---|
+| 聚合包 | 2.0.20 | 通过 | 通过 | 通过 | 通过 |
+| 聚合包 + Compose | 2.0.21 | 通过 | 通过 | 通过 | 通过 |
+| Compose + 基础库 | 2.0.21 | 通过 | 通过 | 通过 | 通过 |
+
+14 个纯 Java / 原生发布模块没有直接声明 `kotlin-stdlib`。Compose 输出 `mv=[2,0,0]`。`gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。Cast 依赖边排除其传递的 `kotlin-stdlib`，避免旧 Android Gradle 插件把运行时的 2.1.0 对齐回编译图。默认条件下每组的编译与运行时标准库版本一致。直接引入 `androidx.media3:media3-cast:1.10.1` 会把 Cast Framework 的 2.1 元数据重新放进编译依赖，不适用本表的 1.9.20 结论。
+
+[统一验证](../tests/verify-release.sh)还保留 `verifyKotlinConsumerMatrix` 的 12 次小范围标准库组合检查，独立执行一次真正的 Kotlin 2.2.10 Compose 界面编译与 R8 压缩。另有[独立旧宿主](../tests/kotlin-legacy-host/build.gradle)覆盖 Kotlin 1.9.20 和 Compose Compiler 1.5.5 的 Android 应用打包。不同业务库和宿主自定义混淆配置仍需项目自行验证。真机验证见[开发记录](DEVELOPMENT.md#真机样本)。

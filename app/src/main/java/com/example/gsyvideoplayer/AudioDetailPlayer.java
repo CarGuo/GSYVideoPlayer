@@ -54,7 +54,6 @@ public class AudioDetailPlayer extends AppCompatActivity {
 
         Map<String, String> header = new HashMap<>();
         header.put("ee", "33");
-        header.put("allowCrossProtocolRedirects", "true");
         GSYVideoOptionBuilder gsyVideoOption = new GSYVideoOptionBuilder();
         gsyVideoOption
                 .setIsTouchWiget(true)

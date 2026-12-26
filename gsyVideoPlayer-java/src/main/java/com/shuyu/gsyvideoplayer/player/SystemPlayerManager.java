@@ -5,14 +5,14 @@ import android.media.AudioManager;
 import android.media.PlaybackParams;
 import android.net.TrafficStats;
 import android.net.Uri;
-import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.view.Surface;
 
 import com.shuyu.gsyvideoplayer.cache.ICacheManager;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.placeholder.PlaceholderSurface;
 
 import java.util.List;
@@ -25,11 +25,28 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
  * Created by guoshuyu on 2018/1/11.
  */
 
-public class SystemPlayerManager extends BasePlayerManager {
+public class SystemPlayerManager extends BasePlayerManager.WithVolume {
 
     private Context context;
 
     private AndroidMediaPlayer mediaPlayer;
+
+    private static final class SystemPlayer extends AndroidMediaPlayer implements Controlled {
+        private WithVolume manager;
+
+        @Override public void setVolumeManager(WithVolume manager) {
+            this.manager = manager;
+        }
+
+        @Override public void setVolume(float left, float right) {
+            if (manager != null) manager.onPlayerVolume(this, left, right);
+            else super.setVolume(left, right);
+        }
+
+        @Override public void setOutputVolume(float left, float right) {
+            super.setVolume(left, right);
+        }
+    }
 
     private Surface surface;
 
@@ -40,8 +57,12 @@ public class SystemPlayerManager extends BasePlayerManager {
     private long lastTimeStamp = 0;
 
     private boolean isPlaying = false;
+    private boolean started;
+    private float requestedSpeed = 1f;
+    private float appliedSpeed = 1f;
 
     private PlaceholderSurface dummySurface;
+    private boolean outputDetached;
 
 
     @Override
@@ -52,12 +73,28 @@ public class SystemPlayerManager extends BasePlayerManager {
     @Override
     public void initVideoPlayer(Context context, Message msg, List<VideoOptionModel> optionModelList, ICacheManager cacheManager) {
         this.context = context.getApplicationContext();
-        mediaPlayer = new AndroidMediaPlayer();
+        mediaPlayer = new SystemPlayer();
+        outputDetached = false;
+        surface = null;
         if (dummySurface == null) {
-            dummySurface = PlaceholderSurface.newInstanceV17(context, false);
+            // Post-15.0.0 / R02: create on EGL's owner without blocking prepare. A late
+            // placeholder must not replace a real output or revive a released player.
+            AndroidMediaPlayer owner = mediaPlayer;
+            Looper looper = Looper.myLooper();
+            PlaceholderSurface.createAsync(new Handler(looper != null ? looper : Looper.getMainLooper()), ready -> {
+                if (ready == null) return;
+                if (release || owner != mediaPlayer) {
+                    ready.release();
+                    return;
+                }
+                dummySurface = ready;
+                if (outputDetached) bindOutput(ready);
+            });
         }
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
         release = false;
+        started = isPlaying = false;
+        requestedSpeed = appliedSpeed = 1f;
         GSYModel gsyModel = (GSYModel) msg.obj;
         try {
             if (gsyModel.isCache() && cacheManager != null) {
@@ -79,21 +116,17 @@ public class SystemPlayerManager extends BasePlayerManager {
 
     @Override
     public void showDisplay(Message msg) {
-        if (msg.obj == null && mediaPlayer != null && !release) {
-            if (dummySurface != null) {
-                mediaPlayer.setSurface(dummySurface);
-            } else {
-                mediaPlayer.setSurface(null);
-            }
-        } else if (msg.obj != null) {
-            Surface holder = (Surface) msg.obj;
-            surface = holder;
-            if (mediaPlayer != null && holder.isValid() && !release) {
-                mediaPlayer.setSurface(holder);
-            }
-        }
+        if (mediaPlayer == null || release) return;
+        Surface requested = (Surface) msg.obj;
+        outputDetached = requested == null || !requested.isValid();
+        surface = outputDetached ? null : requested;
+        bindOutput(outputDetached ? dummySurface : surface);
+    }
+
+    private void bindOutput(Surface output) {
+        mediaPlayer.setSurface(output);
         /// 目前setSurface会导致暂时失效然后出现播放的情况，关联 #3649
-        if (!isPlaying) {
+        if (started && !isPlaying && mediaPlayer != null && mediaPlayer.isPlaying()) {
             pause();
         }
     }
@@ -104,24 +137,12 @@ public class SystemPlayerManager extends BasePlayerManager {
     }
 
     @Override
-    public void setNeedMute(boolean needMute) {
+    protected void writePlayerVolume(float left, float right) {
+        if (release) return;
         try {
-            if (mediaPlayer != null && !release) {
-                if (needMute) {
-                    mediaPlayer.setVolume(0, 0);
-                } else {
-                    mediaPlayer.setVolume(1, 1);
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    @Override
-    public void setVolume(float left, float right) {
-        if (mediaPlayer != null) {
-            mediaPlayer.setVolume(left, right);
+            super.writePlayerVolume(left, right);
+        } catch (IllegalStateException ignored) {
+            // Android MediaPlayer may already have entered the terminal state.
         }
     }
 
@@ -135,6 +156,8 @@ public class SystemPlayerManager extends BasePlayerManager {
 
     @Override
     public void release() {
+        outputDetached = false;
+        surface = null;
         if (mediaPlayer != null) {
             release = true;
             mediaPlayer.release();
@@ -163,7 +186,7 @@ public class SystemPlayerManager extends BasePlayerManager {
 
     @Override
     public void setSpeedPlaying(float speed, boolean soundTouch) {
-
+        setSpeed(speed);
     }
 
 
@@ -171,7 +194,8 @@ public class SystemPlayerManager extends BasePlayerManager {
     public void start() {
         if (mediaPlayer != null) {
             mediaPlayer.start();
-            isPlaying = true;
+            started = isPlaying = true;
+            setSpeed(requestedSpeed);
         }
     }
 
@@ -179,6 +203,7 @@ public class SystemPlayerManager extends BasePlayerManager {
     public void stop() {
         if (mediaPlayer != null) {
             mediaPlayer.stop();
+            started = false;
             isPlaying = false;
         }
     }
@@ -260,18 +285,16 @@ public class SystemPlayerManager extends BasePlayerManager {
     }
 
     private void setSpeed(float speed) {
-        if (release) {
-            return;
-        }
+        // Post-15.0.0 / #3649: nonzero PlaybackParams can restart a paused MediaPlayer.
+        if (release || !GSYModel.isValidSpeed(speed)) return;
+        requestedSpeed = speed;
+        if (!isPlaying || speed == appliedSpeed) return;
         if (mediaPlayer != null && mediaPlayer.getInternalMediaPlayer() != null && mediaPlayer.isPlayable()) {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    PlaybackParams playbackParams = new PlaybackParams();
-                    playbackParams.setSpeed(speed);
-                    mediaPlayer.getInternalMediaPlayer().setPlaybackParams(playbackParams);
-                } else {
-                    Debuger.printfError(" not support setSpeed");
-                }
+                PlaybackParams playbackParams = new PlaybackParams();
+                playbackParams.setSpeed(speed);
+                mediaPlayer.getInternalMediaPlayer().setPlaybackParams(playbackParams);
+                appliedSpeed = speed;
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -282,16 +305,18 @@ public class SystemPlayerManager extends BasePlayerManager {
         if (context == null) {
             return 0;
         }
-        long nowTotalRxBytes = TrafficStats.getUidRxBytes(context.getApplicationInfo().uid) == TrafficStats.UNSUPPORTED ? 0 : (TrafficStats.getTotalRxBytes() / 1024);//转为KB
-        long nowTimeStamp = System.currentTimeMillis();
-        long calculationTime = (nowTimeStamp - lastTimeStamp);
-        if (calculationTime == 0) {
-            return calculationTime;
+        long bytes = TrafficStats.getUidRxBytes(context.getApplicationInfo().uid);
+        long now = android.os.SystemClock.elapsedRealtime();
+        long elapsed = now - lastTimeStamp;
+        if (bytes == TrafficStats.UNSUPPORTED || lastTimeStamp == 0 || bytes < lastTotalRxBytes) {
+            lastTimeStamp = bytes == TrafficStats.UNSUPPORTED ? 0 : now;
+            lastTotalRxBytes = bytes;
+            return 0;
         }
-        //毫秒转换
-        long speed = ((nowTotalRxBytes - lastTotalRxBytes) * 1000 / calculationTime);
-        lastTimeStamp = nowTimeStamp;
-        lastTotalRxBytes = nowTotalRxBytes;
+        if (elapsed <= 0) return 0;
+        long speed = (long) ((bytes - lastTotalRxBytes) * 1000d / elapsed);
+        lastTimeStamp = now;
+        lastTotalRxBytes = bytes;
         return speed;
     }
 }

@@ -47,6 +47,19 @@ public interface ICacheManager {
      */
     boolean cachePreview(Context context, File cacheDir, String url);
 
+    /**
+     * 16.0.0: 按请求头作用域预查缓存，默认回退到无头版本以保持向后兼容。
+     */
+    default boolean cachePreview(Context context, File cacheDir, String url, Map<String, String> headers) {
+        return cachePreview(context, cacheDir, url);
+    }
+
+    /**
+     * 16.0.0: 异步预热缓存命中索引，供主线程非阻塞流量提醒使用。
+     */
+    default void probeCacheAsync(Context context, File cacheDir, String url, Map<String, String> headers) {
+    }
+
     void setCacheAvailableListener(ICacheAvailableListener cacheAvailableListener);
 
     /**

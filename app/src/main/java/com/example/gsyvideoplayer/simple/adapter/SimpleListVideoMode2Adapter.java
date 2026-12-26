@@ -68,7 +68,7 @@ public class SimpleListVideoMode2Adapter extends BaseAdapter {
         final ViewHolder holder;
         if (convertView == null) {
             holder = new ViewHolder();
-            convertView = inflater.inflate(R.layout.list_video_simple_mode2, null);
+            convertView = inflater.inflate(R.layout.list_video_simple_mode2, parent, false);
             holder.videoContainer = (FrameLayout) convertView.findViewById(R.id.list_item_container);
             holder.playerBtn = (ImageView) convertView.findViewById(R.id.list_item_btn);
             holder.imageView = new ImageView(context);

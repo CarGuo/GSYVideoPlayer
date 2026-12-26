@@ -4,11 +4,9 @@ import com.danikula.videocache.HttpProxyCacheDebuger;
 
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -27,7 +25,7 @@ class Files {
             }
         } else {
             boolean isCreated = directory.mkdirs();
-            if (!isCreated) {
+            if (!isCreated && !directory.isDirectory()) {
                 throw new IOException(String.format("Directory %s can't be created", directory.getAbsolutePath()));
             }
         }
@@ -43,39 +41,11 @@ class Files {
         return result;
     }
 
-    static void setLastModifiedNow(File file) throws IOException {
-        if (file.exists()) {
-            long now = System.currentTimeMillis();
-            boolean modified = file.setLastModified(now); // on some devices (e.g. Nexus 5) doesn't work
-            if (!modified) {
-                modify(file);
-                if (file.lastModified() < now) {
-                    // NOTE: apparently this is a known issue (see: http://stackoverflow.com/questions/6633748/file-lastmodified-is-never-what-was-set-with-file-setlastmodified)
-                    HttpProxyCacheDebuger.printfWarning("Last modified date {} is not set for file {}", new Date(file.lastModified()).toString() + "\n" + file.getAbsolutePath());
-
-                }
-            }
-        }
-    }
-
-    static void modify(File file) throws IOException {
-        long size = file.length();
-        if (size == 0) {
-            recreateZeroSizeFile(file);
-            return;
-        }
-
-        RandomAccessFile accessFile = new RandomAccessFile(file, "rwd");
-        accessFile.seek(size - 1);
-        byte lastByte = accessFile.readByte();
-        accessFile.seek(size - 1);
-        accessFile.write(lastByte);
-        accessFile.close();
-    }
-
-    private static void recreateZeroSizeFile(File file) throws IOException {
-        if (!file.delete() || !file.createNewFile()) {
-            throw new IOException("Error recreate zero-size file " + file);
+    static void setLastModifiedNow(File file) {
+        // Last-use metadata is advisory. Never rewrite content or recreate an
+        // evicted file when the filesystem rejects a timestamp change.
+        if (file.isFile() && !file.setLastModified(System.currentTimeMillis())) {
+            HttpProxyCacheDebuger.printfWarning("Cannot update cache access time");
         }
     }
 

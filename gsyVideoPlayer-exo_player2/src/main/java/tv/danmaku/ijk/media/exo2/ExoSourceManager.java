@@ -4,6 +4,7 @@ package tv.danmaku.ijk.media.exo2;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.net.Uri;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -21,8 +22,10 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.RawResourceDataSource;
 import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
-import androidx.media3.datasource.cache.CacheKeyFactory;
+import androidx.media3.datasource.cache.CacheEvictor;
 import androidx.media3.datasource.cache.CacheSpan;
+import androidx.media3.datasource.cache.CacheKeyFactory;
+import androidx.media3.datasource.cache.NoOpCacheEvictor;
 import androidx.media3.datasource.cache.ContentMetadata;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
@@ -43,9 +46,19 @@ import android.text.TextUtils;
 import com.google.common.base.Ascii;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.regex.Pattern;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.NavigableSet;
+import java.util.Set;
+import java.util.TreeMap;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 
 /**
@@ -58,11 +71,19 @@ public class ExoSourceManager {
 
     public static final long DEFAULT_CACHE_MAX_SIZE = 512L * 1024L * 1024L;
 
+    private static final ExecutorService CACHE_IO = Executors.newSingleThreadExecutor();
+
     private static long sCacheMaxSize = DEFAULT_CACHE_MAX_SIZE;
 
     public static final int TYPE_RTMP = 14;
 
     private static final Map<String, CacheHolder> sCacheHolderMap = new HashMap<>();
+    private static final Set<String> KNOWN_COMPLETE = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final int MAX_KNOWN_COMPLETE = 4096;
+    private static volatile File defaultCacheRoot;
+    private static volatile File defaultDownloadRoot;
+    private static final Pattern LEGACY_UID = Pattern.compile("[0-9a-f]{1,16}\\.uid");
+    private static final Pattern LEGACY_SPAN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+\\.v3\\.exo");
     /**
      * 忽律Https证书校验
      *
@@ -75,6 +96,8 @@ public class ExoSourceManager {
 
     private static int sHttpConnectTimeout = -1;
 
+    private static int sRtspTimeout = -1;
+
     private static boolean isForceRtspTcp = true;
 
     private Context mAppContext;
@@ -83,10 +106,17 @@ public class ExoSourceManager {
 
     private String mDataSource;
 
-    private static ExoMediaSourceInterceptListener sExoMediaSourceInterceptListener;
-    private static DatabaseProvider sDatabaseProvider;
+    private static volatile ExoMediaSourceInterceptListener sExoMediaSourceInterceptListener;
+    private static volatile DatabaseProvider sDatabaseProvider;
+    private static DatabaseProvider defaultDatabase;
 
-    private boolean isCached = false;
+    private volatile boolean isCached = false;
+    private PreparedCache preparedCache;
+    private volatile NetworkTransferRate transferRate = new NetworkTransferRate();
+
+    long getTransferBytesPerSecond() {
+        return transferRate.sample(android.os.SystemClock.elapsedRealtime());
+    }
     private String mCurrentCachePath;
 
     public static ExoSourceManager newInstance(Context context, @Nullable Map<String, String> mapHeadData) {
@@ -108,14 +138,18 @@ public class ExoSourceManager {
     public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping, File cacheDir, @Nullable String overrideExtension) {
         isCached = false;
         MediaSource mediaSource = null;
-        if (sExoMediaSourceInterceptListener != null) {
-            mediaSource = sExoMediaSourceInterceptListener.getMediaSource(dataSource, preview, cacheEnable, isLooping, cacheDir);
+        ExoMediaSourceInterceptListener interceptor = sExoMediaSourceInterceptListener;
+        if (interceptor != null) {
+            mediaSource = interceptor.getMediaSource(dataSource, preview, cacheEnable, isLooping, cacheDir);
         }
         if (mediaSource != null) {
             return mediaSource;
         }
         mDataSource = dataSource;
         Uri contentUri = Uri.parse(dataSource);
+        if ("assets".equals(contentUri.getScheme())) {
+            contentUri = assetUri(contentUri);
+        }
         MediaItem mediaItem = MediaItem.fromUri(contentUri);
         int contentType = inferContentType(dataSource, overrideExtension);
 
@@ -155,7 +189,7 @@ public class ExoSourceManager {
         switch (contentType) {
             case C.CONTENT_TYPE_SS:
                 mediaSource = new SsMediaSource.Factory(new DefaultSsChunkSource.Factory(getDataSourceFactoryCache(mAppContext, cacheEnable, preview, cacheDir, uerAgent)),
-                    new DefaultDataSource.Factory(mAppContext, getHttpDataSourceFactory(mAppContext, preview, uerAgent, mMapHeadData)))
+                    withDownloads(getDataSourceFactory(mAppContext, preview, uerAgent, mMapHeadData)))
                     .createMediaSource(mediaItem);
                 break;
 
@@ -164,16 +198,16 @@ public class ExoSourceManager {
                 if (uerAgent != null) {
                     rtspFactory.setUserAgent(uerAgent);
                 }
-                if (sHttpConnectTimeout > 0) {
-                    rtspFactory.setTimeoutMs(sHttpConnectTimeout);
-                }
+                // Keep the legacy connect timeout as fallback for existing callers.
+                int rtspTimeout = sRtspTimeout > 0 ? sRtspTimeout : sHttpConnectTimeout;
+                if (rtspTimeout > 0) rtspFactory.setTimeoutMs(rtspTimeout);
                 rtspFactory.setForceUseRtpTcp(isForceRtspTcp);
                 mediaSource = rtspFactory.createMediaSource(mediaItem);
                 break;
 
             case C.CONTENT_TYPE_DASH:
                 mediaSource = new DashMediaSource.Factory(new DefaultDashChunkSource.Factory(getDataSourceFactoryCache(mAppContext, cacheEnable, preview, cacheDir, uerAgent)),
-                    new DefaultDataSource.Factory(mAppContext, getHttpDataSourceFactory(mAppContext, preview, uerAgent, mMapHeadData)))
+                    withDownloads(getDataSourceFactory(mAppContext, preview, uerAgent, mMapHeadData)))
                     .createMediaSource(mediaItem);
                 break;
             case C.CONTENT_TYPE_HLS:
@@ -181,7 +215,7 @@ public class ExoSourceManager {
                 break;
             case TYPE_RTMP:
                 RtmpDataSource.Factory rtmpDataSourceFactory = new RtmpDataSource.Factory();
-                mediaSource = new ProgressiveMediaSource.Factory(rtmpDataSourceFactory, new DefaultExtractorsFactory()).createMediaSource(mediaItem);
+                mediaSource = new ProgressiveMediaSource.Factory(transferRate.observe(rtmpDataSourceFactory), new DefaultExtractorsFactory()).createMediaSource(mediaItem);
                 break;
             case C.CONTENT_TYPE_OTHER:
             default:
@@ -189,6 +223,23 @@ public class ExoSourceManager {
                 break;
         }
         return mediaSource;
+    }
+
+    // 16.0.0: IJK treats the authority of assets://dir/clip as part of the asset
+    // name. Media3 reads only the path. Decode once before checking path segments,
+    // then let Uri.Builder escape literal %, # and ? without changing the query.
+    private static Uri assetUri(Uri uri) {
+        String authority = uri.getAuthority();
+        String path = uri.getPath();
+        String name = (authority == null ? "" : authority) + (path == null ? "" : path);
+        int start = 0;
+        while (start < name.length() && name.charAt(start) == '/') start++;
+        name = name.substring(start);
+        if (name.isEmpty() || name.indexOf('\\') >= 0 || name.indexOf('\0') >= 0
+                || ("/" + name + "/").contains("/../")) {
+            throw new IllegalArgumentException("Invalid asset path");
+        }
+        return uri.buildUpon().authority("").path("/" + name).build();
     }
 
 
@@ -254,6 +305,10 @@ public class ExoSourceManager {
 
     @C.ContentType
     public static int inferContentType(Uri uri, @Nullable String overrideExtension) {
+        // 16.0.0: Media3 expects a bare extension. Match the proxy's .m3u8 / .mpd handling.
+        if (overrideExtension != null && overrideExtension.startsWith(".")) {
+            overrideExtension = overrideExtension.substring(1);
+        }
         return TextUtils.isEmpty(overrideExtension) ? Util.inferContentType(uri)
             : Util.inferContentTypeForExtension(overrideExtension);
     }
@@ -282,8 +337,17 @@ public class ExoSourceManager {
         return buildCachePath(context, cacheDir);
     }
 
-    public void release() {
+    synchronized void attach(PreparedCache prepared) {
+        preparedCache = prepared;
+    }
+
+    public synchronized void release() {
+        transferRate = new NetworkTransferRate();
         isCached = false;
+        if (preparedCache != null) {
+            preparedCache.close();
+            preparedCache = null;
+        }
         if (!TextUtils.isEmpty(mCurrentCachePath)) {
             releaseCacheHolder(mCurrentCachePath);
             mCurrentCachePath = null;
@@ -294,21 +358,29 @@ public class ExoSourceManager {
      * Cache需要release之后才能clear
      */
     public static void clearCache(Context context, File cacheDir, String url) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Context app = context.getApplicationContext();
+            CACHE_IO.execute(() -> clearCache(app, cacheDir, url));
+            return;
+        }
         Cache cache = null;
         try {
             cache = acquireCacheSingleInstance(context, cacheDir, true);
-            if (cache == null) {
-                return;
-            }
-            if (!TextUtils.isEmpty(url)) {
-                removeCache(cache, url);
-            } else {
+            if (cache == null) return;
+            String path = buildCachePath(context, cacheDir);
+            synchronized (cache) {
                 for (String key : cache.getKeys()) {
-                    removeCache(cache, key);
+                    if (matchesResource(key, url)) cache.removeResource(key);
                 }
+                // Also discard observations of entries that disappeared while closed.
+                invalidateFolder(path, url);
+            }
+            if (cacheDir == null && TextUtils.isEmpty(url)) {
+                // 16.0.0: clean only the sibling of the root actually opened by this request.
+                clearLegacyExoDir(new File(new File(path).getParentFile(), "exo"));
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.w(TAG, "Cache removal failed: " + e.getClass().getSimpleName());
         } finally {
             if (cache != null) {
                 releaseCacheSingleInstance(context, cacheDir);
@@ -316,34 +388,211 @@ public class ExoSourceManager {
         }
     }
 
+    private static boolean matchesResource(String key, String url) {
+        return url == null || url.isEmpty() || key.equals(url)
+            || (key.length() > 65 && key.charAt(64) == '|' && key.substring(65).equals(url));
+    }
 
-    public static void removeCache(Cache cache, String url) {
-        NavigableSet<CacheSpan> cachedSpans = cache.getCachedSpans(buildCacheKey(url));
-        for (CacheSpan cachedSpan : cachedSpans) {
-            try {
-                cache.removeSpan(cachedSpan);
-            } catch (Exception e) {
-                // Do nothing.
+    // 16.0.0: never open a possibly shared legacy folder as a SimpleCache.
+    // Initialization itself may delete unrecognized files. Require its UID
+    // and only remove v3 spans at the exact levels used by the old cache.
+    static void clearLegacyExoDir(File root) {
+        if (root == null || !root.isDirectory() || !directChild(root)
+            || SimpleCache.isCacheFolderLocked(root)) return;
+        File[] files = root.listFiles();
+        if (files == null) return;
+        boolean identified = false;
+        for (File file : files) {
+            if (LEGACY_UID.matcher(file.getName()).matches() && file.isFile()
+                && file.length() == 0 && directChild(file)) {
+                if (identified) return;
+                identified = true;
             }
         }
+        if (!identified) return;
+        for (File file : files) {
+            String name = file.getName();
+            if (name.length() == 1 && name.charAt(0) >= '0' && name.charAt(0) <= '9'
+                && file.isDirectory() && directChild(file)) {
+                File[] spans = file.listFiles();
+                if (spans != null) {
+                    for (File span : spans) removeLegacySpan(root, span);
+                }
+            } else {
+                removeLegacySpan(root, file);
+            }
+        }
+    }
+
+    private static void removeLegacySpan(File root, File file) {
+        if (!LEGACY_SPAN.matcher(file.getName()).matches() || !file.isFile() || !directChild(file)) return;
+        synchronized (SimpleCache.class) {
+            if (!SimpleCache.isCacheFolderLocked(root)) file.delete();
+        }
+    }
+
+    private static boolean directChild(File file) {
+        try {
+            File parent = file.getAbsoluteFile().getParentFile();
+            return parent != null && new File(parent.getCanonicalFile(), file.getName()).equals(file.getCanonicalFile());
+        } catch (IOException cannotVerify) {
+            return false;
+        }
+    }
+
+    public static void removeCache(Cache cache, String url) {
+        cache.removeResource(buildCacheKey(url));
     }
 
     public static String buildCacheKey(String url) {
-        DataSpec dataSpec = new DataSpec(Uri.parse(url));
-        String key = CacheKeyFactory.DEFAULT.buildCacheKey(dataSpec);
-        return key;
+        return CacheKeyFactory.DEFAULT.buildCacheKey(new DataSpec(Uri.parse(url)));
+    }
+
+    /** Post-15.0.0 N01: identical URIs may represent different account or rendition data. */
+    public static String buildCacheKey(String url, Map<String, String> headers) {
+        return cacheScope(headers) + buildCacheKey(url);
+    }
+
+    static String cacheScope(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) return "";
+        TreeMap<String, String> clean = new TreeMap<>();
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getValue() != null) {
+                clean.put(entry.getKey(), entry.getValue());
+            }
+        }
+        if (clean.isEmpty()) return "";
+        try {
+            MessageDigest hash = MessageDigest.getInstance("SHA-256");
+            for (Map.Entry<String, String> entry : clean.entrySet()) {
+                for (String value : new String[]{entry.getKey(), entry.getValue()}) {
+                    byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+                    for (int shift = 24; shift >= 0; shift -= 8) hash.update((byte) (bytes.length >>> shift));
+                    hash.update(bytes);
+                }
+            }
+            char[] digits = "0123456789abcdef".toCharArray();
+            StringBuilder key = new StringBuilder();
+            for (byte value : hash.digest()) key.append(digits[(value & 255) >>> 4]).append(digits[value & 15]);
+            return key.append('|').toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    static CacheKeyFactory keysFor(Map<String, String> headers) {
+        String scope = cacheScope(headers);
+        return spec -> scope + CacheKeyFactory.DEFAULT.buildCacheKey(spec);
+    }
+
+    // 16.0.0: keep streaming and retained copies distinct. SimpleCache
+    // serializes commits, removals and evictor callbacks on its own monitor.
+    // Publish under that same monitor so a stale probe cannot win after eviction.
+    static boolean refreshCompletion(Cache cache, String path, String key) {
+        synchronized (cache) {
+            boolean ready = complete(cache, key);
+            String token = path + '\0' + key;
+            if (ready) {
+                if (KNOWN_COMPLETE.size() >= MAX_KNOWN_COMPLETE) KNOWN_COMPLETE.clear();
+                KNOWN_COMPLETE.add(token);
+            } else {
+                KNOWN_COMPLETE.remove(token);
+            }
+            return ready;
+        }
+    }
+
+    static boolean knownComplete(String path, String key) {
+        return KNOWN_COMPLETE.contains(path + '\0' + key);
+    }
+
+    private static void invalidateFolder(String path, String url) {
+        String prefix = path + '\0';
+        for (String token : KNOWN_COMPLETE) {
+            if (token.startsWith(prefix) && matchesResource(token.substring(prefix.length()), url)) {
+                KNOWN_COMPLETE.remove(token);
+            }
+        }
+    }
+
+    static File knownDownloadRoot() {
+        return defaultDownloadRoot;
+    }
+
+    static void clearKnownCompleteForDownloads(Context context, File cacheDir, Map<String, String> headers) {
+        File parent = cacheDir == null ? defaultDownloadRoot : cacheDir;
+        if (parent != null) invalidateFolder(downloadFolder(parent, headers).getAbsolutePath(), null);
+    }
+
+    static final class IndexedEvictor implements CacheEvictor {
+        private final CacheEvictor delegate;
+        private final String path;
+        private boolean initialized;
+
+        IndexedEvictor(String path, CacheEvictor delegate) {
+            this.path = path;
+            this.delegate = delegate;
+        }
+
+        @Override public boolean requiresCacheSpanTouches() {
+            return delegate.requiresCacheSpanTouches();
+        }
+
+        @Override public void onCacheInitialized() {
+            delegate.onCacheInitialized();
+            initialized = true;
+        }
+
+        @Override public void onStartFile(Cache cache, String key, long position, long length) {
+            delegate.onStartFile(cache, key, position, length);
+        }
+
+        @Override public void onSpanAdded(Cache cache, CacheSpan span) {
+            delegate.onSpanAdded(cache, span);
+            if (initialized) refreshCompletion(cache, path, span.key);
+        }
+
+        @Override public void onSpanRemoved(Cache cache, CacheSpan span) {
+            KNOWN_COMPLETE.remove(path + '\0' + span.key);
+            delegate.onSpanRemoved(cache, span);
+        }
+
+        @Override public void onSpanTouched(Cache cache, CacheSpan oldSpan, CacheSpan newSpan) {
+            delegate.onSpanTouched(cache, oldSpan, newSpan);
+        }
     }
 
     public static boolean cachePreView(Context context, File cacheDir, String url) {
-        Cache cache = null;
-        try {
-            cache = acquireCacheSingleInstance(context, cacheDir, true);
-            return cache != null && resolveCacheState(cache, url);
-        } finally {
-            if (cache != null) {
-                releaseCacheSingleInstance(context, cacheDir);
-            }
+        return cachePreView(context, cacheDir, url, null);
+    }
+
+    public static boolean cachePreView(Context context, File cacheDir, String url, Map<String, String> headers) {
+        if (TextUtils.isEmpty(url) || !isProgressive(url, null)) return false;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            // Never resolve default directories, wait on initialization, or
+            // enter SimpleCache from a synchronous UI availability check.
+            File stream = cacheDir == null ? defaultCacheRoot : cacheDir;
+            if (stream != null && knownComplete(new File(stream, "exo-v2").getAbsolutePath(),
+                buildCacheKey(url, headers))) return true;
+            File retained = cacheDir == null ? defaultDownloadRoot : cacheDir;
+            return retained != null && knownComplete(downloadFolder(retained, headers).getAbsolutePath(),
+                buildCacheKey(url));
         }
+        try (PreparedCache caches = new PreparedCache(context, cacheDir, url, null, headers)) {
+            return caches.complete;
+        }
+    }
+
+    public static void probeCacheAsync(Context context, File cacheDir, String url, Map<String, String> headers) {
+        if (TextUtils.isEmpty(url) || !isProgressive(url, null)) return;
+        final Context app = context.getApplicationContext();
+        final Map<String, String> snapshot = headers == null ? Collections.emptyMap() : new HashMap<>(headers);
+        CACHE_IO.execute(() -> {
+            try (PreparedCache caches = new PreparedCache(app, cacheDir, url, null, snapshot)) {
+                // PreparedCache refreshes the matching index under the cache monitor.
+            } catch (RuntimeException ignored) {
+            }
+        });
     }
 
     public boolean hadCached() {
@@ -394,12 +643,22 @@ public class ExoSourceManager {
         ExoSourceManager.sHttpConnectTimeout = httpConnectTimeout;
     }
 
+    static synchronized DatabaseProvider database(Context context) {
+        if (sDatabaseProvider != null) return sDatabaseProvider;
+        if (defaultDatabase == null) defaultDatabase = new StandaloneDatabaseProvider(context.getApplicationContext());
+        return defaultDatabase;
+    }
+
     public static DatabaseProvider getDatabaseProvider() {
         return sDatabaseProvider;
     }
 
     public static void setDatabaseProvider(DatabaseProvider databaseProvider) {
         ExoSourceManager.sDatabaseProvider = databaseProvider;
+    }
+
+    public static void setRtspTimeout(int timeoutMs) {
+        sRtspTimeout = timeoutMs;
     }
 
     public static boolean isForceRtspTcp() {
@@ -415,26 +674,38 @@ public class ExoSourceManager {
      */
     private DataSource.Factory getDataSourceFactoryCache(Context context, boolean cacheEnable, boolean preview, File cacheDir, String uerAgent) {
         if (cacheEnable) {
-            CacheHolder cacheHolder = acquireCacheHolder(context, cacheDir);
+            if (preparedCache != null) isCached = preparedCache.complete;
+            CacheHolder cacheHolder = preparedCache != null ? preparedCache.streaming : acquireCacheHolder(context, cacheDir);
             if (cacheHolder != null && cacheHolder.cache != null) {
                 Cache cache = cacheHolder.cache;
                 DataSink.Factory cacheSinkFactory = null;
-                if (sExoMediaSourceInterceptListener != null) {
-                    cacheSinkFactory = sExoMediaSourceInterceptListener.cacheWriteDataSinkFactory(cacheHolder.cachePath, mDataSource);
+                ExoMediaSourceInterceptListener interceptor = sExoMediaSourceInterceptListener;
+                if (interceptor != null) {
+                    cacheSinkFactory = interceptor.cacheWriteDataSinkFactory(cacheHolder.cachePath, mDataSource);
                 }
-                isCached = resolveCacheState(cache, mDataSource);
+                if (preparedCache == null) {
+                    isCached = isProgressive(mDataSource, null) && complete(cache, buildCacheKey(mDataSource, mMapHeadData));
+                }
                 CacheDataSource.Factory factory = new CacheDataSource.Factory();
                 CacheDataSource.Factory dataSourceFactory = factory.setCache(cache)
-                    .setCacheReadDataSourceFactory(getDataSourceFactory(context, preview, uerAgent, mMapHeadData))
+                    .setCacheKeyFactory(keysFor(mMapHeadData))
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                    .setUpstreamDataSourceFactory(getHttpDataSourceFactory(context, preview, uerAgent, mMapHeadData));
-                if (sExoMediaSourceInterceptListener != null && cacheSinkFactory != null) {
+                    .setUpstreamDataSourceFactory(getDataSourceFactory(context, preview, uerAgent, mMapHeadData));
+                if (cacheSinkFactory != null) {
                     dataSourceFactory.setCacheWriteDataSinkFactory(cacheSinkFactory);
                 }
-                return dataSourceFactory;
+                return withDownloads(dataSourceFactory);
             }
         }
-        return getDataSourceFactory(context, preview, uerAgent, mMapHeadData);
+        return withDownloads(getDataSourceFactory(context, preview, uerAgent, mMapHeadData));
+    }
+
+    private DataSource.Factory withDownloads(DataSource.Factory upstream) {
+        if (preparedCache != null && preparedCache.downloads != null && !preparedCache.useStreamingOnly) {
+            upstream = new CacheDataSource.Factory().setCache(preparedCache.downloads.cache)
+                .setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(upstream);
+        }
+        return transferRate.observe(upstream);
     }
 
     private synchronized CacheHolder acquireCacheHolder(Context context, File cacheDir) {
@@ -455,19 +726,39 @@ public class ExoSourceManager {
     }
 
     private static synchronized CacheHolder getOrCreateCacheHolder(Context context, File cacheDir, boolean incrementRef, boolean fallbackWhenLocked) {
-        String cachePath = buildCachePath(context, cacheDir);
+        return getOrCreate(context, buildCachePath(context, cacheDir), incrementRef, fallbackWhenLocked, false);
+    }
+
+    static synchronized CacheHolder acquireDownloads(Context context, File dir, Map<String, String> headers, boolean create) {
+        File parent = dir == null ? filesRoot(context) : dir;
+        if (dir == null) defaultDownloadRoot = parent;
+        File folder = downloadFolder(parent, headers);
+        if (!create && !folder.isDirectory()) {
+            invalidateFolder(folder.getAbsolutePath(), null);
+            return null;
+        }
+        return getOrCreate(context, folder.getAbsolutePath(), true, true, true);
+    }
+
+    private static File downloadFolder(File parent, Map<String, String> headers) {
+        String scope = cacheScope(headers);
+        return new File(new File(parent, "gsy-download-v2"), scope.isEmpty() ? "public" : scope.substring(0, 64));
+    }
+
+    private static CacheHolder getOrCreate(Context context, String cachePath, boolean incrementRef,
+                                            boolean fallbackWhenLocked, boolean retained) {
         CacheHolder cacheHolder = sCacheHolderMap.get(cachePath);
         if (cacheHolder == null) {
             File cacheFolder = new File(cachePath);
             if (SimpleCache.isCacheFolderLocked(cacheFolder)) {
                 if (fallbackWhenLocked) {
-                    Log.w(TAG, "Exo cache folder is locked, fallback without cache: " + cachePath);
+                    Log.w(TAG, "Exo cache folder is locked, using upstream");
                     return null;
                 }
-                throw new IllegalStateException("Exo cache folder is locked: " + cachePath);
+                throw new IllegalStateException("Exo cache folder is locked");
             }
-            Cache cache = new SimpleCache(cacheFolder, new LeastRecentlyUsedCacheEvictor(sCacheMaxSize),
-                sDatabaseProvider != null ? sDatabaseProvider : new StandaloneDatabaseProvider(context));
+            CacheEvictor policy = retained ? new NoOpCacheEvictor() : new LeastRecentlyUsedCacheEvictor(sCacheMaxSize);
+            Cache cache = new SimpleCache(cacheFolder, new IndexedEvictor(cachePath, policy), database(context));
             cacheHolder = new CacheHolder(cachePath, cache);
             sCacheHolderMap.put(cachePath, cacheHolder);
         }
@@ -489,23 +780,43 @@ public class ExoSourceManager {
             try {
                 cacheHolder.cache.release();
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.w(TAG, "Cache release failed: " + e.getClass().getSimpleName());
             }
             sCacheHolderMap.remove(cachePath);
         }
     }
 
-    private static String buildCachePath(Context context, File cacheDir) {
-        String dirs = context.getCacheDir().getAbsolutePath();
-        if (cacheDir != null) {
-            dirs = cacheDir.getAbsolutePath();
-        }
-        return dirs + File.separator + "exo";
+    // 16.0.0: never turn storage failure into a relative path during acquisition,
+    // index lookup, export or cleanup. Keep the same Android user and volume.
+    private static File appRoot(Context context, File root, String child) {
+        if (root != null) return root;
+        String path = context.getApplicationInfo().dataDir;
+        File data = android.os.Build.VERSION.SDK_INT >= 24
+            ? context.getDataDir() : (path == null ? null : new File(path));
+        if (data == null || !data.isAbsolute()) throw new IllegalStateException("No app data directory");
+        return new File(data, child);
     }
 
-    private static final class CacheHolder {
-        private final String cachePath;
-        private final Cache cache;
+    static File filesRoot(Context context) {
+        return appRoot(context, context.getFilesDir(), "files");
+    }
+
+    private static String buildCachePath(Context context, File cacheDir) {
+        File parent = cacheDir;
+        if (parent == null) {
+            parent = appRoot(context, context.getCacheDir(), "cache");
+            defaultCacheRoot = parent;
+        }
+        return new File(parent, "exo-v2").getAbsolutePath();
+    }
+
+    static final class CacheHolder {
+        final String cachePath;
+        final Cache cache;
+
+        void release() {
+            releaseCacheHolder(cachePath);
+        }
         private int refCount;
 
         private CacheHolder(String cachePath, Cache cache) {
@@ -527,9 +838,8 @@ public class ExoSourceManager {
     }
 
     public static DataSource.Factory getHttpDataSourceFactory(Context context, boolean preview, String uerAgent, Map<String, String> mapHeadData) {
-        if (uerAgent == null) {
-            uerAgent = Util.getUserAgent(context, TAG);
-        }
+        if (uerAgent == null && mapHeadData != null) uerAgent = mapHeadData.get("User-Agent");
+        if (uerAgent == null) uerAgent = Util.getUserAgent(context, TAG);
         int connectTimeout = DefaultHttpDataSource.DEFAULT_CONNECT_TIMEOUT_MILLIS;
         int readTimeout = DefaultHttpDataSource.DEFAULT_READ_TIMEOUT_MILLIS;
         if (sHttpConnectTimeout > 0) {
@@ -543,48 +853,86 @@ public class ExoSourceManager {
             allowCrossProtocolRedirects = "true".equals(mapHeadData.get("allowCrossProtocolRedirects"));
         }
         DataSource.Factory dataSourceFactory = null;
-        if (sExoMediaSourceInterceptListener != null) {
-            dataSourceFactory = sExoMediaSourceInterceptListener.
+        ExoMediaSourceInterceptListener interceptor = sExoMediaSourceInterceptListener;
+        if (interceptor != null) {
+            dataSourceFactory = interceptor.
                 getHttpDataSourceFactory(uerAgent, preview ? null :
                         new DefaultBandwidthMeter.Builder(context.getApplicationContext()).build(),
                     connectTimeout, readTimeout, mapHeadData, allowCrossProtocolRedirects);
         }
         if (dataSourceFactory == null) {
             dataSourceFactory = new DefaultHttpDataSource.Factory()
+                .setUserAgent(uerAgent)
                 .setAllowCrossProtocolRedirects(allowCrossProtocolRedirects)
                 .setConnectTimeoutMs(connectTimeout)
                 .setReadTimeoutMs(readTimeout)
                 .setTransferListener(preview ? null : new DefaultBandwidthMeter.Builder(context.getApplicationContext()).build());
             if (mapHeadData != null && mapHeadData.size() > 0) {
-                ((DefaultHttpDataSource.Factory) dataSourceFactory).setDefaultRequestProperties(mapHeadData);
+                Map<String, String> properties = new HashMap<>();
+                for (Map.Entry<String, String> entry : mapHeadData.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null
+                        && !"allowCrossProtocolRedirects".equals(entry.getKey())) {
+                        properties.put(entry.getKey(), entry.getValue());
+                    }
+                }
+                if (!properties.isEmpty()) {
+                    ((DefaultHttpDataSource.Factory) dataSourceFactory).setDefaultRequestProperties(properties);
+                }
             }
         }
         return dataSourceFactory;
     }
 
-    /**
-     * 根据缓存块判断是否缓存成功
-     */
-    private static boolean resolveCacheState(Cache cache, String url) {
-        boolean isCache = true;
-        if (!TextUtils.isEmpty(url)) {
-            String key = buildCacheKey(url);
-            if (!TextUtils.isEmpty(key)) {
-                NavigableSet<CacheSpan> cachedSpans = cache.getCachedSpans(key);
-                if (cachedSpans.size() == 0) {
-                    isCache = false;
-                } else {
-                    long contentLength = cache.getContentMetadata(key).get(ContentMetadata.KEY_CONTENT_LENGTH, C.LENGTH_UNSET);
-                    long currentLength = 0;
-                    for (CacheSpan cachedSpan : cachedSpans) {
-                        currentLength += cache.getCachedLength(key, cachedSpan.position, cachedSpan.length);
-                    }
-                    isCache = currentLength >= contentLength;
-                }
-            } else {
-                isCache = false;
+    private static boolean isProgressive(String url, String type) {
+        return !TextUtils.isEmpty(url) && inferContentType(url, type) == C.CONTENT_TYPE_OTHER;
+    }
+
+    static boolean complete(Cache cache, String key) {
+        if (cache == null || key == null || key.isEmpty()) return false;
+        long length = ContentMetadata.getContentLength(cache.getContentMetadata(key));
+        return length > 0 && cache.isCached(key, 0, length);
+    }
+
+    // Post-15.0.0 N05–N07: acquire and inspect both indexes on the cache worker.
+    // A whole manifest alone is not proof that all selected tracks are offline.
+    static final class PreparedCache implements AutoCloseable {
+        final CacheHolder streaming;
+        final CacheHolder downloads;
+        final boolean complete;
+        final boolean useStreamingOnly;
+        private boolean closed;
+
+        PreparedCache(Context context, File dir, String url, String type, Map<String, String> headers) {
+            CacheHolder stream = null;
+            CacheHolder retained = null;
+            try {
+                stream = getOrCreateCacheHolder(context, dir, true, true);
+                retained = acquireDownloads(context, dir, headers, false);
+                boolean progressive = isProgressive(url, type);
+                boolean downloaded = progressive && retained != null
+                    && refreshCompletion(retained.cache, retained.cachePath, buildCacheKey(url));
+                // A stale partial download must never overlay a verified complete stream entry.
+                useStreamingOnly = progressive && !downloaded && stream != null
+                    && refreshCompletion(stream.cache, stream.cachePath, buildCacheKey(url, headers));
+                complete = downloaded || useStreamingOnly;
+                streaming = stream;
+                downloads = retained;
+            } catch (RuntimeException e) {
+                if (stream != null) stream.release();
+                if (retained != null) retained.release();
+                throw e;
             }
         }
-        return isCache;
+
+        @Override public synchronized void close() {
+            // 16.0.0: cancellation and owner release may converge. A second
+            // decrement would evict another player's lease on the same path.
+            if (closed) return;
+            closed = true;
+            CACHE_IO.execute(() -> {
+                if (streaming != null) streaming.release();
+                if (downloads != null) downloads.release();
+            });
+        }
     }
 }

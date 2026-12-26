@@ -1,45 +1,22 @@
 package com.example.gsyvideoplayer;
 
-import android.Manifest;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Button;
 import android.widget.ImageView;
-import android.widget.RelativeLayout;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.core.widget.NestedScrollView;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.RequestOptions;
 import com.example.gsyvideoplayer.databinding.ActivityDetailControlBinding;
-import com.example.gsyvideoplayer.utils.CommonUtil;
+import com.example.gsyvideoplayer.utils.DemoCapture;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
 import com.example.gsyvideoplayer.utils.JumpUtils;
 import com.shuyu.gsyvideoplayer.GSYBaseActivityDetail;
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder;
-import com.shuyu.gsyvideoplayer.listener.GSYVideoGifSaveListener;
-import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.listener.LockClickListener;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
-import com.shuyu.gsyvideoplayer.utils.FileUtils;
-import com.shuyu.gsyvideoplayer.utils.GifCreateHelper;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
-
-import java.io.File;
-import java.io.FileNotFoundException;
-
-import permissions.dispatcher.NeedsPermission;
-import permissions.dispatcher.OnNeverAskAgain;
-import permissions.dispatcher.OnPermissionDenied;
-import permissions.dispatcher.OnShowRationale;
-import permissions.dispatcher.PermissionRequest;
-import permissions.dispatcher.RuntimePermissions;
 
 /**
  * sampleVideo支持全屏与非全屏切换的清晰度，旋转，镜像等功能.
@@ -48,14 +25,12 @@ import permissions.dispatcher.RuntimePermissions;
  * <p>
  * Created by guoshuyu on 2017/6/18.
  */
-@RuntimePermissions
 public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVideoPlayer> {
 
     //private final String url = "https://res.exexm.com/cw_145225549855002";
     private final String url = DemoVideoUrls.MP4_BBB;
 
-
-    private GifCreateHelper mGifCreateHelper;
+    private DemoCapture capture;
 
     private float speed = 1;
     private ActivityDetailControlBinding binding;
@@ -69,12 +44,11 @@ public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVide
         View rootView = binding.getRoot();
         setContentView(rootView);
 
-
         resolveNormalVideoUI();
 
         initVideoBuilderMode();
 
-        initGifHelper();
+        capture = new DemoCapture(this, binding.detailPlayer, binding.loadingView);
 
         binding.detailPlayer.setLockClickListener(new LockClickListener() {
             @Override
@@ -113,22 +87,21 @@ public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVide
         binding.shot.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                DetailControlActivityPermissionsDispatcher.shotImageWithPermissionCheck(DetailControlActivity.this, v);
+                capture.shotImage();
             }
         });
-
 
         binding.startGif.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                DetailControlActivityPermissionsDispatcher.startGifWithPermissionCheck(DetailControlActivity.this);
+                capture.startGif();
             }
         });
 
         binding.stopGif.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                stopGif();
+                capture.stopGif();
             }
         });
 
@@ -171,9 +144,8 @@ public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVide
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        mGifCreateHelper.release();
+        capture.release();
     }
-
 
     /*******************************竖屏全屏开始************************************/
 
@@ -191,7 +163,6 @@ public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVide
             });
         }
     }
-
 
     /**
      * 是否启动旋转横屏，true表示启动
@@ -217,102 +188,6 @@ public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVide
     }
 
     /*******************************竖屏全屏结束************************************/
-
-    private void initGifHelper() {
-        mGifCreateHelper = new GifCreateHelper(binding.detailPlayer, new GSYVideoGifSaveListener() {
-            @Override
-            public void result(boolean success, File file) {
-                binding.detailPlayer.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        binding.loadingView.setVisibility(View.GONE);
-                        Toast.makeText(binding.detailPlayer.getContext(), "创建成功", Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-
-            @Override
-            public void process(int curPosition, int total) {
-                Debuger.printfError(" current " + curPosition + " total " + total);
-            }
-        });
-    }
-
-
-    /**
-     * 开始gif截图
-     */
-    @NeedsPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void startGif() {
-        //开始缓存各个帧
-        mGifCreateHelper.startGif(new File(FileUtils.getPath()));
-
-    }
-
-    /**
-     * 生成gif
-     */
-    void stopGif() {
-        binding.loadingView.setVisibility(View.VISIBLE);
-        mGifCreateHelper.stopGif(new File(FileUtils.getPath(), "GSY-Z-" + System.currentTimeMillis() + ".gif"));
-    }
-
-    @OnShowRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void showRationaleForCamera(final PermissionRequest request) {
-        new AlertDialog.Builder(this)
-            .setMessage("快给我权限")
-            .setPositiveButton("允许", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    request.proceed();
-                }
-            })
-            .setNegativeButton("拒绝", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    request.cancel();
-                }
-            })
-            .show();
-    }
-
-    @OnPermissionDenied(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void showDeniedForCamera() {
-        Toast.makeText(this, "没有权限啊", Toast.LENGTH_SHORT).show();
-    }
-
-    @OnNeverAskAgain(Manifest.permission.CAMERA)
-    void showNeverAskForCamera() {
-        Toast.makeText(this, "再次授权", Toast.LENGTH_SHORT).show();
-    }
-
-    /**
-     * 视频截图
-     * 这里没有做读写本地sd卡的权限处理，记得实际使用要加上
-     */
-    @NeedsPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void shotImage(final View v) {
-        //获取截图
-        binding.detailPlayer.taskShotPic(new GSYVideoShotListener() {
-            @Override
-            public void getBitmap(Bitmap bitmap) {
-                if (bitmap != null) {
-                    try {
-                        CommonUtil.saveBitmap(DetailControlActivity.this, bitmap);
-                    } catch (FileNotFoundException e) {
-                        showToast("save fail ");
-                        e.printStackTrace();
-                        return;
-                    }
-                    showToast("save success ");
-                } else {
-                    showToast("get bitmap fail ");
-                }
-            }
-        });
-
-    }
-
 
     private void loadCover(ImageView imageView, String url) {
 
@@ -352,25 +227,7 @@ public class DetailControlActivity extends GSYBaseActivityDetail<StandardGSYVide
         } else if (speed == 0.25f) {
             speed = 1;
         }
-        binding.changeSpeed.setText("播放速度：" + speed);
+        binding.changeSpeed.setText(getString(R.string.demo_speed_value, java.text.NumberFormat.getInstance().format(speed)));
         binding.detailPlayer.setSpeedPlaying(speed, true);
     }
-
-
-    private void showToast(final String tip) {
-        binding.detailPlayer.post(new Runnable() {
-            @Override
-            public void run() {
-                Toast.makeText(DetailControlActivity.this, tip, Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        // NOTE: delegate the permission handling to generated method
-        DetailControlActivityPermissionsDispatcher.onRequestPermissionsResult(this, requestCode, grantResults);
-    }
-
 }

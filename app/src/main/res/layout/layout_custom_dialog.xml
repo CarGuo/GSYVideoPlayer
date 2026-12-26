@@ -9,10 +9,11 @@
         android:id="@+id/dialog_input_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingLeft="15dp"
+        android:labelFor="@id/dialog_input_dialog_edit"
+        android:paddingStart="15dp"
         android:paddingTop="15dp"
-        android:paddingRight="15dp"
-        android:text="请输入URL"
+        android:paddingEnd="15dp"
+        android:text="@string/demo_input_url_title"
         android:textColor="#E6E6E6"
         android:textSize="18sp" />
 
@@ -20,59 +21,48 @@
         android:id="@+id/dialog_input_dialog_edit"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="15dp"
+        android:layout_marginStart="15dp"
         android:layout_marginTop="15dp"
-        android:layout_marginRight="15dp"
+        android:layout_marginEnd="15dp"
         android:background="@null"
-        android:gravity="left"
+        android:gravity="start"
+        android:inputType="textUri|textNoSuggestions|textMultiLine"
+        android:imeOptions="flagNoPersonalizedLearning"
+        android:importantForAutofill="no"
         android:minLines="4"
+        android:textDirection="ltr"
         android:textColor="#E6E6E6"
         android:textColorHint="#a1a1a1"
         android:textSize="16sp" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
+    <CheckBox
+        android:id="@+id/dialog_input_check"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginLeft="15dp"
+        android:layout_marginHorizontal="15dp"
         android:layout_marginTop="15dp"
-        android:layout_marginRight="15dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginRight="10dp"
-            android:text="是否缓存"
-            android:textColor="#FFFFFF" />
-
-        <CheckBox
-            android:id="@+id/dialog_input_check"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:checked="false" />
-
-    </LinearLayout>
+        android:checked="false"
+        android:text="@string/demo_cache_enable"
+        android:textColor="#FFFFFF" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="15dp"
-        android:gravity="right">
+        android:gravity="end">
 
         <TextView
             android:id="@+id/dialog_input_dialog_negative"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="10dp"
-            android:layout_marginRight="10dp"
             android:background="@drawable/dialog_btn_bg"
             android:gravity="center"
-            android:paddingLeft="15dp"
+            android:paddingStart="15dp"
             android:paddingTop="15dp"
-            android:paddingRight="15dp"
+            android:paddingEnd="15dp"
             android:paddingBottom="15dp"
-            android:text="取消"
+            android:text="@android:string/cancel"
             android:textColor="#E6E6E6"
             android:textSize="16sp" />
 
@@ -82,11 +72,11 @@
             android:layout_height="wrap_content"
             android:background="@drawable/dialog_btn_bg"
             android:gravity="center"
-            android:paddingLeft="15dp"
+            android:paddingStart="15dp"
             android:paddingTop="15dp"
-            android:paddingRight="15dp"
+            android:paddingEnd="15dp"
             android:paddingBottom="15dp"
-            android:text="确定"
+            android:text="@android:string/ok"
             android:textColor="#E6E6E6"
             android:textSize="16sp" />
     </LinearLayout>

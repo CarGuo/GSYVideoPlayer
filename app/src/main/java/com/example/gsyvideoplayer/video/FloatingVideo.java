@@ -4,21 +4,17 @@ package com.example.gsyvideoplayer.video;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.os.Build;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 
 import com.example.gsyvideoplayer.R;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.NetworkUtils;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 
 import java.util.Timer;
-import java.util.TimerTask;
 
-import static com.shuyu.gsyvideoplayer.utils.CommonUtil.hideNavKey;
 
 /**
  * 多窗体下的悬浮窗页面支持Video
@@ -78,70 +74,6 @@ public class FloatingVideo extends StandardGSYVideoPlayer {
 
 
     @Override
-    protected void startPrepare() {
-        if (getGSYVideoManager().listener() != null) {
-            getGSYVideoManager().listener().onCompletion();
-        }
-        getGSYVideoManager().setListener(this);
-        getGSYVideoManager().setPlayTag(mPlayTag);
-        getGSYVideoManager().setPlayPosition(mPlayPosition);
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        //((Activity) getActivityContext()).getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        mBackUpPlayingBufferState = -1;
-        getGSYVideoManager().prepare(mUrl, mMapHeadData, mLooping, mSpeed, mCache, mCachePath, null);
-        setStateAndUi(CURRENT_STATE_PREPAREING);
-    }
-
-    @Override
-    public void onAutoCompletion() {
-        setStateAndUi(CURRENT_STATE_AUTO_COMPLETE);
-
-        mSaveChangeViewTIme = 0;
-
-        if (mTextureViewContainer.getChildCount() > 0) {
-            mTextureViewContainer.removeAllViews();
-        }
-
-        if (!mIfCurrentIsFullscreen)
-            getGSYVideoManager().setLastListener(null);
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        //((Activity) getActivityContext()).getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
-        releaseNetWorkState();
-
-        if (mVideoAllCallBack != null && isCurrentMediaListener()) {
-            Debuger.printfLog("onAutoComplete");
-            mVideoAllCallBack.onAutoComplete(mOriginUrl, mTitle, this);
-        }
-    }
-
-    @Override
-    public void onCompletion() {
-        //make me normal first
-        setStateAndUi(CURRENT_STATE_NORMAL);
-
-        mSaveChangeViewTIme = 0;
-
-        if (mTextureViewContainer.getChildCount() > 0) {
-            mTextureViewContainer.removeAllViews();
-        }
-
-        if (!mIfCurrentIsFullscreen) {
-            getGSYVideoManager().setListener(null);
-            getGSYVideoManager().setLastListener(null);
-        }
-        getGSYVideoManager().setCurrentVideoHeight(0);
-        getGSYVideoManager().setCurrentVideoWidth(0);
-
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        //((Activity) getActivityContext()).getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
-        releaseNetWorkState();
-
-    }
-
-
-    @Override
     protected Context getActivityContext() {
         return getContext();
     }
@@ -159,13 +91,15 @@ public class FloatingVideo extends StandardGSYVideoPlayer {
             startPlayLogic();
             return;
         }
+        Object binding = mPlaybackBinding;
+        com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener owner = getGSYVideoManager().listener();
         AlertDialog.Builder builder = new AlertDialog.Builder(getActivityContext());
         builder.setMessage(getResources().getString(com.shuyu.gsyvideoplayer.R.string.tips_not_wifi));
         builder.setPositiveButton(getResources().getString(com.shuyu.gsyvideoplayer.R.string.tips_not_wifi_confirm), new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
                 dialog.dismiss();
-                startPlayLogic();
+                if (canContinueStart(binding, owner)) startPlayLogic();
             }
         });
         builder.setNegativeButton(getResources().getString(com.shuyu.gsyvideoplayer.R.string.tips_not_wifi_cancel), new DialogInterface.OnClickListener() {
@@ -175,11 +109,7 @@ public class FloatingVideo extends StandardGSYVideoPlayer {
             }
         });
         AlertDialog alertDialog =  builder.create();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            alertDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
-        } else {
-            alertDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_SYSTEM_ALERT);
-        }
+        alertDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY);
         alertDialog.show();
     }
 }

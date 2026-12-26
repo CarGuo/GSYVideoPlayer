@@ -5,11 +5,9 @@
     <!-- 请求访问网络状态 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> <!-- 请求访问网络 -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- 16.0.0：只有 Android 8/9 将截图和 GIF 写入系统相册需要存储权限。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.WRITE_SETTINGS"
-        tools:ignore="ProtectedPermissions" />
     <!-- M7-a-4 in-app Loopback DevReceiver: foreground service (media playback) hosts the
          mDNS advertiser + NanoHTTPD control server; notification requires POST_NOTIFICATIONS
          on Android 13+. FOREGROUND_SERVICE_MEDIA_PLAYBACK is only enforced on targetSdk 34+
@@ -25,7 +23,6 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="true"
         tools:ignore="AllowBackup,UnusedAttribute">
         <activity
             android:name=".ViewPager2Activity"

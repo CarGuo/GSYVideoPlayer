@@ -3,13 +3,23 @@ apply from: "$rootDir/gradle/lib.gradle"
 apply from: "$rootDir/gradle/publish.gradle"
 apply from: "$rootDir/gradle/maven-central-publish.gradle"
 android {
-    namespace 'tv.danmaku.ijk.media.exo2'
+    namespace = 'tv.danmaku.ijk.media.exo2'
 }
 
 dependencies {
-    api(viewDependencies.media - ["androidx.media3:media3-datasource-rtmp:${mediaVersion}"])
+    testImplementation rootProject.ext.testDependencies.robolectric
 
-    api("androidx.media3:media3-datasource-rtmp:${mediaVersion}") {
+    api rootProject.ext.viewDependencies.media
+
+    // 16.0.0: GSY exposes no Cast SDK API. Cast Framework 22.1.0 embeds Kotlin 2.1
+    // module metadata even though its classes do not reference the Kotlin runtime.
+    // Older AGP also aligns compile with runtime, so scope alone cannot isolate the
+    // stdlib request. Leave the actual versions to Media3, Compose and the app.
+    runtimeOnly(rootProject.ext.viewDependencies.mediaCast) {
+        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
+    }
+
+    api(rootProject.ext.viewDependencies.mediaRtmp) {
         exclude group: 'io.antmedia', module: 'rtmp-client'
     }
     // 2026-08-19: Keep the 16 KB-compatible RTMP native client in the normal

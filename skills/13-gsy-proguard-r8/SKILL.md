@@ -25,83 +25,20 @@ references:
 2. **CacheFactory** —— 同上，构造 `ICacheManager` 实现（见 [CacheFactory](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/CacheFactory.java)）。
 3. **GSYBaseVideoPlayer.startWindowFullscreen** —— 通过 `getConstructor(Context, Boolean)` 复刻自身，实现"全屏时另起一份 player"，见 [GSYBaseVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java)。
 
-## 推荐 `proguard-rules.pro`（IJK 内核，含 Media3 抑警）
+## 规则与验证
 
-```proguard
-# ---- ijkplayer JNI ----
--keep class tv.danmaku.ijk.media.player.** { *; }
--dontwarn tv.danmaku.ijk.media.player.**
+参见 [R8 full mode 与源码构建](../../doc/R8_ANALYZER_REPORT.md)。先核对使用的 GSY 版本、该版本 AAR 中打包的规则和最终合并配置。检查自定义管理器与全屏小窗构造器，以及各后端 JNI 和投屏反射。按实际缺失入口补最小规则，避免关闭优化或将整包警告静默。
 
-# ---- GSYVideoPlayer 反射热点 ----
--keep class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer {
-    public <init>(android.content.Context);
-    public <init>(android.content.Context, java.lang.Boolean);
-}
--keep class * implements com.shuyu.gsyvideoplayer.player.IPlayerManager {
-    public <init>();
-}
--keep interface com.shuyu.gsyvideoplayer.player.IPlayerManager { *; }
--keep class * implements com.shuyu.gsyvideoplayer.cache.ICacheManager {
-    public <init>();
-}
--keep interface com.shuyu.gsyvideoplayer.cache.ICacheManager { *; }
+## 常见崩溃的核对顺序
 
-# ---- Media3 aar 已自带 consumer rules，仅抑警 ----
--dontwarn androidx.media3.**
--dontwarn com.google.android.exoplayer2.**
+- 自定义后端构造失败时，检查公开无参构造器及最终 seeds。类令牌不要求保留原名。
+- 全屏或小窗失败时，检查宿主的 Context 与装箱 Boolean 构造器，以及 Java AAR 的 proguard.txt。
+- 原生加载失败时，按所选 ABI 检查 APK 内库文件、依赖链和 JNI 名称。缺失原生库无法通过 keep 修复。
+- Media3 类型缺失时，对照依赖树核查模块和版本。仅在证实缺失类型是可选注解后按具体类型处理。
+- 源码依赖和 AAR 都会合并 consumer rules。用独立消费者与最终合并配置验证，无需把相同规则再复制到宿主。
 
-# ---- 常规序列化 ----
--keepnames class * implements java.io.Serializable
--keepclassmembers class * implements java.io.Serializable {
-    static final long serialVersionUID;
-    private static final java.io.ObjectStreamField[] serialPersistentFields;
-    !static !transient <fields>;
-    private void writeObject(java.io.ObjectOutputStream);
-    private void readObject(java.io.ObjectInputStream);
-    java.lang.Object writeReplace();
-    java.lang.Object readResolve();
-}
-```
 
-完整版参照仓库当前的 [proguard-rules.pro](../../app/proguard-rules.pro)。
+## 16.0.0 Consumer Rules 补充
 
-## Aliyun 内核追加
-
-```proguard
--keep class com.aliyun.player.** { *; }
--keep class com.cicada.player.** { *; }
--dontwarn com.aliyun.player.**
-```
-
-## R8 Configuration Analyzer 使用
-
-本仓库 v14 使用 AGP 8.9.1 / Gradle 8.12，`settings.gradle` 已固定 R8 9.4.14。报告生成命令及历史评分边界见 [R8_ANALYZER_REPORT.md](../../doc/R8_ANALYZER_REPORT.md#5-报告生成与历史范围)。报告 HTML 可直接查看保留范围；历史本地 `score.mjs` 未随仓库交付，不作为接入前提。
-
-## 分数对比示例
-
-见 [doc/R8_ANALYZER_REPORT.md](../../doc/R8_ANALYZER_REPORT.md)：本项目将 `-keep class com.shuyu.gsyvideoplayer.** { *; }` 全量 keep 收敛成 3 条精准 keep 后，Shrinking / Optimization / Obfuscation 三档分数、live class/method 数、APK 尺寸对比。
-
-## 校验清单（发版前）
-
-| 步骤 | 命令/操作 |
-|---|---|
-| release 构建 | `./gradlew :app:assembleRelease` |
-| 直接安装真机 | `adb install -r app/build/outputs/apk/release/*.apk` |
-| 手动跑主流程 | 详情播放 → 全屏 → 手势 → seek → 缓存命中 → 列表 → 广告 → 投屏（若集成） |
-| logcat | `adb logcat -s System.err AndroidRuntime GSYVideoPlayer` 无 `ClassNotFoundException` / `NoSuchMethodException` |
-
-## 常见崩溃 -> 规则映射
-
-| 崩溃症状 | 原因 | 增补规则 |
-|---|---|---|
-| `NoSuchMethodException: xxxVideoPlayer.<init>(Context, Boolean)` | 未保留自定义 View 的 Boolean 构造 | `-keep class * extends GSYBaseVideoPlayer` 那条 |
-| `InstantiationException` on switching kernel | Manager 实现类被去除或改名 | `-keep class * implements IPlayerManager` |
-| `UnsatisfiedLinkError` `libijkplayer.so` | ijkplayer JNI 回调找不到 Java 类 | `-keep class tv.danmaku.ijk.media.player.** { *; }` |
-| `ClassNotFoundException: androidx.media3...*` | Exo/Media3 未抑警且 aar consumer 未生效 | `-dontwarn androidx.media3.**` + 检查 aar 是否 include |
-| List 页 seek 后 seek 失效 | 序列化模型被混淆 | 保留 `Serializable` / `Parcelable` |
-
-## 常见坑
-
-- 用 `-allowaccessmodification` + `Full Mode` 时，父子类构造器可见性会被改写；`-keep <init>` 一定要写。
-- `consumer-rules.pro` 只在 aar 打包时打入，本地源码模块不生效；如果 SDK 是源码依赖，需要把 keep 规则同时放到 app `proguard-rules.pro`。
-- Media3 aar 会覆盖旧的 `com.google.android.exoplayer2.**`，两者规则并存无害，但只用其一时可只保留对应 `-dontwarn`。
+- `gsyVideoPlayer-base/consumer-rules.pro` 现已保留 `IjkMediaException` 与 `FFmpegApi`（`libijkplayer.so` JNI 目标）。
+- `gsyVideoPlayer-java/consumer-rules.pro` 保留 `GSYBaseVideoPlayer` 的 `(Context)`（小窗）与 `(Context, Boolean)`（全屏）构造器，并对 `IPlayerManager`/`ICacheManager` 使用 `-keepclassmembers` 支持未使用后端裁剪。

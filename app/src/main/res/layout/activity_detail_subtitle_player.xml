@@ -5,58 +5,51 @@
     android:layout_height="match_parent"
     android:fitsSystemWindows="true">
 
+    <com.example.gsyvideoplayer.video.LandLayoutVideo
+        android:id="@+id/detail_player"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/post_media_height" />
+
     <androidx.core.widget.NestedScrollView
         android:id="@+id/post_detail_nested_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_below="@id/detail_player"
         android:fillViewport="true">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:padding="10dp">
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/post_media_height" />
+            <Button
+                android:id="@+id/subtitle_toggle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/demo_subtitles_off" />
+
+            <Button
+                android:id="@+id/subtitle_size"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/demo_subtitle_size_default" />
+
+            <Button
+                android:id="@+id/subtitle_source"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/demo_subtitle_local_srt" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:text="@string/detail_text"
                 android:textSize="16sp" />
 
         </LinearLayout>
 
     </androidx.core.widget.NestedScrollView>
-
-    <com.example.gsyvideoplayer.video.LandLayoutVideo
-        android:id="@+id/detail_player"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/post_media_height" />
-
-    <Button
-        android:id="@+id/subtitle_toggle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_below="@id/detail_player"
-        android:layout_margin="10dp"
-        android:text="GSY SUBTITLE OFF" />
-
-    <Button
-        android:id="@+id/subtitle_size"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_below="@id/subtitle_toggle"
-        android:layout_margin="10dp"
-        android:text="SUBTITLE SIZE 22" />
-
-    <Button
-        android:id="@+id/subtitle_source"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_below="@id/subtitle_size"
-        android:layout_margin="10dp"
-        android:text="SUBTITLE SRT LOCAL" />
 
 </RelativeLayout>

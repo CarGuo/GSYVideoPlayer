@@ -1,0 +1,867 @@
+--- a/libavformat/http.c
++++ b/libavformat/http.c
+@@ -64,12 +64,34 @@
+     FINISH
+ }HandshakeState;
+
++typedef enum HTTPResponseEncoding {
++    HTTP_ENCODING_IDENTITY,
++    HTTP_ENCODING_GZIP,
++    HTTP_ENCODING_DEFLATE,
++    HTTP_ENCODING_UNSUPPORTED,
++} HTTPResponseEncoding;
++
+ typedef struct HTTPContext {
+     const AVClass *class;
+     URLContext *hd;
+     unsigned char buffer[BUFFER_SIZE], *buf_ptr, *buf_end;
+     int line_count;
+     int http_code;
++    char *response_etag;
++    int response_etag_seen;
++    int response_range_seen;
++    int response_range_valid;
++    uint64_t response_range_length;
++    int response_range_unknown_total;
++    int response_unknown_range_valid;
++    uint64_t response_range_end; /* exclusive response end, not entity size */
++    int response_length_seen;
++    int response_length_valid;
++    uint64_t response_content_length;
++    int response_identity_encoding;
++    int response_encoding_seen;
++    HTTPResponseEncoding response_encoding;
++    int response_resumable;
+     /* Used if "Transfer-Encoding: chunked" otherwise -1. */
+     uint64_t chunksize;
+     int chunkend;
+@@ -114,7 +136,9 @@
+     AVDictionary *metadata;
+ #if CONFIG_ZLIB
+     int compressed;
+-    z_stream inflate_stream;
++    /* Independently owned decoder: zero rewind can stage a new stream
++     * without destroying the active old decoder on candidate failure. */
++    z_stream *inflate_stream;
+     uint8_t *inflate_buffer;
+ #endif /* CONFIG_ZLIB */
+     AVDictionary *chained_options;
+@@ -122,6 +146,8 @@
+     int send_expect_100;
+     char *method;
+     int reconnect;
++    int ijk_validate_reconnect;
++    int ijk_reconnect_active;
+     int reconnect_at_eof;
+     int reconnect_on_network_error;
+     int reconnect_streamed;
+@@ -157,6 +183,9 @@
+     { "multiple_requests", "use persistent connections", OFFSET(multiple_requests), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D | E },
+     { "post_data", "set custom HTTP post data", OFFSET(post_data), AV_OPT_TYPE_BINARY, .flags = D | E },
+     { "mime_type", "export the MIME type", OFFSET(mime_type), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
++    { "http_response_etag", "ETag of the current HTTP response", OFFSET(response_etag), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
++    { "http_response_resumable", "current response has identity byte offsets", OFFSET(response_resumable), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
++    { "http_response_status", "current HTTP response status", OFFSET(http_code), AV_OPT_TYPE_INT, { .i64 = 0 }, 0, 599, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
+     { "http_version", "export the http response version", OFFSET(http_version), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, AV_OPT_FLAG_EXPORT | AV_OPT_FLAG_READONLY },
+     { "cookies", "set cookies to be sent in applicable future requests, use newline delimited Set-Cookie HTTP field value syntax", OFFSET(cookies), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, D },
+     { "icy", "request ICY metadata", OFFSET(icy), AV_OPT_TYPE_BOOL, { .i64 = 1 }, 0, 1, D },
+@@ -171,6 +200,7 @@
+     { "offset", "initial byte offset", OFFSET(off), AV_OPT_TYPE_INT64, { .i64 = 0 }, 0, INT64_MAX, D },
+     { "end_offset", "try to limit the request to bytes preceding this offset", OFFSET(end_off), AV_OPT_TYPE_INT64, { .i64 = 0 }, 0, INT64_MAX, D },
+     { "method", "Override the HTTP method or set the expected HTTP method from a client", OFFSET(method), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, D | E },
++    { "ijk_validate_reconnect", "require a verified same HTTP entity on IJK-owned reconnect", OFFSET(ijk_validate_reconnect), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
+     { "reconnect", "auto reconnect after disconnect before EOF", OFFSET(reconnect), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
+     { "reconnect_at_eof", "auto reconnect at EOF", OFFSET(reconnect_at_eof), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
+     { "reconnect_on_network_error", "auto reconnect in case of tcp/tls error during connect", OFFSET(reconnect_on_network_error), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
+@@ -189,6 +219,9 @@
+                         const char *hoststr, const char *auth,
+                         const char *proxyauth);
+ static int http_read_header(URLContext *h);
++#if CONFIG_ZLIB
++static void http_free_inflate_stream(z_stream **stream);
++#endif
+ static int bind_cookies_to_host(HTTPContext *s);
+ static int http_shutdown(URLContext *h, int flags);
+
+@@ -419,6 +452,13 @@
+     return 0;
+ }
+
++static int http_redirect_response(const HTTPContext *s)
++{
++    return s->new_location &&
++        (s->http_code == 301 || s->http_code == 302 || s->http_code == 303 ||
++         s->http_code == 307 || s->http_code == 308);
++}
++
+ /* return non zero if error */
+ static int http_open_cnx(URLContext *h, AVDictionary **options)
+ {
+@@ -454,7 +494,9 @@
+     off = s->off;
+     ret = http_open_cnx_internal(h, options);
+     if (ret < 0) {
+-        if (!http_should_reconnect(s, ret) ||
++        if (s->ijk_reconnect_active ||
++            (s->ijk_validate_reconnect && ret == AVERROR_INVALIDDATA) ||
++            !http_should_reconnect(s, ret) ||
+             reconnect_delay > s->reconnect_delay_max)
+             goto fail;
+
+@@ -488,9 +530,7 @@
+         } else
+             goto fail;
+     }
+-    if ((s->http_code == 301 || s->http_code == 302 ||
+-         s->http_code == 303 || s->http_code == 307 || s->http_code == 308) &&
+-        s->new_location) {
++    if (http_redirect_response(s)) {
+         /* url moved, get next */
+         ffurl_closep(&s->hd);
+         if (redirects++ >= s->max_redirects)
+@@ -805,6 +845,10 @@
+     ret = http_open_cnx(h, options);
+ bail_out:
+     if (ret < 0) {
++#if CONFIG_ZLIB
++        http_free_inflate_stream(&s->inflate_stream);
++        av_freep(&s->inflate_buffer);
++#endif
+         av_dict_free(&s->chained_options);
+         av_dict_free(&s->cookie_dict);
+         av_dict_free(&s->redirect_cache);
+@@ -907,6 +951,67 @@
+     return 0;
+ }
+
++/* Strict grammar for resume metadata only. The legacy HTTP parser below
++ * keeps its normal behavior for callers that do not use validated resume. */
++static int read_range_number(const char **p, uint64_t *value)
++{
++    uint64_t out = 0;
++    if (**p < '0' || **p > '9')
++        return 0;
++    do {
++        unsigned d = *(*p)++ - '0';
++        if (out > (INT64_MAX - d) / 10ULL)
++            return 0;
++        out = out * 10 + d;
++    } while (**p >= '0' && **p <= '9');
++    *value = out;
++    return 1;
++}
++
++static int valid_resume_range(const char *p, uint64_t end_off, uint64_t *length)
++{
++    uint64_t start, end, total;
++    if (!av_strstart(p, "bytes ", &p) ||
++        !read_range_number(&p, &start) || *p++ != '-' ||
++        !read_range_number(&p, &end) || *p++ != '/' ||
++        !read_range_number(&p, &total))
++        return 0;
++    while (*p == ' ' || *p == '\t')
++        p++;
++    if (*p || start > end || end >= total ||
++        end + 1 != (end_off ? FFMIN(end_off, total) : total))
++        return 0;
++    *length = end - start + 1;
++    return 1;
++}
++
++static int valid_unknown_range(const char *p, uint64_t end_off,
++                               uint64_t *range_end, uint64_t *length)
++{
++    uint64_t start, end;
++    if (!av_strstart(p, "bytes ", &p) ||
++        !read_range_number(&p, &start) || *p++ != '-' ||
++        !read_range_number(&p, &end) || *p++ != '/' || *p++ != '*')
++        return 0;
++    while (*p == ' ' || *p == '\t')
++        p++;
++    if (*p || start > end || end >= INT64_MAX ||
++        (end_off && end + 1 > end_off))
++        return 0;
++    *range_end = end + 1;
++    *length = end - start + 1;
++    return 1;
++}
++
++static int valid_response_length(const char *p, uint64_t *length)
++{
++    if (!read_range_number(&p, length))
++        return 0;
++    while (*p == ' ' || *p == '\t')
++        p++;
++    return !*p;
++}
++
+ /* "bytes $from-$to/$document_size" */
+ static void parse_content_range(URLContext *h, const char *p)
+ {
+@@ -916,12 +1021,27 @@
+     if (!strncmp(p, "bytes ", 6)) {
+         p     += 6;
+         s->off = strtoull(p, NULL, 10);
+-        if ((slash = strchr(p, '/')) && strlen(slash) > 0)
+-            s->filesize_from_content_range = strtoull(slash + 1, NULL, 10);
++        if ((slash = strchr(p, '/')) && strlen(slash) > 0) {
++            if (slash[1] == '*') {
++                s->response_range_unknown_total = 1;
++                s->filesize_from_content_range = UINT64_MAX;
++            } else {
++                s->filesize_from_content_range = strtoull(slash + 1, NULL, 10);
++            }
++        }
+     }
+     if (s->seekable == -1 && (!s->is_akamai || s->filesize != 2147483647))
+         h->is_streamed = 0; /* we _can_ in fact seek */
+ }
++
++#if CONFIG_ZLIB
++static void http_free_inflate_stream(z_stream **stream)
++{
++    if (*stream)
++        inflateEnd(*stream);
++    av_freep(stream);
++}
++#endif
+
+ static int parse_content_encoding(URLContext *h, const char *p)
+ {
+@@ -930,13 +1050,17 @@
+ #if CONFIG_ZLIB
+         HTTPContext *s = h->priv_data;
+
++        http_free_inflate_stream(&s->inflate_stream);
++        s->inflate_stream = av_mallocz(sizeof(*s->inflate_stream));
++        if (!s->inflate_stream)
++            return AVERROR(ENOMEM);
++        if (inflateInit2(s->inflate_stream, 32 + 15) != Z_OK) {
++            av_log(h, AV_LOG_WARNING, "Error during zlib initialisation: %s\n",
++                   s->inflate_stream->msg);
++            http_free_inflate_stream(&s->inflate_stream);
++            return AVERROR(ENOSYS);
++        }
+         s->compressed = 1;
+-        inflateEnd(&s->inflate_stream);
+-        if (inflateInit2(&s->inflate_stream, 32 + 15) != Z_OK) {
+-            av_log(h, AV_LOG_WARNING, "Error during zlib initialisation: %s\n",
+-                   s->inflate_stream.msg);
+-            return AVERROR(ENOSYS);
+-        }
+         if (zlibCompileFlags() & (1 << 17)) {
+             av_log(h, AV_LOG_WARNING,
+                    "Your zlib was compiled without gzip support.\n");
+@@ -1252,6 +1376,7 @@
+ {
+     HTTPContext *s = h->priv_data;
+     const char *auto_method =  h->flags & AVIO_FLAG_READ ? "POST" : "GET";
++    size_t original_line_size = strlen(line);
+     char *tag, *p, *end, *method, *resource, *version;
+     int ret;
+
+@@ -1349,10 +1474,35 @@
+         if (!av_strcasecmp(tag, "Location")) {
+             if ((ret = parse_location(s, p)) < 0)
+                 return ret;
+-        } else if (!av_strcasecmp(tag, "Content-Length") &&
+-                   s->filesize == UINT64_MAX) {
+-            s->filesize = strtoull(p, NULL, 10);
++        } else if (!av_strcasecmp(tag, "Content-Length")) {
++            uint64_t length = 0;
++            s->response_length_valid = !s->response_length_seen &&
++                original_line_size < MAX_URL_SIZE - 1 && valid_response_length(p, &length);
++            s->response_length_seen = 1;
++            s->response_content_length = length;
++            if (s->filesize == UINT64_MAX)
++                s->filesize = strtoull(p, NULL, 10);
++        } else if (!av_strcasecmp(tag, "ETag")) {
++            /* Duplicate or truncated validators cannot establish identity. */
++            size_t len = strlen(p);
++            if (s->response_etag_seen) {
++                av_freep(&s->response_etag);
++            } else if (original_line_size < MAX_URL_SIZE - 1) {
++                while (len && (p[len - 1] == ' ' || p[len - 1] == '\t'))
++                    len--;
++                s->response_etag = av_strndup(p, len);
++                if (!s->response_etag)
++                    return AVERROR(ENOMEM);
++            }
++            s->response_etag_seen = 1;
+         } else if (!av_strcasecmp(tag, "Content-Range")) {
++            s->response_range_valid = !s->response_range_seen &&
++                original_line_size < MAX_URL_SIZE - 1 && valid_resume_range(p, s->end_off, &s->response_range_length);
++            s->response_unknown_range_valid = !s->response_range_seen &&
++                original_line_size < MAX_URL_SIZE - 1 &&
++                valid_unknown_range(p, s->end_off, &s->response_range_end,
++                                    &s->response_range_length);
++            s->response_range_seen = 1;
+             parse_content_range(h, p);
+         } else if (!av_strcasecmp(tag, "Accept-Ranges") &&
+                    !strncmp(p, "bytes", 5) &&
+@@ -1389,6 +1539,21 @@
+             if ((ret = parse_icy(s, tag, p)) < 0)
+                 return ret;
+         } else if (!av_strcasecmp(tag, "Content-Encoding")) {
++            const char *value_end = p + strlen(p);
++            while (value_end > p && (value_end[-1] == ' ' || value_end[-1] == '\t'))
++                value_end--;
++            if (s->response_encoding_seen)
++                s->response_encoding = HTTP_ENCODING_UNSUPPORTED;
++            else if (value_end - p == 8 && !av_strncasecmp(p, "identity", 8))
++                s->response_encoding = HTTP_ENCODING_IDENTITY;
++            else if (value_end - p == 4 && !av_strncasecmp(p, "gzip", 4))
++                s->response_encoding = HTTP_ENCODING_GZIP;
++            else if (value_end - p == 7 && !av_strncasecmp(p, "deflate", 7))
++                s->response_encoding = HTTP_ENCODING_DEFLATE;
++            else
++                s->response_encoding = HTTP_ENCODING_UNSUPPORTED;
++            s->response_encoding_seen = 1;
++            s->response_identity_encoding = s->response_encoding == HTTP_ENCODING_IDENTITY;
+             if ((ret = parse_content_encoding(h, p)) < 0)
+                 return ret;
+         } else if (!av_strcasecmp(tag, "Expires")) {
+@@ -1516,7 +1681,23 @@
+     av_freep(&s->new_location);
+     s->expires = 0;
+     s->chunksize = UINT64_MAX;
++    s->chunkend = 0;
+     s->filesize_from_content_range = UINT64_MAX;
++    av_freep(&s->response_etag);
++    s->response_etag_seen = 0;
++    s->response_range_seen = 0;
++    s->response_range_valid = 0;
++    s->response_range_length = 0;
++    s->response_range_unknown_total = 0;
++    s->response_unknown_range_valid = 0;
++    s->response_range_end = UINT64_MAX;
++    s->response_length_seen = 0;
++    s->response_length_valid = 0;
++    s->response_content_length = 0;
++    s->response_identity_encoding = 1;
++    s->response_encoding_seen = 0;
++    s->response_encoding = HTTP_ENCODING_IDENTITY;
++    s->response_resumable = 0;
+
+     for (;;) {
+         if ((err = http_get_line(s, line, sizeof(line))) < 0)
+@@ -1532,12 +1713,28 @@
+         s->line_count++;
+     }
+
+-    // filesize from Content-Range can always be used, even if using chunked Transfer-Encoding
+-    if (s->filesize_from_content_range != UINT64_MAX)
++    /* A 206 with an unknown entity size still declares this response's
++     * byte extent. Its Content-Length is not the total resource size. */
++    if (s->http_code == 206 && s->response_range_unknown_total) {
++        if (!s->response_unknown_range_valid ||
++            (s->response_length_seen &&
++             (!s->response_length_valid || s->chunksize != UINT64_MAX ||
++              s->response_range_length != s->response_content_length)))
++            return AVERROR_INVALIDDATA;
++        s->filesize = UINT64_MAX;
++    } else if (s->filesize_from_content_range != UINT64_MAX) {
+         s->filesize = s->filesize_from_content_range;
++    }
+
+     if (s->seekable == -1 && s->is_mediagateway && s->filesize == 2000000000)
+         h->is_streamed = 1; /* we can in fact _not_ seek */
++
++    s->response_resumable = s->response_identity_encoding && !s->icy_metaint &&
++        (!s->response_length_seen ||
++         (s->response_length_valid && s->chunksize == UINT64_MAX)) &&
++        ((s->http_code == 200 && !s->response_range_seen && s->response_length_valid) ||
++         (s->http_code == 206 && s->response_range_valid &&
++          (!s->response_length_seen || s->response_range_length == s->response_content_length)));
+
+     // add any new cookies into the existing cookie string
+     cookie_string(s->cookie_dict, &s->cookies);
+@@ -1727,14 +1924,17 @@
+     if (err < 0)
+         goto done;
+
+-    if (s->new_location)
++    /* Location on a final response (including 206) is not a redirect
++     * and cannot overwrite the actual Content-Range start. */
++    if (http_redirect_response(s))
+         s->off = off;
+
+-    if (off != s->off) {
++    if (off != s->off ||
++        (off && s->http_code >= 200 && s->http_code < 300 && s->http_code != 206)) {
+         av_log(h, AV_LOG_ERROR,
+                "Unexpected offset: expected %"PRIu64", got %"PRIu64"\n",
+                off, s->off);
+-        err = AVERROR(EIO);
++        err = s->ijk_validate_reconnect ? AVERROR_INVALIDDATA : AVERROR(EIO);
+         goto done;
+     }
+
+@@ -1749,6 +1949,10 @@
+ {
+     HTTPContext *s = h->priv_data;
+     int len;
++    uint64_t target_end = s->end_off ? FFMIN(s->end_off, s->filesize) : s->filesize;
++    if (s->http_code == 206 && s->response_range_unknown_total &&
++        s->response_unknown_range_valid)
++        target_end = FFMIN(target_end, s->response_range_end);
+
+     if (!s->hd)
+         return AVERROR(EIO);
+@@ -1758,37 +1962,59 @@
+             return AVERROR_EOF;
+         }
+         if (!s->chunksize) {
+-            char line[32];
++            char line[MAX_URL_SIZE];
++            char *chunk_end;
+             int err;
+
+             do {
+                 if ((err = http_get_line(s, line, sizeof(line))) < 0)
+-                    return err;
++                    return err == AVERROR_EOF ? AVERROR(EIO) : err;
+             } while (!*line);    /* skip CR LF from last chunk */
+
+-            s->chunksize = strtoull(line, NULL, 16);
++            /* strtoull accepts a leading sign and non-numeric input as 0,
++             * which would turn corrupt framing into a successful EOF. */
++            if (!av_isxdigit(line[0]))
++                return AVERROR(EIO);
++            s->chunksize = strtoull(line, &chunk_end, 16);
++            while (*chunk_end == ' ' || *chunk_end == '\t')
++                chunk_end++;
++            if ((*chunk_end && *chunk_end != ';') ||
++                (!*chunk_end && strlen(line) == sizeof(line) - 1))
++                return AVERROR(EIO);
+
+             av_log(h, AV_LOG_TRACE,
+                    "Chunked encoding data size: %"PRIu64"\n",
+                     s->chunksize);
+
+-            if (!s->chunksize && s->multiple_requests) {
+-                http_get_line(s, line, sizeof(line)); // read empty chunk
++            if (!s->chunksize) {
++                /* The zero chunk is followed by optional trailers and the
++                 * terminating empty line, including on a closing connection. */
++                do {
++                    err = http_get_line(s, line, sizeof(line));
++                    if (err < 0)
++                        return err == AVERROR_EOF ? AVERROR(EIO) : err;
++                } while (*line);
+                 s->chunkend = 1;
+-                return 0;
+-            }
+-            else if (!s->chunksize) {
+-                av_log(h, AV_LOG_DEBUG, "Last chunk received, closing conn\n");
+-                ffurl_closep(&s->hd);
+-                return 0;
+-            }
+-            else if (s->chunksize == UINT64_MAX) {
++                if (!s->multiple_requests) {
++                    av_log(h, AV_LOG_DEBUG, "Last chunk received, closing conn\n");
++                    ffurl_closep(&s->hd);
++                }
++                return target_end != UINT64_MAX && s->off < target_end ?
++                    AVERROR(EIO) : AVERROR_EOF;
++            } else if (s->chunksize == UINT64_MAX) {
+                 av_log(h, AV_LOG_ERROR, "Invalid chunk size %"PRIu64"\n",
+                        s->chunksize);
+                 return AVERROR(EINVAL);
+             }
+         }
++        if (target_end != UINT64_MAX &&
++            (s->off >= target_end || s->chunksize > target_end - s->off))
++            return AVERROR(EIO);
+         size = FFMIN(size, s->chunksize);
++    } else if (target_end != UINT64_MAX) {
++        if (s->off >= target_end)
++            return AVERROR_EOF;
++        size = FFMIN(size, target_end - s->off);
+     }
+
+     /* read bytes from input buffer first */
+@@ -1799,12 +2025,10 @@
+         memcpy(buf, s->buf_ptr, len);
+         s->buf_ptr += len;
+     } else {
+-        uint64_t target_end = s->end_off ? s->end_off : s->filesize;
+-        if ((!s->willclose || s->chunksize == UINT64_MAX) && s->off >= target_end)
+-            return AVERROR_EOF;
+         len = ffurl_read(s->hd, buf, size);
+         if ((!len || len == AVERROR_EOF) &&
+-            (!s->willclose || s->chunksize == UINT64_MAX) && s->off < target_end) {
++            ((s->chunksize != UINT64_MAX && s->chunksize > 0) ||
++             (target_end != UINT64_MAX && s->off < target_end))) {
+             av_log(h, AV_LOG_ERROR,
+                    "Stream ends prematurely at %"PRIu64", should be %"PRIu64"\n",
+                    s->off, target_end
+@@ -1835,26 +2059,27 @@
+             return AVERROR(ENOMEM);
+     }
+
+-    if (s->inflate_stream.avail_in == 0) {
++    if (s->inflate_stream->avail_in == 0) {
+         int read = http_buf_read(h, s->inflate_buffer, DECOMPRESS_BUF_SIZE);
+         if (read <= 0)
+             return read;
+-        s->inflate_stream.next_in  = s->inflate_buffer;
+-        s->inflate_stream.avail_in = read;
+-    }
+-
+-    s->inflate_stream.avail_out = size;
+-    s->inflate_stream.next_out  = buf;
+-
+-    ret = inflate(&s->inflate_stream, Z_SYNC_FLUSH);
++        s->inflate_stream->next_in  = s->inflate_buffer;
++        s->inflate_stream->avail_in = read;
++    }
++
++    s->inflate_stream->avail_out = size;
++    s->inflate_stream->next_out  = buf;
++
++    ret = inflate(s->inflate_stream, Z_SYNC_FLUSH);
+     if (ret != Z_OK && ret != Z_STREAM_END)
+         av_log(h, AV_LOG_WARNING, "inflate return value: %d, %s\n",
+-               ret, s->inflate_stream.msg);
+-
+-    return size - s->inflate_stream.avail_out;
++               ret, s->inflate_stream->msg);
++
++    return size - s->inflate_stream->avail_out;
+ }
+ #endif /* CONFIG_ZLIB */
+
++static int http_strong_etag(const char *tag);
+ static int64_t http_seek_internal(URLContext *h, int64_t off, int whence, int force_reconnect);
+
+ static int http_read_stream(URLContext *h, uint8_t *buf, int size)
+@@ -1863,6 +2088,7 @@
+     int err, read_ret;
+     int64_t seek_ret;
+     int reconnect_delay = 0;
++    int strict_attempted = 0;
+
+     if (!s->hd)
+         return AVERROR_EOF;
+@@ -1881,8 +2107,21 @@
+     while (read_ret < 0) {
+         uint64_t target = h->is_streamed ? 0 : s->off;
+
+-        if (read_ret == AVERROR_EXIT)
++        /* An unknown-total 206 has a response end, not a known entity end.
++         * Its clean EOF or truncation must not authorize automatic resume. */
++        if (s->http_code == 206 && s->response_range_unknown_total)
+             break;
++
++        if (read_ret == AVERROR_EXIT ||
++            (s->ijk_validate_reconnect && read_ret == AVERROR_INVALIDDATA))
++            break;
++
++        if (s->ijk_validate_reconnect) {
++            uint64_t target_end = s->end_off ? FFMIN(s->end_off, s->filesize) : s->filesize;
++            if (strict_attempted || target_end == UINT64_MAX ||
++                s->off >= target_end || h->is_streamed)
++                break;
++        }
+
+         if (h->is_streamed && !s->reconnect_streamed)
+             break;
+@@ -1899,7 +2138,17 @@
+         if (err != AVERROR(ETIMEDOUT))
+             return err;
+         reconnect_delay = 1 + 2*reconnect_delay;
++        if (s->ijk_validate_reconnect)
++            strict_attempted = 1;
+         seek_ret = http_seek_internal(h, target, SEEK_SET, 1);
++        /* One candidate per failed strict read, never another retry when
++         * that candidate fails or the resumed body is again interrupted
++         * before returning a byte. Ordinary FFmpeg policy is unchanged. */
++        if ((s->ijk_validate_reconnect && seek_ret < 0) ||
++            (seek_ret == AVERROR_INVALIDDATA && s->reconnect &&
++             target > 0 && !h->is_streamed &&
++             s->filesize != UINT64_MAX && http_strong_etag(s->response_etag)))
++            return seek_ret;
+         if (seek_ret >= 0 && seek_ret != target) {
+             av_log(h, AV_LOG_ERROR, "Failed to reconnect at %"PRIu64".\n", target);
+             return read_ret;
+@@ -2069,7 +2318,7 @@
+     HTTPContext *s = h->priv_data;
+
+ #if CONFIG_ZLIB
+-    inflateEnd(&s->inflate_stream);
++    http_free_inflate_stream(&s->inflate_stream);
+     av_freep(&s->inflate_buffer);
+ #endif /* CONFIG_ZLIB */
+
+@@ -2088,6 +2337,135 @@
+     return ret;
+ }
+
++/* Strong validators are scoped to the effective resource and do not
++ * authorize a reconnect if either representation or byte mapping changed. */
++static int http_strong_etag(const char *tag)
++{
++    size_t len;
++    if (!tag || (len = strlen(tag)) < 2 || tag[0] != '"' || tag[len - 1] != '"')
++        return 0;
++    for (size_t i = 1; i + 1 < len; i++) {
++        unsigned char ch = tag[i];
++        if (ch < 0x21 || ch == '"' || ch == 0x7f)
++            return 0;
++    }
++    return 1;
++}
++
++typedef struct HTTPSeekResponseState {
++    char *location;
++    char *etag;
++    uint64_t filesize, filesize_from_content_range, chunksize;
++    uint64_t icy_metaint, icy_data_read;
++    int http_code, willclose, chunkend, end_header, end_chunked_post, is_streamed;
++    int response_etag_seen, response_range_seen, response_range_valid;
++    uint64_t response_range_length, response_content_length, response_range_end;
++    int response_range_unknown_total, response_unknown_range_valid;
++    int response_length_seen, response_length_valid, response_identity_encoding, response_resumable;
++    int response_encoding_seen;
++    HTTPResponseEncoding response_encoding;
++#if CONFIG_ZLIB
++    int compressed;
++    z_stream *inflate_stream;
++#endif
++} HTTPSeekResponseState;
++
++static int http_save_seek_response(URLContext *h, HTTPSeekResponseState *old)
++{
++    HTTPContext *s = h->priv_data;
++    old->location = av_strdup(s->location);
++    old->etag = av_strdup(s->response_etag);
++    if (!old->location || (s->response_etag && !old->etag)) {
++        av_freep(&old->location);
++        av_freep(&old->etag);
++        return AVERROR(ENOMEM);
++    }
++    old->is_streamed = h->is_streamed;
++#define SAVE_FIELD(name) old->name = s->name
++    SAVE_FIELD(filesize);
++    SAVE_FIELD(filesize_from_content_range);
++    SAVE_FIELD(chunksize);
++    SAVE_FIELD(icy_metaint);
++    SAVE_FIELD(icy_data_read);
++    SAVE_FIELD(http_code);
++    SAVE_FIELD(willclose);
++    SAVE_FIELD(chunkend);
++    SAVE_FIELD(end_header);
++    SAVE_FIELD(end_chunked_post);
++    SAVE_FIELD(response_etag_seen);
++    SAVE_FIELD(response_range_seen);
++    SAVE_FIELD(response_range_valid);
++    SAVE_FIELD(response_range_length);
++    SAVE_FIELD(response_range_end);
++    SAVE_FIELD(response_range_unknown_total);
++    SAVE_FIELD(response_unknown_range_valid);
++    SAVE_FIELD(response_content_length);
++    SAVE_FIELD(response_length_seen);
++    SAVE_FIELD(response_length_valid);
++    SAVE_FIELD(response_identity_encoding);
++    SAVE_FIELD(response_encoding_seen);
++    SAVE_FIELD(response_encoding);
++    SAVE_FIELD(response_resumable);
++#if CONFIG_ZLIB
++    SAVE_FIELD(compressed);
++#endif
++#undef SAVE_FIELD
++    return 0;
++}
++
++static void http_restore_seek_response(URLContext *h, HTTPSeekResponseState *old)
++{
++    HTTPContext *s = h->priv_data;
++    av_freep(&s->location);
++    s->location = old->location;
++    old->location = NULL;
++    av_freep(&s->response_etag);
++    s->response_etag = old->etag;
++    old->etag = NULL;
++    h->is_streamed = old->is_streamed;
++#define RESTORE_FIELD(name) s->name = old->name
++    RESTORE_FIELD(filesize);
++    RESTORE_FIELD(filesize_from_content_range);
++    RESTORE_FIELD(chunksize);
++    RESTORE_FIELD(icy_metaint);
++    RESTORE_FIELD(icy_data_read);
++    RESTORE_FIELD(http_code);
++    RESTORE_FIELD(willclose);
++    RESTORE_FIELD(chunkend);
++    RESTORE_FIELD(end_header);
++    RESTORE_FIELD(end_chunked_post);
++    RESTORE_FIELD(response_etag_seen);
++    RESTORE_FIELD(response_range_seen);
++    RESTORE_FIELD(response_range_valid);
++    RESTORE_FIELD(response_range_length);
++    RESTORE_FIELD(response_range_end);
++    RESTORE_FIELD(response_range_unknown_total);
++    RESTORE_FIELD(response_unknown_range_valid);
++    RESTORE_FIELD(response_content_length);
++    RESTORE_FIELD(response_length_seen);
++    RESTORE_FIELD(response_length_valid);
++    RESTORE_FIELD(response_identity_encoding);
++    RESTORE_FIELD(response_encoding_seen);
++    RESTORE_FIELD(response_encoding);
++    RESTORE_FIELD(response_resumable);
++#undef RESTORE_FIELD
++#if CONFIG_ZLIB
++    /* A zero rewind staged its decoder independently. Header parsing
++     * never consumes the old decoder's input buffer. Rollback therefore
++     * does not allocate/copy zlib state and retains the very same decoder. */
++    if (old->inflate_stream) {
++        http_free_inflate_stream(&s->inflate_stream);
++        s->inflate_stream = old->inflate_stream;
++        old->inflate_stream = NULL;
++    } else if (!old->compressed && s->inflate_stream) {
++        http_free_inflate_stream(&s->inflate_stream);
++        av_freep(&s->inflate_buffer);
++    }
++    s->compressed = old->compressed;
++#endif
++    av_freep(&s->new_location);
++}
++
+ static int64_t http_seek_internal(URLContext *h, int64_t off, int whence, int force_reconnect)
+ {
+     HTTPContext *s = h->priv_data;
+@@ -2095,6 +2473,10 @@
+     uint64_t old_off = s->off;
+     uint8_t old_buf[BUFFER_SIZE];
+     int old_buf_size, ret;
++    int strict_reconnect = force_reconnect && s->ijk_validate_reconnect;
++    int validate_entity;
++    int compressed_rewind = 0;
++    HTTPSeekResponseState old = {0};
+     AVDictionary *options = NULL;
+
+     if (whence == AVSEEK_SIZE)
+@@ -2114,24 +2496,56 @@
+         return AVERROR(EINVAL);
+     if (off < 0)
+         return AVERROR(EINVAL);
+-    s->off = off;
+-
+-    if (s->off && h->is_streamed)
++
++    /* HTTP offsets for compressed responses address encoded bytes. Only a
++     * real zero restart of the whole supported HTTP 200 representation is
++     * safe; reject nonzero offsets even when no validator was supplied. */
++#if CONFIG_ZLIB
++    compressed_rewind = !force_reconnect && !off && s->compressed &&
++        s->inflate_stream && s->http_code == 200 && !s->icy_metaint &&
++        (s->response_encoding == HTTP_ENCODING_DEFLATE ||
++         s->response_encoding == HTTP_ENCODING_GZIP);
++#endif
++    if (!s->response_identity_encoding && !compressed_rewind)
++        return AVERROR_INVALIDDATA;
++
++    if (off && h->is_streamed)
+         return AVERROR(ENOSYS);
+
+     /* do not try to make a new connection if seeking past the end of the file */
+     if (s->end_off || s->filesize != UINT64_MAX) {
+-        uint64_t end_pos = s->end_off ? s->end_off : s->filesize;
+-        if (s->off >= end_pos)
++        uint64_t end_pos = s->end_off ? FFMIN(s->end_off, s->filesize) : s->filesize;
++        if (off >= end_pos) {
++            s->off = off;
+             return s->off;
+-    }
++        }
++    }
++
++    /* A normal seek on a source with no strong validator retains legacy
++     * compatibility. A hook-owned inner retry must have a strong validator
++     * and an unambiguous mapping from output bytes to HTTP byte offsets. */
++    validate_entity = (!force_reconnect || strict_reconnect ||
++                       (s->reconnect && off > 0 && !h->is_streamed &&
++                        s->filesize != UINT64_MAX)) &&
++                      http_strong_etag(s->response_etag);
++    if ((validate_entity && ((!s->response_identity_encoding && !compressed_rewind) || s->icy_metaint)) ||
++        (strict_reconnect && (!validate_entity || !s->response_resumable ||
++                             s->filesize == UINT64_MAX || h->is_streamed)))
++        return AVERROR_INVALIDDATA;
++    if ((ret = http_save_seek_response(h, &old)) < 0)
++        return ret;
++    s->off = off;
+
+     /* if the location changed (redirect), revert to the original uri */
+     if (strcmp(s->uri, s->location)) {
+         char *new_uri;
+         new_uri = av_strdup(s->uri);
+-        if (!new_uri)
++        if (!new_uri) {
++            s->off = old_off;
++            av_freep(&old.location);
++            av_freep(&old.etag);
+             return AVERROR(ENOMEM);
++        }
+         av_free(s->location);
+         s->location = new_uri;
+     }
+@@ -2140,10 +2554,45 @@
+     old_buf_size = s->buf_end - s->buf_ptr;
+     memcpy(old_buf, s->buf_ptr, old_buf_size);
+     s->hd = NULL;
+-
++#if CONFIG_ZLIB
++    if (compressed_rewind) {
++        old.inflate_stream = s->inflate_stream;
++        s->inflate_stream = NULL;
++    }
++#endif
++
++    /* Validate the final response before closing or replacing the old
++     * connection. A same-length changed entity is still a different entity. */
++    s->ijk_reconnect_active = strict_reconnect;
++    ret = http_open_cnx(h, &options);
++    s->ijk_reconnect_active = 0;
++    if (ret >= 0 && (validate_entity || strict_reconnect) &&
++        (!http_strong_etag(s->response_etag) ||
++         strcmp(old.etag, s->response_etag) ||
++         strcmp(old.location, s->location) ||
++         (old.filesize != UINT64_MAX && old.filesize != s->filesize) ||
++         (off && (s->http_code != 206 ||
++                  (!s->response_resumable &&
++                   !(s->response_range_unknown_total && s->response_unknown_range_valid &&
++                     !strict_reconnect)))) ||
++         (!s->response_identity_encoding && !compressed_rewind) || s->icy_metaint ||
++         s->off != off ||
++         (strict_reconnect && (!s->response_resumable || h->is_streamed))))
++        ret = AVERROR_INVALIDDATA;
++#if CONFIG_ZLIB
++    if (ret >= 0 && compressed_rewind &&
++        (!s->compressed || !s->inflate_stream || s->http_code != 200 ||
++         old.response_encoding != s->response_encoding || s->icy_metaint ||
++         strcmp(old.location, s->location) ||
++         (old.filesize != UINT64_MAX && old.filesize != s->filesize) ||
++         s->off != 0))
++        ret = AVERROR_INVALIDDATA;
++#endif
+     /* if it fails, continue on old connection */
+-    if ((ret = http_open_cnx(h, &options)) < 0) {
++    if (ret < 0) {
++        ffurl_closep(&s->hd);
+         av_dict_free(&options);
++        http_restore_seek_response(h, &old);
+         memcpy(s->buffer, old_buf, old_buf_size);
+         s->buf_ptr = s->buffer;
+         s->buf_end = s->buffer + old_buf_size;
+@@ -2152,6 +2601,11 @@
+         return ret;
+     }
+     av_dict_free(&options);
++    av_freep(&old.location);
++    av_freep(&old.etag);
++#if CONFIG_ZLIB
++    http_free_inflate_stream(&old.inflate_stream);
++#endif
+     ffurl_close(old_hd);
+     return off;
+ }

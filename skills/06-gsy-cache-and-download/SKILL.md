@@ -7,10 +7,10 @@ inputs:
     description: 网络视频地址（http/https）
     required: true
   - name: cache_dir
-    description: 缓存目录（默认 context.cacheDir/videoCache）
+    description: 缓存目录（默认 gsy-proxy-v2（Exo 流缓存 exo-v2，离线下载 filesDir/gsy-download-v2））
     required: false
 outputs:
-  - 播放同时把 mp4 缓存到本地；命中缓存后重播 0 网络。
+  - 区分播放缓存、经验证的离线副本和独立 MP4 导出。
 references:
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/ProxyCacheManager.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/CacheFactory.java
@@ -23,8 +23,8 @@ references:
 
 ## 概念
 
-- **缓存**（cache）：`ProxyCacheManager` 内部起本地 HTTP 代理，拦截 `player` 的请求，把响应流一边喂给 player 一边写到本地；文件名是 URL MD5。
-- **下载**（download）：与缓存共享目录，但一定要走"从头到尾"完整播完才能保证文件可复用为独立 mp4；提前 seek 会造成 range 分片，回放时代理会重新下载缺失段。
+- 代理使用本机 HTTP 服务缓存可寻址文件。URL 和有效请求头共同决定身份。远距离直读要核对原强 ETag 和已知长度。订阅复用健康写入器，失败后等在途请求结束再重建。
+- Media3 分开管理 `exo-v2` 播放缓存和 `gsy-download-v2` 保留下载。播放完成不保证离线可用。
 
 ## 开启缓存
 
@@ -50,35 +50,27 @@ builder.setCachePath(dir);
 | 方法 | 说明 |
 |---|---|
 | `doCacheLogic(Context, IMediaPlayer, String url, Map<String,String> headers, File cachePath)` | 播放前介入，把 url 换为代理 url |
-| `clearCache(Context, File cachePath, String url)` | 单条清除；`url = null` 清空整目录 |
+| `clearCache(Context, File cachePath, String url)` | 按后端清理可确认归属的缓存，传 `null` 选择该后端的全部条目 |
 | `hadCached()` | 当前播放是否已"命中"缓存（100% 完成） |
-| `setCacheAvailableListener(CacheAvailableListener)` | 缓存进度回调 |
+| `setCacheAvailableListener(ICacheAvailableListener)` | 缓存进度回调 |
 | `release()` | 释放代理 |
 
-## `ProxyCacheManager` 关键静态方法
+## 16.0.0 查询与清理
 
-在 [ProxyCacheManager](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/ProxyCacheManager.java) 里：
-
-- `clearAllCache(Context, File)` —— 清空整个缓存目录。
-- 内部 `HttpProxyCacheServer` 单例 lazy 初始化，第一次 `doCacheLogic` 时才起服务；Application 就绪即可。
-
-## `ProxyCacheUserAgentHeadersInjector`
-
-自定义 UA / Cookie / Referer 注入到代理层：见 [ProxyCacheUserAgentHeadersInjector](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/ProxyCacheUserAgentHeadersInjector.java)。挂到 `HttpProxyCacheServer.Builder.headerInjector()` 上，或直接用 `Map` 传给 `setUp`。
+- 主线程 `cachePreview` 查询内存，冷目录返回未命中。用 `probeCacheAsync` 预热。关闭缓存或只拿到分片清单时仍需移动网络确认。
+- `GSYVideoManager.instance().clearAllDefaultCache(context)` 在主线程调用时异步执行，只委托当前后端。未知文件、符号链接和未确认归属的旧目录保留。独立下载通过 `CacheHelper.removeDownload` 或 `clearDownloads` 管理。
 
 ## 离线下载
 
-三步流程：
-
-1. 用 `HttpProxyCacheServer` 单独跑一次预下载（不 attach 到 Player），或直接开一条播放并 `setStartAfterPrepared(false)` 静默走全长；
-2. 事件 `VideoAllCallBack#onAutoComplete` 触发 → 缓存文件已完整；
-3. 用 [FileUtils](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/FileUtils.java) 拷贝 / 重命名到业务目录。
+1. 固定 URL 和本次请求头，按对应后端执行下载。播放进度和 `onAutoComplete` 都不能证明文件完整。
+2. 对 Media3 下载在后台用 `CacheHelper.inspect` 核对字节可读性。DRM 授权另行核对。
+3. 导出独立 MP4 使用 `Media3CacheExportUtils.export(context, url, cacheDir, headers, file, false, callback)` 禁止回源。允许联网且缺块时会从头下载，避免拼接两个版本。
 
 Demo：[DetailDownloadPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailDownloadPlayer.java)（IJK）与 [DetailDownloadExoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailDownloadExoPlayer.java)（Exo）。
 
 ## 不缓存的场景
 
-以下情况 `cacheWithPlay` 应设 `false`：
+以下情况不走单文件 HTTP 代理。
 - 直播 / RTMP / RTSP（连续无尽流）；
 - HLS m3u8（代理逻辑对分片不友好，建议 Exo 内核 + Exo cache）；
 - DASH / SmoothStreaming；
@@ -88,5 +80,5 @@ Demo：[DetailDownloadPlayer](../../app/src/main/java/com/example/gsyvideoplayer
 
 - **代理端口被占**：`HttpProxyCacheServer` 首次启动失败会 fallback 到原始 url，缓存不生效。多进程时可能出现，建议仅主进程用。
 - **缓存目录跨用户**：`context.cacheDir` 是 per-user；用外部存储需要动态权限。
-- **同 URL 缓存名冲突**：MD5(url) 相同即命中；如果 URL 带一次性签名，每次不同 → 缓存穿透。可以先规范化 URL 再传给 `setUp`。
-- **HTTP header 变更失效**：headers 参与代理请求生成，但缓存文件名只按 URL；同一 URL 换 UA 不会重新下载。
+- 签名参数可能改变资源身份。不要移除鉴权参数来复用缓存。
+- **HTTP header 变更失效**：headers 参与代理请求生成，但16.0.0 起缓存按请求头 SHA-256 作用域隔离；变更鉴权头或 UA 会重新拉取。旧版 `ProxyCacheUserAgentHeadersInjector.mMapHeadData` 已 `@Deprecated` 断开，请改用每请求 `setMapHeadData(...)`。

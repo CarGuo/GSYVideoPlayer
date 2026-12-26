@@ -41,6 +41,8 @@ public class DetailNormalActivityPlayer extends AppCompatActivity {
 
         binding = ActivityDetailPlayerBinding.inflate(getLayoutInflater());
 
+        // 16.0.0：此入口只演示普通播放器，不暴露没有绑定处理器的详情操作。
+        binding.detailActions.setVisibility(View.GONE);
         View rootView = binding.getRoot();
         setContentView(rootView);
 
@@ -61,7 +63,6 @@ public class DetailNormalActivityPlayer extends AppCompatActivity {
 
         Map<String, String> header = new HashMap<>();
         header.put("ee", "33");
-        header.put("allowCrossProtocolRedirects", "true");
         GSYVideoOptionBuilder gsyVideoOption = new GSYVideoOptionBuilder();
         gsyVideoOption.setThumbImageView(imageView)
             .setIsTouchWiget(true)

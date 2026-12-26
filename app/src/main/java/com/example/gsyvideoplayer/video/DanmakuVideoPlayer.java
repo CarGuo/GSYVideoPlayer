@@ -3,7 +3,6 @@ package com.example.gsyvideoplayer.video;
 import android.content.Context;
 import android.graphics.Color;
 import android.util.AttributeSet;
-import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
@@ -16,13 +15,7 @@ import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.util.HashMap;
 
 import master.flame.danmaku.controller.IDanmakuView;
@@ -62,7 +55,6 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
 
     private boolean mDanmaKuShow = true;
 
-    private File mDumakuFile;
 
     public DanmakuVideoPlayer(Context context, Boolean fullFlag) {
         super(context, fullFlag);
@@ -149,21 +141,14 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
     @Override
     public void onClick(View v) {
         super.onClick(v);
-        switch (v.getId()) {
-            case R.id.send_danmaku:
-                addDanmaku(true);
-                break;
-            case R.id.toogle_danmaku:
-                mDanmaKuShow = !mDanmaKuShow;
-                resolveDanmakuShow();
-                break;
+        // Post-15.0.0: AGP optimized resource shrinking uses non-final resource IDs.
+        final int clickedId = v.getId();
+        if (clickedId == R.id.send_danmaku) {
+            addDanmaku(true);
+        } else if (clickedId == R.id.toogle_danmaku) {
+            mDanmaKuShow = !mDanmaKuShow;
+            resolveDanmakuShow();
         }
-    }
-
-    @Override
-    protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
-        ((DanmakuVideoPlayer) to).mDumakuFile = ((DanmakuVideoPlayer) from).mDumakuFile;
-        super.cloneParams(from, to);
     }
 
     /**
@@ -214,14 +199,6 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
         }
     }
 
-    public void setDanmaKuStream(File is) {
-        mDumakuFile = is;
-        if (!getDanmakuView().isPrepared()) {
-            onPrepareDanmaku((DanmakuVideoPlayer) getCurrentPlayer());
-        }
-    }
-
-
     private void initDanmaku() {
         // 设置最大显示行数
         HashMap<Integer, Integer> maxLinesPair = new HashMap<Integer, Integer>();
@@ -238,11 +215,7 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
                 .setMaximumLines(maxLinesPair)
                 .preventOverlapping(overlappingEnablePair);
         if (mDanmakuView != null) {
-            if (mDumakuFile != null) {
-                mParser = createParser(getIsStream(mDumakuFile));
-            }
-
-            //todo 这是为了demo效果，实际上需要去掉这个，外部传输文件进来
+            // 16.0.0：示例始终展示内置弹幕，避免联网取回不使用的 XML 和在主线程读文件。
             mParser = createParser(this.getResources().openRawResource(R.raw.comments));
 
             mDanmakuView.setCallback(new master.flame.danmaku.controller.DrawHandler.Callback() {
@@ -275,33 +248,6 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
         }
     }
 
-    private InputStream getIsStream(File file) {
-        try {
-            InputStream instream = new FileInputStream(file);
-            InputStreamReader inputreader = new InputStreamReader(instream);
-            BufferedReader buffreader = new BufferedReader(inputreader);
-            String line;
-            StringBuilder sb1 = new StringBuilder();
-            sb1.append("<i>");
-            //分行读取
-            while ((line = buffreader.readLine()) != null) {
-                sb1.append(line);
-            }
-            sb1.append("</i>");
-            Log.e("3333333", sb1.toString());
-            instream.close();
-            return new ByteArrayInputStream(sb1.toString().getBytes());
-        } catch (java.io.FileNotFoundException e) {
-            Log.d("TestFile", "The File doesn't not exist.");
-        } catch (IOException e) {
-            Log.d("TestFile", e.getMessage());
-        }
-        return null;
-    }
-
-    /**
-     弹幕的显示与关闭
-     */
     private void resolveDanmakuShow() {
         post(new Runnable() {
             @Override
@@ -309,12 +255,12 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
                 if (mDanmaKuShow) {
                     if (!getDanmakuView().isShown())
                         getDanmakuView().show();
-                    mToogleDanmaku.setText("弹幕关");
+                    mToogleDanmaku.setText(R.string.demo_danmaku_hide);
                 } else {
                     if (getDanmakuView().isShown()) {
                         getDanmakuView().hide();
                     }
-                    mToogleDanmaku.setText("弹幕开");
+                    mToogleDanmaku.setText(R.string.demo_danmaku_show);
                 }
             }
         });
@@ -382,11 +328,6 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
     }
 
     public BaseDanmakuParser getParser() {
-        if (mParser == null) {
-            if (mDumakuFile != null) {
-                mParser = createParser(getIsStream(mDumakuFile));
-            }
-        }
         return mParser;
     }
 
@@ -419,7 +360,8 @@ public class DanmakuVideoPlayer extends StandardGSYVideoPlayer {
      */
     private void addDanmaku(boolean islive) {
         BaseDanmaku danmaku = mDanmakuContext.mDanmakuFactory.createDanmaku(BaseDanmaku.TYPE_SCROLL_RL);
-        if (danmaku == null || mDanmakuView == null) {
+        if (danmaku == null || mDanmakuView == null || !mDanmakuView.isPrepared()
+                || mParser == null || mParser.getDisplayer() == null) {
             return;
         }
         danmaku.text = "这是一条弹幕 " + getCurrentPositionWhenPlaying();

@@ -31,25 +31,24 @@ public class GSYAudioFocusManager {
         void onAudioFocusLossTransientCanDuck();
     }
     
-    /**
-     * 弱引用的音频焦点监听器，避免内存泄漏
-     */
-    private final AudioManager.OnAudioFocusChangeListener mInternalListener = 
-        new AudioManager.OnAudioFocusChangeListener() {
-            @Override
-            public void onAudioFocusChange(int focusChange) {
-                GSYAudioFocusListener listener = mListenerRef != null ? mListenerRef.get() : null;
-                if (listener == null) {
-                    // 如果监听器已被回收，说明外部对象已释放，应该放弃音频焦点
-                    abandonAudioFocusInternal();
-                    return;
-                }
-                
-                // 使用主线程处理回调，确保UI操作安全
-                new Handler(Looper.getMainLooper()).post(() -> handleAudioFocusChange(focusChange, listener));
+    // 15.0.0 之后：每次申请创建独立监听器。即便同一 View 被复用，迟到事件也不跨越申请。
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private AudioManager.OnAudioFocusChangeListener mInternalListener;
+    private int requestId;
+    private boolean transientLoss;
+
+    private AudioManager.OnAudioFocusChangeListener focusListener(final int id) {
+        return change -> main.post(() -> {
+            if (mIsReleased || id != requestId || mInternalListener == null) return;
+            GSYAudioFocusListener target = mListenerRef == null ? null : mListenerRef.get();
+            if (target == null) {
+                abandonAudioFocusInternal();
+                return;
             }
-        };
-    
+            handleAudioFocusChange(change, target);
+        });
+    }
+
     /**
      * 初始化音频焦点管理器
      * @param context 上下文，建议使用ApplicationContext
@@ -99,12 +98,26 @@ public class GSYAudioFocusManager {
             return false;
         }
         
+        // 16.0.0: 显式重新申请焦点时允许在 transientLoss 状态重新向 AudioManager 请求，
+        // 避免外部应用未释放短暂焦点时播放按钮永久无响应。
+        if (transientLoss || (!mHasAudioFocus && mInternalListener != null)) {
+            AudioManager.OnAudioFocusChangeListener stale = mInternalListener;
+            mInternalListener = null;
+            transientLoss = false;
+            if (stale != null) {
+                try {
+                    audioManager.abandonAudioFocus(stale);
+                } catch (Exception ignored) {
+                }
+            }
+        }
         if (mHasAudioFocus) {
             Debuger.printfLog(TAG + ": Already has audio focus, skipping request");
             return true;
         }
         
         try {
+            mInternalListener = focusListener(++requestId);
             int result = audioManager.requestAudioFocus(
                 mInternalListener, 
                 AudioManager.STREAM_MUSIC, 
@@ -116,11 +129,13 @@ public class GSYAudioFocusManager {
             if (mHasAudioFocus) {
                 Debuger.printfLog(TAG + ": Audio focus request granted");
             } else {
+                mInternalListener = null;
                 Debuger.printfWarning(TAG + ": Audio focus request failed with result: " + result);
             }
             
             return mHasAudioFocus;
         } catch (Exception e) {
+            mInternalListener = null;
             Debuger.printfError(TAG + ": Exception while requesting audio focus: " + e.getMessage());
             e.printStackTrace();
             return false;
@@ -131,7 +146,7 @@ public class GSYAudioFocusManager {
      * 放弃音频焦点
      */
     public void abandonAudioFocus() {
-        if (!mHasAudioFocus) {
+        if (mInternalListener == null) {
             Debuger.printfLog(TAG + ": No audio focus to abandon");
             return;
         }
@@ -143,6 +158,10 @@ public class GSYAudioFocusManager {
      * 内部放弃音频焦点方法
      */
     private void abandonAudioFocusInternal() {
+        ++requestId;
+        transientLoss = false;
+        AudioManager.OnAudioFocusChangeListener previous = mInternalListener;
+        mInternalListener = null;
         AudioManager audioManager = mAudioManagerRef != null ? mAudioManagerRef.get() : null;
         if (audioManager == null) {
             mHasAudioFocus = false;
@@ -150,7 +169,7 @@ public class GSYAudioFocusManager {
         }
         
         try {
-            int result = audioManager.abandonAudioFocus(mInternalListener);
+            int result = audioManager.abandonAudioFocus(previous);
             mHasAudioFocus = false;
             
             if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -171,6 +190,7 @@ public class GSYAudioFocusManager {
     private void handleAudioFocusChange(int focusChange, GSYAudioFocusListener listener) {
         switch (focusChange) {
             case AudioManager.AUDIOFOCUS_GAIN:
+                transientLoss = false;
                 mHasAudioFocus = true;
                 try {
                     listener.onAudioFocusGain();
@@ -179,6 +199,9 @@ public class GSYAudioFocusManager {
                 }
                 break;
             case AudioManager.AUDIOFOCUS_LOSS:
+                ++requestId;
+                transientLoss = false;
+                mInternalListener = null;
                 mHasAudioFocus = false;
                 try {
                     listener.onAudioFocusLoss();
@@ -187,7 +210,8 @@ public class GSYAudioFocusManager {
                 }
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
-                // 暂时失去焦点，不更改mHasAudioFocus状态
+                transientLoss = true;
+                mHasAudioFocus = false;
                 try {
                     listener.onAudioFocusLossTransient();
                 } catch (Exception e) {
@@ -195,6 +219,8 @@ public class GSYAudioFocusManager {
                 }
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                transientLoss = true;
+                mHasAudioFocus = false;
                 try {
                     listener.onAudioFocusLossTransientCanDuck();
                 } catch (Exception e) {

@@ -229,19 +229,17 @@ public final class DevReceiverService extends Service {
     // ---- Notification ----
 
     private void ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager nm = (NotificationManager)
-                    getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) return;
-            NotificationChannel ch = nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID);
-            if (ch != null) return;
-            NotificationChannel c = new NotificationChannel(
-                    NOTIFICATION_CHANNEL_ID,
-                    getString(R.string.dev_receiver_notif_channel_name),
-                    NotificationManager.IMPORTANCE_LOW);
-            c.setDescription(getString(R.string.dev_receiver_notif_channel_desc));
-            nm.createNotificationChannel(c);
-        }
+        NotificationManager nm = (NotificationManager)
+                getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        NotificationChannel ch = nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID);
+        if (ch != null) return;
+        NotificationChannel c = new NotificationChannel(
+                NOTIFICATION_CHANNEL_ID,
+                getString(R.string.dev_receiver_notif_channel_name),
+                NotificationManager.IMPORTANCE_LOW);
+        c.setDescription(getString(R.string.dev_receiver_notif_channel_desc));
+        nm.createNotificationChannel(c);
     }
 
     private void startForegroundInternal(String text) {
@@ -266,9 +264,7 @@ public final class DevReceiverService extends Service {
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-                : PendingIntent.FLAG_UPDATE_CURRENT;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, flags);
 
         Intent stop = new Intent(this, DevReceiverService.class);
@@ -293,11 +289,7 @@ public final class DevReceiverService extends Service {
     public static void startService(Context context) {
         Intent i = new Intent(context, DevReceiverService.class);
         i.setAction(ACTION_START);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(i);
-        } else {
-            context.startService(i);
-        }
+        context.startForegroundService(i);
     }
 
     public static void stopService(Context context) {

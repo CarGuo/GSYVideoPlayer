@@ -1,7 +1,6 @@
 package com.example.gsyvideoplayer;
 
 import android.content.Context;
-import android.os.Build;
 import android.os.Bundle;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
@@ -32,16 +31,15 @@ public class ListADVideoActivity extends AppCompatActivity {
 
     ListADNormalAdapter listADNormalAdapter;
     ActivityListVideoBinding binding;
+    private final ListAdPlayback ads = new ListAdPlayback(this);
 
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // 设置一个exit transition
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().requestFeature(Window.FEATURE_CONTENT_TRANSITIONS);
-            getWindow().setEnterTransition(new Explode());
-            getWindow().setExitTransition(new Explode());
-        }
+        getWindow().requestFeature(Window.FEATURE_CONTENT_TRANSITIONS);
+        getWindow().setEnterTransition(new Explode());
+        getWindow().setExitTransition(new Explode());
         super.onCreate(savedInstanceState);
         binding = ActivityListVideoBinding.inflate(getLayoutInflater());
 
@@ -59,7 +57,7 @@ public class ListADVideoActivity extends AppCompatActivity {
 
             @Override
             public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
-                int lastVisibleItem = firstVisibleItem + visibleItemCount;
+                int lastVisibleItem = firstVisibleItem + visibleItemCount - 1;
                 //大于0说明有播放
                 if (GSYVideoManager.instance().getPlayPosition() >= 0) {
                     //当前播放的位置
@@ -69,11 +67,7 @@ public class ListADVideoActivity extends AppCompatActivity {
                             && (position < firstVisibleItem || position > lastVisibleItem)) {
                         //如果滑出去了上面和下面就是否，和今日头条一样
                         //释放广告和视频
-                        if (GSYVideoADManager.instance().listener() != null) {
-                            GSYVideoADManager.instance().listener().onAutoCompletion();
-                        }
-                        GSYVideoADManager.releaseAllVideos();
-                        GSYVideoManager.releaseAllVideos();
+                        ads.release();
                         listADNormalAdapter.notifyDataSetChanged();
                     }
                 }
@@ -97,22 +91,19 @@ public class ListADVideoActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
-        GSYVideoManager.onPause();
-        GSYVideoADManager.onPause();
+        ads.pause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        GSYVideoManager.onResume();
-        GSYVideoADManager.onResume();
+        ads.resume();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        GSYVideoManager.releaseAllVideos();
-        GSYVideoADManager.releaseAllVideos();
+        ads.release();
     }
 
 
@@ -154,7 +145,7 @@ public class ListADVideoActivity extends AppCompatActivity {
             final ViewHolder holder;
             if (convertView == null) {
                 holder = new ViewHolder();
-                convertView = inflater.inflate(R.layout.list_video_item_ad, null);
+                convertView = inflater.inflate(R.layout.list_video_item_ad, parent, false);
                 holder.gsyVideoPlayer = (SampleCoverVideo) convertView.findViewById(R.id.video_item_player);
                 holder.adVideoPlayer = (GSYADVideoPlayer) convertView.findViewById(R.id.video_ad_player);
                 convertView.setTag(holder);
@@ -167,6 +158,7 @@ public class ListADVideoActivity extends AppCompatActivity {
             final String urlAD = DemoVideoUrls.HLS_MUX;
 
             //多个播放时必须在setUpLazy、setUp和getGSYVideoManager()等前面设置
+            boolean keepAd = ads.keepRequest(holder.adVideoPlayer, position);
             holder.gsyVideoPlayer.setPlayTag(TAG);
             holder.gsyVideoPlayer.setPlayPosition(position);
 
@@ -177,7 +169,7 @@ public class ListADVideoActivity extends AppCompatActivity {
             }
 
             boolean isADPlaying = holder.adVideoPlayer.getCurrentPlayer().isInPlayingState();
-            if (!isADPlaying) {
+            if (!keepAd && !isADPlaying) {
                 holder.adVideoPlayer.setUpLazy(urlAD, false, null, null, "这是title");
             }
 
@@ -222,7 +214,10 @@ public class ListADVideoActivity extends AppCompatActivity {
             }
 
             holder.gsyVideoPlayer.setVideoAllCallBack(new GSYSampleCallBack() {
-
+                @Override
+                public void onStartPrepared(String url, Object... objects) {
+                    ads.cancel();
+                }
 
                 @Override
                 public void onPrepared(String url, Object... objects) {
@@ -248,41 +243,7 @@ public class ListADVideoActivity extends AppCompatActivity {
                 }
             });
 
-            holder.adVideoPlayer.setVideoAllCallBack(new GSYSampleCallBack() {
-
-
-                @Override
-                public void onAutoComplete(String url, Object... objects) {
-                    //广告结束，释放
-                    holder.adVideoPlayer.getCurrentPlayer().release();
-                    holder.adVideoPlayer.onVideoReset();
-                    holder.adVideoPlayer.setVisibility(View.GONE);
-
-                    //开始播放原视频，根据是否处于全屏状态判断
-                    int playPosition = holder.gsyVideoPlayer.getGSYVideoManager().getPlayPosition();
-                    if (position == playPosition) {
-                        holder.gsyVideoPlayer.getCurrentPlayer().startAfterPrepared();
-                    }
-
-                    if (holder.adVideoPlayer.getCurrentPlayer().isIfCurrentIsFullscreen()) {
-                        holder.adVideoPlayer.removeFullWindowViewOnly();
-                        if (!holder.gsyVideoPlayer.getCurrentPlayer().isIfCurrentIsFullscreen()) {
-                            resolveFullBtn(holder.gsyVideoPlayer);
-                            holder.gsyVideoPlayer.setSaveBeforeFullSystemUiVisibility(holder.adVideoPlayer.getSaveBeforeFullSystemUiVisibility());
-                        }
-                    }
-                }
-
-                @Override
-                public void onQuitFullscreen(String url, Object... objects) {
-                    //退出全屏逻辑
-                    if (holder.gsyVideoPlayer.isIfCurrentIsFullscreen()) {
-                        holder.gsyVideoPlayer.onBackFullscreen();
-                    }
-                }
-
-            });
-
+            ads.bind(holder.adVideoPlayer);
 
             return convertView;
         }
@@ -299,12 +260,7 @@ public class ListADVideoActivity extends AppCompatActivity {
          * 显示播放广告
          */
         public void startAdPlay(GSYADVideoPlayer gsyadVideoPlayer, StandardGSYVideoPlayer normalPlayer) {
-            gsyadVideoPlayer.setVisibility(View.VISIBLE);
-            gsyadVideoPlayer.startPlayLogic();
-            if (normalPlayer.getCurrentPlayer().isIfCurrentIsFullscreen()) {
-                resolveFullBtn(gsyadVideoPlayer);
-                gsyadVideoPlayer.setSaveBeforeFullSystemUiVisibility(normalPlayer.getSaveBeforeFullSystemUiVisibility());
-            }
+            ads.start(gsyadVideoPlayer, normalPlayer);
         }
 
         class ViewHolder {

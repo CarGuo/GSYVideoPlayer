@@ -21,6 +21,9 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.transition.TransitionManager;
 
 import com.shuyu.gsyvideoplayer.R;
+import com.shuyu.gsyvideoplayer.player.SystemPlayerManager;
+import com.shuyu.gsyvideoplayer.render.GSYRenderView;
+import com.shuyu.gsyvideoplayer.render.view.GSYTextureView;
 import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.OrientationOption;
@@ -42,6 +45,46 @@ import static com.shuyu.gsyvideoplayer.utils.CommonUtil.showSupportActionBar;
  */
 
 public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
+
+    // 16.0.0: 动画标志不是窗口所有权。原播放页和全屏克隆体共同持有一次入场记录。
+    private FullscreenWindow fullscreenWindow;
+
+    private final class FullscreenWindow {
+        final Context context;
+        final int visibility;
+        final boolean restoreNav, restoreAction, restoreStatus;
+        GSYBaseVideoPlayer clone;
+        boolean exiting;
+
+        FullscreenWindow(Context context, boolean actionBar, boolean statusBar) {
+            this.context = context;
+            Window window = CommonUtil.getActivityNestWrapper(context).getWindow();
+            visibility = window.getDecorView().getSystemUiVisibility();
+            restoreNav = mHideKey;
+            androidx.appcompat.app.AppCompatActivity activity = CommonUtil.getAppCompActivity(context);
+            androidx.appcompat.app.ActionBar bar = actionBar && activity != null ? activity.getSupportActionBar() : null;
+            restoreAction = bar != null && bar.isShowing();
+            restoreStatus = statusBar && (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) == 0;
+        }
+
+        void finish() {
+            if (fullscreenWindow != this) return;
+            fullscreenWindow = null;
+            if (clone != null) {
+                clone.fullscreenWindow = null;
+                clone.mIfCurrentIsFullscreen = false;
+            }
+            releaseOrientation();
+            mFullAnimEnd = true;
+            mIfCurrentIsFullscreen = false;
+            if (restoreNav) showNavKey(context, visibility);
+            showSupportActionBar(context, restoreAction, restoreStatus);
+            if (getFullscreenButton() != null) getFullscreenButton().setImageResource(getEnlargeImageRes());
+            if (clone != null && mVideoAllCallBack != null) {
+                mVideoAllCallBack.onQuitFullscreen(mOriginUrl, mTitle, GSYBaseVideoPlayer.this);
+            }
+        }
+    }
 
     //保存系统状态ui
     protected int mSystemUiVisibility;
@@ -194,6 +237,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
     private void removeVideo(ViewGroup vp, int id) {
         View old = vp.findViewById(id);
         if (old != null) {
+            if (old instanceof GSYBaseVideoPlayer) ((GSYBaseVideoPlayer) old).releaseRenderView();
             if (old.getParent() != null) {
                 ViewGroup viewGroup = (ViewGroup) old.getParent();
                 vp.removeView(viewGroup);
@@ -223,6 +267,35 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         mListItemSize[1] = getHeight();
     }
 
+    // 16.0.0: keep the system player's buffer queue across window changes.
+    // A real detach, another backend or a custom renderer keeps its own lifecycle.
+    private static boolean transferWindowOutput(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
+        View output = from.mTextureView == null ? null : from.mTextureView.getShowView();
+        if (output != null && output.getClass() == GSYTextureView.class
+                && from.isCurrentMediaListener() && shouldRestoreRenderView(from.mCurrentState)
+                && from.getGSYVideoManager().getPlayer() instanceof SystemPlayerManager
+                && output.isAttachedToWindow() && output.getParent() == from.mTextureViewContainer
+                && from.mTextureViewContainer.getLayoutTransition() == null && to.mTextureView == null
+                && (to.mTextureViewContainer instanceof FrameLayout
+                    || to.mTextureViewContainer instanceof android.widget.RelativeLayout)
+                && ((GSYTextureView) output).retainForWindowMove(from.mSurface)) {
+            GSYTextureView texture = (GSYTextureView) output;
+            from.mTextureViewContainer.removeView(texture);
+            to.mTextureView = from.mTextureView;
+            from.transferBoundTextureTo(to);
+            from.mTextureView = null;
+            texture.setIGSYSurfaceListener(to);
+            texture.setVideoParamsListener(to);
+            texture.setRotation(to.mRotate);
+            to.mTextureViewContainer.removeAllViews();
+            GSYRenderView.addToParent(to.mTextureViewContainer, texture);
+            return true;
+        }
+        from.releaseRenderViewForTransfer();
+        from.mTextureViewContainer.removeAllViews();
+        return false;
+    }
+
     /**
      * 克隆切换参数
      *
@@ -230,12 +303,34 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      * @param to
      */
     protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
+        copyParams(from, to, false);
+    }
+
+    /** 16.0.0: A new inline output inherits the admitted source without a second setup/cache probe. */
+    protected final void moveInlinePlaybackTo(GSYBaseVideoPlayer next) {
+        copyParams(this, next, true);
+        next.mBufferPoint = mBufferPoint;
+        next.mLockLand = mLockLand;
+        next.mShowFullAnimation = mShowFullAnimation;
+        next.mIsOnlyRotateLand = mIsOnlyRotateLand;
+        next.mIsTouchWiget = mIsTouchWiget;
+        next.mThumbPlay = mThumbPlay;
+        next.isShowDragProgressTextOnSeekBar = isShowDragProgressTextOnSeekBar;
+        next.mNeedLockFull = mNeedLockFull;
+        next.mLockClickListener = mLockClickListener;
+        next.mGsyStateUiListener = mGsyStateUiListener;
+        next.mSaveChangeViewTIme = mSaveChangeViewTIme;
+        transferPlaybackTo(next);
+    }
+
+    private static void copyParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to, boolean movingInline) {
         to.mHadPlay = from.mHadPlay;
         to.mPlayTag = from.mPlayTag;
         to.mPlayPosition = from.mPlayPosition;
         to.mEffectFilter = from.mEffectFilter;
         to.mCurrentPosition = from.mCurrentPosition;
         to.mFullPauseBitmap = from.mFullPauseBitmap;
+        if (from != to) from.mFullPauseBitmap = null;
         to.mNeedShowWifiTip = from.mNeedShowWifiTip;
         to.mShrinkImageRes = from.mShrinkImageRes;
         to.mEnlargeImageRes = from.mEnlargeImageRes;
@@ -243,7 +338,6 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         to.mShowPauseCover = from.mShowPauseCover;
         to.mDismissControlTime = from.mDismissControlTime;
         to.mSeekRatio = from.mSeekRatio;
-        to.mNetChanged = from.mNetChanged;
         to.mNetSate = from.mNetSate;
         to.mRotateViewAuto = from.mRotateViewAuto;
         to.mRotateWithSystem = from.mRotateWithSystem;
@@ -255,8 +349,9 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         to.mHadPrepared = from.mHadPrepared;
         to.mSurfaceErrorPlay = from.mSurfaceErrorPlay;
         to.mStartAfterPrepared = from.mStartAfterPrepared;
-        to.mPauseBeforePrepared = from.mPauseBeforePrepared;
         to.mReleaseWhenLossAudio = from.mReleaseWhenLossAudio;
+        to.mPauseWhenAudioDucked = from.mPauseWhenAudioDucked;
+        to.mHideKey = from.mHideKey;
         to.mVideoAllCallBack = from.mVideoAllCallBack;
         to.mRotateViewAuto = from.mRotateViewAuto;
         to.mActionBar = from.mActionBar;
@@ -264,12 +359,25 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         to.mAutoFullWithSize = from.mAutoFullWithSize;
         to.mOverrideExtension = from.mOverrideExtension;
         to.mNeedOrientationUtils = from.mNeedOrientationUtils;
-        if (from.mSetUpLazy) {
+        if (movingInline) {
+            to.clearStagedHeaders();
+            to.mOriginUrl = from.mOriginUrl;
+            to.mUrl = from.mUrl;
+            to.mCache = from.mCache;
+            to.mCachePath = from.mCachePath;
+            to.mMapHeadData = copyHeaders(from.mMapHeadData);
+            to.mTitle = from.mTitle;
+            to.mSetUpLazy = from.mSetUpLazy;
+            to.sourceAccepted();
+        } else if (from.mSetUpLazy) {
             to.setUpLazy(from.mOriginUrl, from.mCache, from.mCachePath, from.mMapHeadData, from.mTitle);
             to.mUrl = from.mUrl;
         } else {
             to.setUp(from.mOriginUrl, from.mCache, from.mCachePath, from.mMapHeadData, from.mTitle);
         }
+        to.inheritRenderConfig(from);
+        to.mPauseBeforePrepared = from.mPauseBeforePrepared;
+        to.mNetChanged = from.mNetChanged;
         to.setLooping(from.isLooping());
         to.setIsTouchWigetFull(from.mIsTouchWigetFull);
         to.setSpeed(from.getSpeed(), from.mSoundTouch, false);
@@ -296,22 +404,9 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      * 全屏的暂停返回的时候返回页面不黑色
      */
     private void pauseFullBackCoverLogic(GSYBaseVideoPlayer gsyVideoPlayer) {
-        //如果是暂停状态
-        if (gsyVideoPlayer.mCurrentState == GSYVideoPlayer.CURRENT_STATE_PAUSE
-            && gsyVideoPlayer.mTextureView != null && mShowPauseCover) {
-            //全屏的位图还在，说明没播放，直接用原来的
-            if (gsyVideoPlayer.mFullPauseBitmap != null
-                && !gsyVideoPlayer.mFullPauseBitmap.isRecycled() && mShowPauseCover) {
-                mFullPauseBitmap = gsyVideoPlayer.mFullPauseBitmap;
-            } else if (mShowPauseCover) {
-                //不在了说明已经播放过，还是暂停的话，我们拿回来就好
-                try {
-                    gsyVideoPlayer.initCover();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                    mFullPauseBitmap = null;
-                }
-            }
+        // 暂停图留在当前输出直到 cloneParams 一次性交接，避免转场期间两个宿主同时回收。
+        if (gsyVideoPlayer.mCurrentState == CURRENT_STATE_PAUSE && gsyVideoPlayer.mTextureView != null) {
+            gsyVideoPlayer.updatePauseCover();
         }
     }
 
@@ -341,6 +436,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
             mInnerHandler.postDelayed(new Runnable() {
                 @Override
                 public void run() {
+                    if (gsyVideoPlayer.getParent() != frameLayout || frameLayout.getParent() == null) return;
                     //autoFull模式下，非横屏视频视频不横屏，并且不自动旋转
                     if (!isVertical && isLockLand && mOrientationUtils != null && mOrientationUtils.getIsLand() != 1) {
                         // ------- ！！！如果不需要旋转屏幕，可以不调用！！！-------
@@ -362,11 +458,13 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         }
 
 
+        FullscreenWindow entering = fullscreenWindow;
+        mIfCurrentIsFullscreen = true;
         if (mVideoAllCallBack != null) {
             Debuger.printfError("onEnterFullscreen");
             mVideoAllCallBack.onEnterFullscreen(mOriginUrl, mTitle, gsyVideoPlayer);
         }
-        mIfCurrentIsFullscreen = true;
+        if (entering != fullscreenWindow) return;
 
         checkoutState();
 
@@ -378,35 +476,39 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      */
     protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
 
-        mCurrentState = getGSYVideoManager().getLastState();
+        boolean movedOutput = false;
+        FullscreenWindow window = fullscreenWindow;
+        if (window == null || (gsyVideoPlayer != null && window.clone != gsyVideoPlayer)) return;
+        if (gsyVideoPlayer == null && getGSYVideoManager().lastListener() != this) {
+            window.finish();
+            return;
+        }
         if (gsyVideoPlayer != null) {
+            if (getGSYVideoManager().listener() != gsyVideoPlayer || getGSYVideoManager().lastListener() != this) {
+                if (oldF != null && oldF.getParent() instanceof ViewGroup) {
+                    gsyVideoPlayer.releaseRenderView();
+                    vp.removeView((ViewGroup) oldF.getParent());
+                }
+                window.finish();
+                return;
+            }
             cloneParams(gsyVideoPlayer, this);
+            gsyVideoPlayer.transferPlaybackTo(this);
+            movedOutput = transferWindowOutput(gsyVideoPlayer, this);
         }
         if (oldF != null && oldF.getParent() != null) {
             ViewGroup viewGroup = (ViewGroup) oldF.getParent();
             vp.removeView(viewGroup);
         }
-        if (mCurrentState != CURRENT_STATE_NORMAL
-            || mCurrentState != CURRENT_STATE_AUTO_COMPLETE) {
-            createNetWorkState();
-        }
         getGSYVideoManager().setListener(getGSYVideoManager().lastListener());
         getGSYVideoManager().setLastListener(null);
+        updateWindowAudio();
         setStateAndUi(mCurrentState);
-        addTextureView();
+        if (!movedOutput && shouldRestoreRenderView(mCurrentState)) {
+            addTextureView();
+        }
         mSaveChangeViewTIme = System.currentTimeMillis();
-        if (mVideoAllCallBack != null) {
-            Debuger.printfError("onQuitFullscreen");
-            mVideoAllCallBack.onQuitFullscreen(mOriginUrl, mTitle, this);
-        }
-        mIfCurrentIsFullscreen = false;
-        if (mHideKey) {
-            showNavKey(mContext, mSystemUiVisibility);
-        }
-        showSupportActionBar(mContext, mActionBar, mStatusBar);
-        if (getFullscreenButton() != null) {
-            getFullscreenButton().setImageResource(getEnlargeImageRes());
-        }
+        window.finish();
     }
 
 
@@ -415,9 +517,9 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      */
     @SuppressWarnings("ResourceType")
     protected void clearFullscreenLayout() {
-        if (!mFullAnimEnd) {
-            return;
-        }
+        final FullscreenWindow window = fullscreenWindow;
+        if (window == null || window.exiting || !mFullAnimEnd) return;
+        window.exiting = true;
         mIfCurrentIsFullscreen = false;
         int delay = 0;
         // ------- ！！！如果不需要旋转屏幕，可以不调用！！！-------
@@ -446,7 +548,9 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         mInnerHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                backToNormal();
+                if (fullscreenWindow != window) return;
+                if (oldF == vp.findViewById(getFullId())) backToNormal();
+                else window.finish();
             }
         }, delay);
 
@@ -461,6 +565,8 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         final ViewGroup vp = getViewGroup();
 
         final View oldF = vp.findViewById(getFullId());
+        final FullscreenWindow window = fullscreenWindow;
+        if (window == null) return;
         final GSYVideoPlayer gsyVideoPlayer;
         if (oldF != null) {
             gsyVideoPlayer = (GSYVideoPlayer) oldF;
@@ -480,7 +586,9 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
                 mInnerHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
+                        if (fullscreenWindow != window) return;
+                        if (oldF == vp.findViewById(getFullId())) resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
+                        else window.finish();
                     }
                 }, 400);
             } else {
@@ -492,17 +600,11 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         }
     }
 
-    protected Runnable mCheckoutTask = new Runnable() {
-        @Override
-        public void run() {
-            GSYVideoPlayer gsyVideoPlayer = getFullWindowPlayer();
-            if (gsyVideoPlayer != null
-                && gsyVideoPlayer.mCurrentState != mCurrentState) {
-                if (gsyVideoPlayer.mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START
-                    && mCurrentState != CURRENT_STATE_PREPAREING) {
-                    gsyVideoPlayer.setStateAndUi(mCurrentState);
-                }
-            }
+    // 15.0.0 之后：克隆后只刷新当前输出。旧窗口的状态不能覆盖已收到的缓冲事件。
+    protected Runnable mCheckoutTask = () -> {
+        GSYVideoPlayer full = getFullWindowPlayer();
+        if (full != null && full.isCurrentMediaListener() && full.mSubtitleController != null) {
+            full.mSubtitleController.refreshPlaybackClock();
         }
     };
 
@@ -510,8 +612,8 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      * 检查状态
      */
     protected void checkoutState() {
-        removeCallbacks(mCheckoutTask);
-        mInnerHandler.postDelayed(mCheckoutTask, 500);
+        mInnerHandler.removeCallbacks(mCheckoutTask);
+        mInnerHandler.post(mCheckoutTask);
     }
 
     /**
@@ -636,7 +738,17 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
     public GSYBaseVideoPlayer startWindowFullscreen(final Context context, final boolean actionBar, final boolean statusBar) {
 
 
-        mSystemUiVisibility = CommonUtil.getActivityNestWrapper(context).getWindow().getDecorView().getSystemUiVisibility();
+        final ViewGroup vp = getViewGroup();
+        View previous = vp.findViewById(getFullId());
+        if (previous instanceof GSYBaseVideoPlayer) {
+            GSYBaseVideoPlayer old = (GSYBaseVideoPlayer) previous;
+            if (fullscreenWindow != null && old == fullscreenWindow.clone) return old;
+            old.release();
+            if (vp.findViewById(getFullId()) != null) return null;
+        }
+        final FullscreenWindow window = new FullscreenWindow(context, actionBar, statusBar);
+        fullscreenWindow = window;
+        mSystemUiVisibility = window.visibility;
 
         hideSupportActionBar(context, actionBar, statusBar);
 
@@ -652,16 +764,8 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
 
         mListItemSize = new int[2];
 
-        final ViewGroup vp = getViewGroup();
-
-        removeVideo(vp, getFullId());
-
         //处理暂停的逻辑
         pauseFullCoverLogic();
-
-        if (mTextureViewContainer.getChildCount() > 0) {
-            mTextureViewContainer.removeAllViews();
-        }
 
         saveLocationStatus(context, statusBar, actionBar);
 
@@ -688,11 +792,14 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
                 gsyVideoPlayer = constructor.newInstance(mContext, true);
             }
 
+            window.clone = gsyVideoPlayer;
+            gsyVideoPlayer.fullscreenWindow = window;
             gsyVideoPlayer.setId(getFullId());
             gsyVideoPlayer.setIfCurrentIsFullscreen(true);
             gsyVideoPlayer.setVideoAllCallBack(mVideoAllCallBack);
 
             cloneParams(this, gsyVideoPlayer);
+            boolean movedOutput = transferWindowOutput(this, gsyVideoPlayer);
 
             if (gsyVideoPlayer.getFullscreenButton() != null) {
                 gsyVideoPlayer.getFullscreenButton().setImageResource(getShrinkImageRes());
@@ -726,6 +833,11 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
             final FrameLayout frameLayout = new FrameLayout(context);
             frameLayout.setBackgroundColor(Color.BLACK);
 
+            // 无动画分支会同步进入业务回调，它也必须看到已经接管的全屏宿主。
+            transferPlaybackTo(gsyVideoPlayer);
+            getGSYVideoManager().setLastListener(this);
+            getGSYVideoManager().setListener(gsyVideoPlayer);
+            gsyVideoPlayer.updateWindowAudio();
             if (mShowFullAnimation) {
                 mFullAnimEnd = false;
                 LayoutParams lp = new LayoutParams(getWidth(), getHeight());
@@ -735,6 +847,11 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
                 mInnerHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
+                        if (fullscreenWindow != window) return;
+                        if (frameLayout.getParent() != vp || getGSYVideoManager().listener() != gsyVideoPlayer) {
+                            gsyVideoPlayer.release();
+                            return;
+                        }
                         TransitionManager.beginDelayedTransition(vp);
                         resolveFullVideoShow(context, gsyVideoPlayer, frameLayout);
                         mFullAnimEnd = true;
@@ -749,16 +866,15 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
                 resolveFullVideoShow(context, gsyVideoPlayer, frameLayout);
             }
 
-            gsyVideoPlayer.addTextureView();
-
+            if (!gsyVideoPlayer.isCurrentMediaListener()) return gsyVideoPlayer;
+            if (!movedOutput) gsyVideoPlayer.addTextureView();
             gsyVideoPlayer.startProgressTimer();
-
-            getGSYVideoManager().setLastListener(this);
-            getGSYVideoManager().setListener(gsyVideoPlayer);
 
             checkoutState();
             return gsyVideoPlayer;
         } catch (Exception e) {
+            if (window.clone != null) window.clone.release();
+            else window.finish();
             e.printStackTrace();
         }
         return null;
@@ -774,10 +890,6 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         final ViewGroup vp = getViewGroup();
 
         removeVideo(vp, getSmallId());
-
-        if (mTextureViewContainer.getChildCount() > 0) {
-            mTextureViewContainer.removeAllViews();
-        }
 
         try {
             Constructor<GSYBaseVideoPlayer> constructor = (Constructor<GSYBaseVideoPlayer>) GSYBaseVideoPlayer.this.getClass().getConstructor(Context.class);
@@ -805,17 +917,21 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
             vp.addView(frameLayout, lpParent);
 
             cloneParams(this, gsyVideoPlayer);
+            boolean movedOutput = transferWindowOutput(this, gsyVideoPlayer);
 
             gsyVideoPlayer.setIsTouchWiget(false);//小窗口不能点击
-
-            gsyVideoPlayer.addTextureView();
+            cancelProgressTimer();
+            transferPlaybackTo(gsyVideoPlayer);
+            getGSYVideoManager().setLastListener(this);
+            getGSYVideoManager().setListener(gsyVideoPlayer);
+            if (!movedOutput) gsyVideoPlayer.addTextureView();
+            gsyVideoPlayer.startProgressTimer();
+            if (gsyVideoPlayer.mSubtitleController != null) gsyVideoPlayer.mSubtitleController.refreshPlaybackClock();
             //隐藏掉所有的弹出状态哟
             gsyVideoPlayer.onClickUiToggle(null);
             gsyVideoPlayer.setVideoAllCallBack(mVideoAllCallBack);
             gsyVideoPlayer.setSmallVideoTextureView(new SmallVideoTouch(gsyVideoPlayer, marginLeft, marginTop));
 
-            getGSYVideoManager().setLastListener(this);
-            getGSYVideoManager().setListener(gsyVideoPlayer);
             if (mVideoAllCallBack != null) {
                 Debuger.printfError("onEnterSmallWidget");
                 mVideoAllCallBack.onEnterSmallWidget(mOriginUrl, mTitle, gsyVideoPlayer);
@@ -835,19 +951,87 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
     public void hideSmallVideo() {
         final ViewGroup vp = getViewGroup();
         GSYVideoPlayer gsyVideoPlayer = (GSYVideoPlayer) vp.findViewById(getSmallId());
-        mCurrentState = getGSYVideoManager().getLastState();
-        if (gsyVideoPlayer != null) {
-            cloneParams(gsyVideoPlayer, this);
+        if (gsyVideoPlayer == null || getGSYVideoManager().listener() != gsyVideoPlayer) return;
+        if (gsyVideoPlayer == this && getGSYVideoManager().lastListener() instanceof GSYBaseVideoPlayer) {
+            ((GSYBaseVideoPlayer) getGSYVideoManager().lastListener()).hideSmallVideo();
+            return;
         }
+        if (getGSYVideoManager().lastListener() != this) return;
+        cloneParams(gsyVideoPlayer, this);
+        gsyVideoPlayer.transferPlaybackTo(this);
+        boolean movedOutput = transferWindowOutput(gsyVideoPlayer, this);
         removeVideo(vp, getSmallId());
         getGSYVideoManager().setListener(getGSYVideoManager().lastListener());
         getGSYVideoManager().setLastListener(null);
         setStateAndUi(mCurrentState);
-        addTextureView();
+        if (!movedOutput && shouldRestoreRenderView(mCurrentState)) {
+            addTextureView();
+        }
         mSaveChangeViewTIme = System.currentTimeMillis();
         if (mVideoAllCallBack != null) {
             Debuger.printfLog("onQuitSmallWidget");
             mVideoAllCallBack.onQuitSmallWidget(mOriginUrl, mTitle, this);
+        }
+    }
+
+    private static boolean shouldRestoreRenderView(int state) {
+        return state == CURRENT_STATE_PREPAREING
+            || state == CURRENT_STATE_PLAYING
+            || state == CURRENT_STATE_PAUSE
+            || state == CURRENT_STATE_PLAYING_BUFFERING_START;
+    }
+
+    @Override
+    public void release() {
+        FullscreenWindow window = fullscreenWindow;
+        if (window != null && window.clone != null && window.clone != this) {
+            super.release();
+            if (fullscreenWindow == window) window.clone.release();
+            return;
+        }
+        if (getGSYVideoManager() != null
+            && getGSYVideoManager().lastListener() == this
+            && getGSYVideoManager().listener() instanceof GSYBaseVideoPlayer
+            && getGSYVideoManager().listener() != this) {
+            GSYBaseVideoPlayer activeClone = (GSYBaseVideoPlayer) getGSYVideoManager().listener();
+            releaseOrientation();
+            activeClone.release();
+            if (getGSYVideoManager().lastListener() == this) {
+                getGSYVideoManager().setLastListener(null);
+            }
+        }
+        if (getId() == getFullId() || getId() == getSmallId()) {
+            releaseOrientation();
+            removeFromContentParent();
+        }
+        if (window != null) {
+            if (getGSYVideoManager().listener() == this) getGSYVideoManager().setLastListener(null);
+            window.finish();
+        }
+        super.release();
+    }
+
+    private void releaseOrientation() {
+        if (mOrientationUtils != null) {
+            mOrientationUtils.setEnable(false);
+            mOrientationUtils.releaseListener();
+            mOrientationUtils = null;
+        }
+    }
+
+    private void removeFromContentParent() {
+        if (!(getParent() instanceof ViewGroup)) return;
+        ViewGroup wrapper = (ViewGroup) getParent();
+        Activity activity = CommonUtil.scanForActivity(getContext());
+        if (activity != null) {
+            ViewGroup content = activity.findViewById(Window.ID_ANDROID_CONTENT);
+            if (content != null && wrapper.getParent() == content) {
+                content.removeView(wrapper);
+                return;
+            }
+        }
+        if (wrapper.getParent() instanceof ViewGroup) {
+            ((ViewGroup) wrapper.getParent()).removeView(wrapper);
         }
     }
 
@@ -1064,7 +1248,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
                 mInnerHandler.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        gsyVideoPlayer.getCurrentPlayer().autoAdaptation();
+                        if (gsyVideoPlayer.isCurrentMediaListener()) gsyVideoPlayer.autoAdaptation();
                     }
                 }, 100);
             }

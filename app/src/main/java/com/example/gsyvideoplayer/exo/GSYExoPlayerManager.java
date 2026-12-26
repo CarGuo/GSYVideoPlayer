@@ -14,19 +14,19 @@ import androidx.media3.exoplayer.video.PlaceholderSurface;
 import com.shuyu.gsyvideoplayer.cache.ICacheManager;
 import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
 
 import java.util.List;
 
-import tv.danmaku.ijk.media.exo2.IjkExo2MediaPlayer;
 import tv.danmaku.ijk.media.player.IMediaPlayer;
 
 /**
  * Created by guoshuyu on 2018/5/16.
  * 自定义player管理器，装载自定义exo player，实现无缝切换效果
  */
-public class GSYExoPlayerManager extends BasePlayerManager {
+public class GSYExoPlayerManager extends BasePlayerManager.WithVolume {
     private static final String SURFACE_CONTROL_NAME = "surfacedemo";
+
+    private Context appContext;
 
     private GSYExo2MediaPlayer mediaPlayer;
 
@@ -43,65 +43,78 @@ public class GSYExoPlayerManager extends BasePlayerManager {
 
     @Override
     public void initVideoPlayer(Context context, Message msg, List<VideoOptionModel> optionModelList, ICacheManager cacheManager) {
+        this.appContext = context.getApplicationContext();
         mediaPlayer = new GSYExo2MediaPlayer(context);
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        if (dummySurface == null) {
-            dummySurface = PlaceholderSurface.newInstanceV17(context, false);
-        }
         try {
-            mediaPlayer.setLooping(((GSYExoModel) msg.obj).isLooping());
-
-            mediaPlayer.setOverrideExtension(((GSYExoModel) msg.obj).getOverrideExtension());
-            mediaPlayer.setDataSource(((GSYExoModel) msg.obj).getUrls(), ((GSYExoModel) msg.obj).getMapHeadData(), ((GSYExoModel) msg.obj).index, ((GSYExoModel) msg.obj).isCache());
-            //很遗憾，EXO2的setSpeed只能在播放前生效
-            if (((GSYExoModel) msg.obj).getSpeed() != 1 && ((GSYExoModel) msg.obj).getSpeed() > 0) {
-                mediaPlayer.setSpeed(((GSYExoModel) msg.obj).getSpeed(), 1);
+            // 16.0.0: setDataSource 立即为每个条目创建 MediaSource，目录及请求选项必须先就位。
+            GSYExoModel model = (GSYExoModel) msg.obj;
+            mediaPlayer.setLooping(model.isLooping());
+            mediaPlayer.setOverrideExtension(model.getOverrideExtension());
+            mediaPlayer.setCacheDir(model.getCachePath());
+            mediaPlayer.setCache(model.isCache());
+            mediaPlayer.setPreview(model.getMapHeadData() != null && !model.getMapHeadData().isEmpty());
+            mediaPlayer.setDataSource(model.getUrls(), model.getMapHeadData(), model.index, model.isCache());
+            if (model.getSpeed() != 1 && model.getSpeed() > 0) {
+                mediaPlayer.setSpeed(model.getSpeed(), 1);
             }
 
-            surfaceControl =
-                new SurfaceControl.Builder()
-                    .setName(SURFACE_CONTROL_NAME)
-                    .setBufferSize(/* width= */ 0, /* height= */ 0)
-                    .build();
-            Surface videoSurface = new Surface(surfaceControl);
-            mediaPlayer.setSurface(videoSurface);
-        } catch (Exception e) {
-            e.printStackTrace();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                surfaceControl = new SurfaceControl.Builder().setName(SURFACE_CONTROL_NAME)
+                    .setBufferSize(0, 0).build();
+                // 15.0.0 之后：成员持有输出直到 release，避免同名局部变量泄漏。
+                videoSurface = new Surface(surfaceControl);
+                mediaPlayer.setSurface(videoSurface);
+            }
+        } catch (Exception failure) {
+            throw new IllegalStateException("Exo playlist initialization failed", failure);
+        }
+        initSuccess((GSYExoModel) msg.obj);
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    static final class Output {
+        final SurfaceControl parent;
+        final int width;
+        final int height;
+
+        Output(SurfaceView view) {
+            parent = view.getSurfaceControl();
+            width = view.getWidth();
+            height = view.getHeight();
         }
     }
 
     @Override
     public void showDisplay(Message msg) {
-        if (mediaPlayer == null) {
-            return;
-        }
-        if (msg.obj == null) {
+        if (mediaPlayer == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && msg.obj instanceof Output) {
+            Output output = (Output) msg.obj;
+            if (output.parent == null || !output.parent.isValid()) return;
+            mediaPlayer.setSurface(videoSurface);
+            reparent(output);
+        } else if (msg.obj == null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && surfaceControl != null) reparent(null);
+            if (dummySurface == null && appContext != null) {
+                try {
+                    dummySurface = PlaceholderSurface.newInstanceV17(appContext, false);
+                } catch (RuntimeException unavailable) {
+                    dummySurface = null;
+                }
+            }
             mediaPlayer.setSurface(dummySurface);
         } else {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && msg.obj instanceof SurfaceView) {
-                reparent((SurfaceView) msg.obj);
-            } else {
-                Surface holder = (Surface) msg.obj;
-                surface = holder;
-                mediaPlayer.setSurface(holder);
-            }
+            surface = (Surface) msg.obj;
+            mediaPlayer.setSurface(surface);
         }
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.Q)
-    private void reparent(SurfaceView surfaceView) {
-        if (surfaceView == null) {
-            new SurfaceControl.Transaction()
-                .reparent(surfaceControl, /* newParent= */ null)
-                .setBufferSize(surfaceControl, /* w= */ 0, /* h= */ 0)
-                .setVisibility(surfaceControl, /* visible= */ false)
-                .apply();
-        } else {
-            SurfaceControl newParentSurfaceControl = surfaceView.getSurfaceControl();
-            new SurfaceControl.Transaction()
-                .reparent(surfaceControl, newParentSurfaceControl)
-                .setBufferSize(surfaceControl, surfaceView.getWidth(), surfaceView.getHeight())
-                .setVisibility(surfaceControl, /* visible= */ true)
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private void reparent(Output output) {
+        try (SurfaceControl.Transaction transaction = new SurfaceControl.Transaction()) {
+            transaction.reparent(surfaceControl, output == null ? null : output.parent)
+                .setBufferSize(surfaceControl, output == null ? 0 : output.width, output == null ? 0 : output.height)
+                .setVisibility(surfaceControl, output != null)
                 .apply();
         }
     }
@@ -120,24 +133,6 @@ public class GSYExoPlayerManager extends BasePlayerManager {
     }
 
     @Override
-    public void setNeedMute(boolean needMute) {
-        if (mediaPlayer != null) {
-            if (needMute) {
-                mediaPlayer.setVolume(0, 0);
-            } else {
-                mediaPlayer.setVolume(1, 1);
-            }
-        }
-    }
-
-    @Override
-    public void setVolume(float left, float right) {
-        if (mediaPlayer != null) {
-            mediaPlayer.setVolume(left, right);
-        }
-    }
-
-    @Override
     public void releaseSurface() {
         if (surface != null) {
             //surface.release();
@@ -145,28 +140,11 @@ public class GSYExoPlayerManager extends BasePlayerManager {
         }
     }
 
-    /**
-     * 测试异步释放
-     */
     @Override
     public void release() {
         if (mediaPlayer != null) {
-            final IjkExo2MediaPlayer mm = mediaPlayer;
-            /// todo 测试异步，可能会收到警告
-            /// todo Player is accessed on the wrong thread. See https://exoplayer.dev/issues/player-accessed-on-wrong-thread
-            /*new Thread(
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            mm.setSurface(null);
-                            mm.release();
-
-                        }
-
-                    }
-            ).start();*/
-            mm.setSurface(null);
-            mm.release();
+            mediaPlayer.setSurface(null);
+            mediaPlayer.release();
             mediaPlayer = null;
         }
         if (dummySurface != null) {
@@ -174,7 +152,7 @@ public class GSYExoPlayerManager extends BasePlayerManager {
             dummySurface = null;
         }
 
-        if (surfaceControl != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && surfaceControl != null) {
             surfaceControl.release();
             surfaceControl = null;
         }
@@ -231,7 +209,7 @@ public class GSYExoPlayerManager extends BasePlayerManager {
 
     @Override
     public void setSpeedPlaying(float speed, boolean soundTouch) {
-
+        setSpeed(speed, soundTouch);
     }
 
     @Override
@@ -269,6 +247,11 @@ public class GSYExoPlayerManager extends BasePlayerManager {
             return mediaPlayer.getVideoHeight();
         }
         return 0;
+    }
+
+    @Override
+    public boolean isActuallyPlaying() {
+        return mediaPlayer != null && mediaPlayer.isActuallyPlaying();
     }
 
     @Override

@@ -49,8 +49,14 @@ public class RecyclerItemViewHolder extends RecyclerItemBaseHolder {
         listItemBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                // 16.0.0：已回收的行不能重新发起播放，只重绑原播放行和新播放行。
+                if (getBindingAdapterPosition() != position) return;
+                int previous = smallVideoHelper.getPlayPosition();
                 smallVideoHelper.setPlayPositionAndTag(position, TAG);
-                getRecyclerBaseAdapter().notifyDataSetChanged();
+                if (previous != position && previous >= 0 && previous < getRecyclerBaseAdapter().getItemCount()) {
+                    getRecyclerBaseAdapter().notifyItemChanged(previous, TAG);
+                }
+                getRecyclerBaseAdapter().notifyItemChanged(position, TAG);
                 //listVideoUtil.setLoop(true);
                 String url;
                 if (position % 2 == 0) {

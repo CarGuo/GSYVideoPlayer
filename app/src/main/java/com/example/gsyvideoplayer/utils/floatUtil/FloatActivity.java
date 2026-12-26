@@ -4,10 +4,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
+import android.content.ActivityNotFoundException;
+import android.provider.Settings;
 import android.os.Bundle;
-
-import androidx.annotation.RequiresApi;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,64 +18,59 @@ import java.util.List;
 
 public class FloatActivity extends Activity {
 
-    private static List<PermissionListener> mPermissionListenerList;
+    // 16.0.0：一次申请只持有未销毁的窗口。结果返回或无法打开系统设置时均清理。
+    private static final List<PermissionListener> listeners = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        if (Build.VERSION.SDK_INT >= 23){
-            requestAlertWindowPermission();
+        if (listeners.isEmpty()) {
+            finish();
+        } else if (savedInstanceState == null) {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            try {
+                startActivityForResult(intent, 1);
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                deliver(false);
+                finish();
+            }
         }
     }
 
-    @RequiresApi(api = 23)
-    private void requestAlertWindowPermission() {
-        Intent intent = new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION");
-        intent.setData(Uri.parse("package:" + getPackageName()));
-        startActivityForResult(intent, 1);
-    }
-
-
-    @RequiresApi(api = 23)
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (Build.VERSION.SDK_INT >= 23){
-            //todo 用23以上编译即可出现canDrawOverlays
-            if (Util.hasPermission(this)) {
-                mPermissionListener.onSuccess();
-            } else {
-                mPermissionListener.onFail();
-            }
+        if (requestCode == 1) {
+            deliver(Util.hasPermission(this));
+            finish();
         }
-        finish();
     }
 
-    static synchronized void request(Context context, PermissionListener permissionListener) {
-        if (mPermissionListenerList == null) {
-            mPermissionListenerList = new ArrayList<>();
-            mPermissionListener = new PermissionListener() {
-                @Override
-                public void onSuccess() {
-                    for (PermissionListener listener : mPermissionListenerList) {
-                        listener.onSuccess();
-                    }
-                }
-
-                @Override
-                public void onFail() {
-                    for (PermissionListener listener : mPermissionListenerList) {
-                        listener.onFail();
-                    }
-                }
-            };
+    static void request(Context context, PermissionListener listener) {
+        if (listeners.contains(listener)) return;
+        listeners.add(listener);
+        if (listeners.size() == 1) {
             Intent intent = new Intent(context, FloatActivity.class);
             intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            context.startActivity(intent);
+            try {
+                context.startActivity(intent);
+            } catch (ActivityNotFoundException | SecurityException unavailable) {
+                deliver(false);
+            }
         }
-        mPermissionListenerList.add(permissionListener);
     }
 
+    static void cancel(PermissionListener listener) {
+        listeners.remove(listener);
+    }
 
-    private static PermissionListener mPermissionListener;
+    private static void deliver(boolean granted) {
+        List<PermissionListener> waiting = new ArrayList<>(listeners);
+        listeners.clear();
+        for (PermissionListener listener : waiting) {
+            if (granted) listener.onSuccess();
+            else listener.onFail();
+        }
+    }
 }

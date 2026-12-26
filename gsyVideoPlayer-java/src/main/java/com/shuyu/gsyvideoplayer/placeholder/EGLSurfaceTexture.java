@@ -9,18 +9,15 @@ import android.opengl.EGLContext;
 import android.opengl.EGLDisplay;
 import android.opengl.EGLSurface;
 import android.opengl.GLES20;
-import android.os.Build;
 import android.os.Handler;
 import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 import java.lang.annotation.Documented;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /** Generates a {@link SurfaceTexture} using EGL/GLES functions. */
-@RequiresApi(17)
 public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableListener, Runnable {
 
   /** Listener to be called when the texture image on {@link SurfaceTexture} has been updated. */
@@ -60,7 +57,7 @@ public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableL
         EGL14.EGL_ALPHA_SIZE, 8,
         EGL14.EGL_DEPTH_SIZE, 0,
         EGL14.EGL_CONFIG_CAVEAT, EGL14.EGL_NONE,
-        EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+        EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
         EGL14.EGL_NONE
       };
 
@@ -135,10 +132,7 @@ public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableL
       if (context != null) {
         EGL14.eglDestroyContext(display, context);
       }
-      // EGL14.eglReleaseThread could crash before Android K (see [internal: b/11327779]).
-      if (Build.VERSION.SDK_INT >= 19) {
-        EGL14.eglReleaseThread();
-      }
+      EGL14.eglReleaseThread();
       if (display != null && !display.equals(EGL14.EGL_NO_DISPLAY)) {
         // Android is unusual in that it uses a reference-counted EGLDisplay.  So for
         // every eglInitialize() we need an eglTerminate().
@@ -192,6 +186,7 @@ public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableL
     int[] version = new int[2];
     boolean eglInitialized =
         EGL14.eglInitialize(display, version, /* majorOffset= */ 0, version, /* minorOffset= */ 1);
+    if (!eglInitialized) throw new IllegalStateException("eglInitialize failed");
     return display;
   }
 
@@ -209,6 +204,7 @@ public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableL
             numConfigs,
             /* num_configOffset= */ 0);
 
+    if (!success || numConfigs[0] == 0) throw new IllegalStateException("No EGL pbuffer config");
     return configs[0];
   }
 
@@ -230,6 +226,7 @@ public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableL
     EGLContext context =
         EGL14.eglCreateContext(
             display, config, android.opengl.EGL14.EGL_NO_CONTEXT, glAttributes, 0);
+    if (EGL14.EGL_NO_CONTEXT.equals(context)) throw new IllegalStateException("eglCreateContext failed");
     return context;
   }
 
@@ -266,6 +263,10 @@ public final class EGLSurfaceTexture implements SurfaceTexture.OnFrameAvailableL
 
     boolean eglMadeCurrent =
         EGL14.eglMakeCurrent(display, /* draw= */ surface, /* read= */ surface, context);
+    if (!eglMadeCurrent) {
+      if (surface != null && !surface.equals(EGL14.EGL_NO_SURFACE)) EGL14.eglDestroySurface(display, surface);
+      throw new IllegalStateException("eglMakeCurrent failed");
+    }
     return surface;
   }
 

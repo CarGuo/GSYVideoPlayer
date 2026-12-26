@@ -4,15 +4,6 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
-    buildscript {
-        repositories {
-            google()
-            mavenCentral()
-        }
-        dependencies {
-            classpath("com.android.tools:r8:9.4.14")
-        }
-    }
 }
 
 include ":app",
@@ -31,3 +22,14 @@ include ":app",
     ":gsyVideoPlayer-base",
     ":gsyVideoPlayer-aliplay",
     ":gsyVideoPlayer-compose"
+
+// Post-15.0.0: independent application, no demo keep rules or publication plugins.
+// 16.0.0: skip on JitPack so library-only builds do not configure/shrink test apps.
+if (!System.getenv("JITPACK")) {
+    // 16.0.0: a task that changes output directories can remove its previous APK as stale.
+    // Keep each isolated consumer's Gradle task identity stable across incremental builds.
+    def consumer = providers.gradleProperty("gsyComposeSmoke").isPresent() ? ":r8-compose-smoke" :
+            providers.gradleProperty("gsyPlaybackLab").isPresent() ? ":r8-playback-lab" : ":r8-consumer"
+    include consumer
+    project(consumer).projectDir = file("tests/r8-consumer")
+}

@@ -8,7 +8,7 @@
 def extractPermissionsFromManifest(File manifestFile) {
     def permissions = []
     try {
-        def manifest = new XmlSlurper().parse(manifestFile)
+        def manifest = new groovy.xml.XmlSlurper().parse(manifestFile)
 
         // 提取 uses-permission
         manifest.'uses-permission'.each { perm ->

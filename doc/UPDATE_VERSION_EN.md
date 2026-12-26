@@ -2,6 +2,72 @@
 
 **[Click to see the Chinese version](UPDATE_VERSION.md)**
 
+### v16.0.0 (2026-12-26)
+
+The `16.0.0` working tree builds on `v15.0.0` (`9d37a8f8`). Check repository availability before adopting the coordinates and review the migration notes below.
+
+#### Key refactoring & fixes
+
+- Replace IJK, SDL and FFmpeg together on all three ABIs. The [patched native bundle](IJK_FFMPEG6_NATIVE.md) retains FFmpeg n6.1.7 and OpenSSL 3.5.10, shortens excessive waits at loop boundaries and fixes integer overflow in SoundTouch.
+- On Android 8.0 and later, visible hardware-accelerated views with the system backend and stock TextureView bind the video output before playback starts. Adding video after starting audio could cause an implicit seek followed by repeated late frames. Audio-only hosts can still start without a video surface.
+- Hosts receive availability for a pre-bound output after it has a nonempty layout. Opening fullscreen in the playing callback transfers the initial seek and network listener to the same session in its new window. Release or source changes invalidate the old callbacks.
+- The system player can move its existing TextureView buffer queue between windows. A recreated SurfaceView still binds its output again. Permanent audio focus loss follows the current owner of the same playback.
+- Detail and list ads check content ownership, manual pause and fullscreen state on foreground return. Delayed ad requests expire when a row is reused.
+- Direct reuse of an older proxy instance rechecks the URL, headers and directory. Media3 prefetch uses one header snapshot for the cache key and HTTP request.
+
+
+1. **`PlaybackSession` & read-only snapshots (S01–S14)**
+   - Every `prepare` owns a dedicated `PlaybackSession` that freezes factories, headers, options, speed, and MediaCodec flags.
+   - Added `GSYVideoBaseManager.getPlaybackSnapshot()` and Compose `controller.playbackSnapshot` exposing `sessionId`, `attemptId`, `outputId`, `playRound`, `seekId`, `eventSeq`, `phase`, `playRequested`, `suppressions`, `actualPlaying`, `waitingFor`, `totalWaitingMs`, and `hardwareDecoderObserved` (no URLs or headers).
+   - Added paired per-manager `GSYVideoManager.instance().setPlaybackFactories(playerClass, cacheClass)` (`null, null` restores globals). Active sessions are isolated from global mutations and neighboring list-item bindings.
+   - A seek has its own `seekId`. Backends without numbered callbacks serialize seeks and coalesce intermediate targets. Replay advances `playRound`. Wait for `releaseMediaPlayer(callback)` to confirm release before quitting a custom thread. Queue failure reports `-193` without releasing an engine from a foreign thread.
+   - The builder checks candidate list identity before applying it. Compose starts accepted media only and retains the last request during a window transition. Release or source replacement in a click callback cancels that action. A speed change issues one backend command.
+2. **Multi-engine & Cast contracts (E01–E07, T01–T04)**
+   - Media3 (`IjkExo2MediaPlayer`) decouples `onPlaybackStateChanged` from `onPlayWhenReadyChanged(playWhenReady, reason)` so focus loss or remote reasons are no longer reported as buffering or completion.
+   - `Exo2PlayerManager` and `AliPlayerManager` forward `setSpeedPlaying` to `setSpeed`; `Exo2PlayerManager` allocates `PlaceholderSurface` lazily; `AliMediaPlayer.seekTo` clamps out-of-range targets or notifies completion instead of dropping silently.
+   - `getNetSpeed()` is uniformly reported in **B/s** across all engines (Media3 measures per-instance network transfer; System samples UID RX bytes).
+   - Discovery callbacks belong to one scan. Control writes are serialized. A failed position query cannot invalidate a successful playback status. The demo waits for a confirmed stop and a foreground host before resuming locally. Manual IP selection requires exactly one discovered device.
+3. **Cache, header isolation & offline export (N01–N11)**
+   - Proxy, streaming, and retained downloads move to isolated **`gsy-proxy-v2`**, **`exo-v2`**, and **`gsy-download-v2`** subdirectories, scoped by SHA-256 header fingerprint with `null` keys/values filtered out.
+   - A subscription reuses a healthy writer and can replace a failed one once requests drain. Continuations and direct seeks validate the strong ETag and known length. Chunked 206 responses must match the advertised range. An unknown total requires a later response confirming EOF.
+   - UI-thread `cachePreview` reads memory. Warm cold entries with `probeCacheAsync`. Cleanup or eviction invalidates old callbacks. Stale hits cannot bypass mobile-data confirmation for direct playback or manifests.
+   - Media3 separates playback cache from retained downloads. Run `CacheHelper.inspect` off the UI thread. Export uses one complete copy. Gaps fail offline and trigger a full network read if allowed. MP4 validation checks a video track, sample tables or fragments, and media data before publication.
+   - IJK inspects `content://` descriptors. Files and slices support random access. Pipes use the stream reader with a bounded rewind window. Media3 accepts both `assets://dir/file` and `assets:///dir/file`. For extensionless HLS and DASH, `setOverrideExtension` accepts `m3u8`, `.m3u8`, `mpd` and `.mpd`.
+   - `ListGSYVideoPlayer` drops its queue after accepting a single source, including lazy setup. Rejected requests preserve the queue. Compose clamps positive `seekRelative` offsets before adding them to avoid wrapping to the beginning.
+   - `RawDataSourceProvider` handles both 2-slash and 3-slash `assets://` URIs; `StreamDataSourceProvider` spools into an unlinked disk ring buffer (default 512 MiB).
+4. **Rendering, capture, GIF, subtitles & Compose (R01–R06, U01–U08)**
+   - `createGif` preserves input frames and avoids upscaling. Live capture samples for up to 60 seconds. Each staging file is capped at 64 MiB including the trailer. Oversized frames roll back to the last complete frame. Publishing needs separate space.
+   - `FileUtils.SHOT_WRITER` and `GSYSurfaceView.COPIER` use `corePoolSize=1` with `allowCoreThreadTimeOut(true)` to prevent spurious `RejectedExecutionException`.
+   - `GSYSubtitleController` schedules via media-clock boundary lookup (16ms floor); `GSYSubtitleLoader` supports `assets://` / `file:///android_asset/` and strips custom headers across cross-origin redirects (4 MiB / 100k cue limits).
+   - Compose detachment pauses inline playback and retains the host for disposal. The original and fullscreen views share an entry record so normal exit and release during animation restore system bars once and remove the overlay.
+5. **R8 Full Mode, toolchain & dependency isolation (B01–B08)**
+   - Minimal `consumer-rules.pro` bundled in AARs (including `IjkMediaException` and `FFmpegApi` JNI rules, and `-keepclassmembers` for `IPlayerManager` / `ICacheManager` so unused backends can be tree-shaken).
+   - Gradle `9.6.0`, AGP `9.5.3`, Kotlin `2.2.10` and R8 `9.5.29`. `gsyvideoplayer-exo2` brings in `media3-cast` at runtime with Cast Framework 22.1.0. Apps importing Google Cast APIs must declare their own SDK dependency. See [verification](DEVELOPMENT_EN.md).
+
+#### Breaking changes & migration guide
+
+| Area | Legacy usage (≤ 15.0.0) | 16.0.0 migration |
+|---|---|---|
+| **Headers & accounts** | Global headers or changing headers after setup | Supply headers before each setup, even for the same URL. A rejected plain View setup retains staged headers only for a retry at that URL. Explicit, lazy, Builder and playlist calls own their headers, including an empty set. Compose consumes `setHeaders` once. |
+| **IJK network recovery** | The hook could grant repeated retries. Truncation could trigger a replay. | A terminal read error stops even a looping stream. Use `ijkhttphook:` with stable, range-capable media and a strong ETag. The default callback allows one eligible retry per player. Explicit FFmpeg reconnect options take precedence. Configure a timeout and handle errors. See [recovery checks](../tests/r8-consumer/DEVICE.md). |
+| **IJK initialization** | Casting the callback argument directly | The IJK init callback now tracks channel levels through a proxy. Change volume through its `player.setVolume` or `IPlayerManager.setVolume`. Use `IPlayerInitSuccessListener.unwrap(player)` for IJK-specific methods, or register `IPlayerInitSuccessListener.withRawPlayer(oldListener)` for existing casts. Direct native volume writes after unwrapping cannot be read back. |
+| **Quality change** | Assuming only the active engine invokes the initializer | A candidate from `tmpInstance` follows changes to its source initializer until it sets its own listener (including null) or takes over. After handoff it keeps that registration. Use the callback argument to identify the engine during preparation. |
+| **Google Cast** | Importing Cast classes through the aggregate | For Media3 Cast, add `implementation("androidx.media3:media3-cast:1.10.1")`. Cast Framework 22.1.0 contains Kotlin 2.1 metadata, so select a compatible compiler for direct use. The separate DLNA module is unaffected. |
+| **Compose output handoff** | Reconfiguring the same video on return from detail | Keep one controller and move `GSYPlayerSurface`. Call `setUp` when the media changes. User pause remains distinct from host suspension. |
+| **Cache directories** | `video-cache/`, `exo/` | On the UI thread `clearAllDefaultCache(context)` asynchronously clears identifiable entries for the selected backend. Unknown files and independent downloads are retained. Upgrade Java and proxy modules together |
+| **Lifecycle pause/resume** | `GSYVideoManager.onPause()` / `onResume()` | For Activities not extending `GSYBaseActivityDetail`, migrate to `player.getCurrentPlayer().onHostPause()` / `onHostResume()` to preserve manual pauses |
+| **Audio focus CanDuck** | No-op | Built-in players multiply the requested channel levels by 0.2. Use `IPlayerManager.setVolume` so changes during mute or ducking survive focus gain. Players without tracked gain, custom initializers with unknown levels and `setPauseWhenAudioDucked(true)` use pause. |
+| **Mute** | Shared mute for list items | Use `setMuteWhenInline(true)` for lists, `setSessionMuted(true)` after prepare for the current session and `setNeedMute` for a persistent preference |
+| **Custom `IjkExo2MediaPlayer`** | Overriding `prepareAsyncInternal()` | Override `createTrackSelector()` / `bindMediaSource(ExoPlayer)` instead |
+| **Custom `GSYVideoView`** | Overriding `startPrepare()` | Override `prepareSource(GSYVideoViewBridge, Map)` instead |
+| **Custom `GSYVideoBaseManager`** | Calling `playerManager.xxx()` directly | Use `setDisplayOutput(Surface, Object)`, `executePlayerCommand(...)`, and `postSourceEvent(...)`; `HANDLER_PREPARE` `msg.obj` must be a `GSYModel` |
+| **`ListGSYVideoPlayer` models** | Casting `mUriList.get(pos)` to custom subclass | Override `copyPlaylistItem(GSYVideoModel)` to preserve subclass type/fields |
+| **Media3 export & GIF** | 4-arg `export`; relying on `createGif` to delete inputs | Use 7-arg `Media3CacheExportUtils.export(..., false, callback)` for strict offline export; delete caller-owned input frames after `createGif` |
+| **Compose `setCachePath`** | Triggering reload | Takes effect on the next `setUp()`; call before `setUp()` |
+| **3-ABI & RTMP** | Omitting `abiFilters` | `gsyvideoplayer-rtmp` keeps `x86` while `ex_so` ships 3 ABIs; set `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` when using the default bundle |
+
+See [Development & Verification](DEVELOPMENT_EN.md) for detailed test coverage and remaining device validation items.
+
 ### v15.0.0 (2026-12-16)
 
 The IJK backend moves to **FFmpeg n6.1.7 and OpenSSL 3.5.10**. When upgrading from `v14.1.0`, set all GSY modules to `15.0.0`. Java and Compose APIs, backend selection and Android minimum SDKs are unchanged.
@@ -14,7 +80,7 @@ The IJK backend moves to **FFmpeg n6.1.7 and OpenSSL 3.5.10**. When upgrading fr
 
 #### Migration checklist
 
-1. The aggregate includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. For modular integration, choose `ex_so` or the standalone ABIs you need. Remove older copies from the app. Legacy `armeabi`, `x86` and RTMP libraries are unchanged. See the [dependency guide](DEPENDENCIES_EN.md) for size changes and module selection.
+1. The aggregate includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. For modular integration, choose `ex_so` or the standalone ABIs you need. Remove older copies from the app. Legacy `armeabi`, `x86` and RTMP libraries are unchanged. See the [dependency guide](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/DEPENDENCIES_EN.md) for size changes and module selection.
 2. **HLS** playlists without a `.m3u8` or `.m3u` extension should use `Content-Type: application/vnd.apple.mpegurl`. FFmpeg 6 can fail to detect extensionless playlists served as `application/octet-stream`. For HTTPS server authentication, set FORMAT `tls_verify=1` and supply a trusted PEM `ca_file`. Verification still defaults to 0.
 3. **MP4/MOV rotation** depends on stream probing for display matrices. Keep the default PLAYER option `find_stream_info=1`. With probing disabled, rotation can be reported as 0°.
 4. **Known issue** [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) tracks an integer-sample calculation in SoundTouch that may affect audio splice points at software playback rates. It reproduces on both the previous and current source and is separate from the timestamp fix in #4275.
@@ -23,7 +89,7 @@ The IJK backend moves to **FFmpeg n6.1.7 and OpenSSL 3.5.10**. When upgrading fr
 
 The GSY manager and final native libraries passed 19 checks per ABI on an Android 13 device running ARM64 and ARMv7 processes. Tests covered seek and completion, speed, AudioTrack reopen, default MP4 rotation, HTTP, HTTPS, HLS, four RTSP redirect stages and network timeout. Java, Cast and Compose passed 52 test executions across Debug and Release. All 48 session checks passed. The signed Release APK passed the 16 KiB ZIP alignment check. Device playback used muted audio without a rendering surface. This run did not assess audible quality, rendered frames, x86_64 runtime or a 16 KiB device.
 
-See the [native manifest and validation scope](IJK_FFMPEG6_NATIVE.md), [build instructions](BUILD_SO_EN.md) and [full comparison](https://github.com/CarGuo/GSYVideoPlayer/compare/v14.1.0...v15.0.0).
+See the [native manifest and validation scope](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/IJK_FFMPEG6_NATIVE.md), [build instructions](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/BUILD_SO_EN.md) and [full comparison](https://github.com/CarGuo/GSYVideoPlayer/compare/v14.1.0...v15.0.0).
 
 ### v14.1.0 (2026-11-11)
 
@@ -880,7 +946,7 @@ player.setEffectFilter(new BarrelBlurEffect());
 
 ### 2.0.5(2017-08-26)
 * Add double-click to pause and start.
-* Add support for SurfaceView: GSYVideoType.setRenderType(GSYVideoType.SUFRACE).
+* Add support for SurfaceView: GSYVideoType.setRenderType(GSYVideoType.SURFACE).
 * Optimized touch problems, memory problems, and dismisstime problems.
 
 ### 2.0.4(2017-08-08)

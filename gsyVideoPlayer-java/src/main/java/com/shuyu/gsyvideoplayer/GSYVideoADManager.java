@@ -8,10 +8,10 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 
+import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
 import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 
-import static com.shuyu.gsyvideoplayer.utils.CommonUtil.hideNavKey;
 
 /**
  * 视频管理，单例
@@ -57,10 +57,8 @@ public class GSYVideoADManager extends GSYVideoBaseManager {
         View oldF = vp.findViewById(FULLSCREEN_ID);
         if (oldF != null) {
             backFrom = true;
-            hideNavKey(context);
-            if (GSYVideoADManager.instance().lastListener() != null) {
-                GSYVideoADManager.instance().lastListener().onBackFullscreen();
-            }
+            GSYMediaPlayerListener target = instance().lastListener();
+            if (target != null) target.onBackFullscreen();
         }
         return backFrom;
     }
@@ -69,10 +67,7 @@ public class GSYVideoADManager extends GSYVideoBaseManager {
      * 页面销毁了记得调用是否所有的video
      */
     public static void releaseAllVideos() {
-        if (GSYVideoADManager.instance().listener() != null) {
-            GSYVideoADManager.instance().listener().onCompletion();
-        }
-        GSYVideoADManager.instance().releaseMediaPlayer();
+        instance().releaseCurrentPlayback();
     }
 
 
@@ -80,18 +75,16 @@ public class GSYVideoADManager extends GSYVideoBaseManager {
      * 暂停播放
      */
     public static void onPause() {
-        if (GSYVideoADManager.instance().listener() != null) {
-            GSYVideoADManager.instance().listener().onVideoPause();
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoPause();
     }
 
     /**
      * 恢复播放
      */
     public static void onResume() {
-        if (GSYVideoADManager.instance().listener() != null) {
-            GSYVideoADManager.instance().listener().onVideoResume();
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoResume();
     }
 
 
@@ -101,9 +94,9 @@ public class GSYVideoADManager extends GSYVideoBaseManager {
      * @param seek 是否产生seek动作,直播设置为false
      */
     public static void onResume(boolean seek) {
-        if (GSYVideoManager.instance().listener() != null) {
-            GSYVideoManager.instance().listener().onVideoResume(seek);
-        }
+        // 15.0.0 之后：广告的两个恢复入口必须使用同一个管理器。
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoResume(seek);
     }
 
     /**

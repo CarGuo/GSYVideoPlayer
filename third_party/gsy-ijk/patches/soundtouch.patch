@@ -1,0 +1,383 @@
+--- a/source/SoundTouch/TDStretch.cpp
++++ b/source/SoundTouch/TDStretch.cpp
+@@ -43,6 +43,7 @@
+
+ #include <string.h>
+ #include <limits.h>
++#include <stdint.h>
+ #include <assert.h>
+ #include <math.h>
+ #include <float.h>
+@@ -855,82 +856,74 @@
+ }
+
+
++// A pair of full-scale signed PCM16 samples can have a product sum of 2^31.
++// Widen before adding; preserve the original pairwise normalization shift.
++static inline int64_t crossCorrPair(const short *a, const short *b, int shift)
++{
++    return ((int64_t)a[0] * b[0] + (int64_t)a[1] * b[1]) >> shift;
++}
++
++
+ double TDStretch::calcCrossCorr(const short *mixingPos, const short *compare, double &norm)
+ {
+-    long corr;
+-    unsigned long lnorm;
+-    int i;
+-
+-    corr = lnorm = 0;
+-    // Same routine for stereo and mono. For stereo, unroll loop for better
+-    // efficiency and gives slightly better resolution against rounding.
+-    // For mono it same routine, just  unrolls loop by factor of 4
+-    for (i = 0; i < channels * overlapLength; i += 4)
+-    {
+-        corr += (mixingPos[i] * compare[i] +
+-                 mixingPos[i + 1] * compare[i + 1]) >> overlapDividerBitsNorm;  // notice: do intermediate division here to avoid integer overflow
+-        corr += (mixingPos[i + 2] * compare[i + 2] +
+-                mixingPos[i + 3] * compare[i + 3]) >> overlapDividerBitsNorm;
+-        lnorm += (mixingPos[i] * mixingPos[i] +
+-                mixingPos[i + 1] * mixingPos[i + 1]) >> overlapDividerBitsNorm; // notice: do intermediate division here to avoid integer overflow
+-        lnorm += (mixingPos[i + 2] * mixingPos[i + 2] +
+-                mixingPos[i + 3] * mixingPos[i + 3]) >> overlapDividerBitsNorm;
++    int64_t corr = 0;
++    uint64_t lnorm = 0;
++
++    for (int i = 0; i < channels * overlapLength; i += 4)
++    {
++        corr += crossCorrPair(mixingPos + i, compare + i, overlapDividerBitsNorm);
++        corr += crossCorrPair(mixingPos + i + 2, compare + i + 2, overlapDividerBitsNorm);
++        lnorm += crossCorrPair(mixingPos + i, mixingPos + i, overlapDividerBitsNorm);
++        lnorm += crossCorrPair(mixingPos + i + 2, mixingPos + i + 2, overlapDividerBitsNorm);
+     }
+
+     if (lnorm > maxnorm)
+     {
+         maxnorm = lnorm;
+     }
+-    // Normalize result by dividing by sqrt(norm) - this step is easiest
+-    // done using floating point operation
+     norm = (double)lnorm;
+     return (double)corr / sqrt((norm < 1e-9) ? 1.0 : norm);
+ }
+
+
+-/// Update cross-correlation by accumulating "norm" coefficient by previously calculated value
++/// Update cross-correlation by accumulating the previously calculated norm.
+ double TDStretch::calcCrossCorrAccumulate(const short *mixingPos, const short *compare, double &norm)
+ {
+-    long corr;
+-    unsigned long lnorm;
+-    int i;
+-
+-    // cancel first normalizer tap from previous round
+-    lnorm = 0;
+-    for (i = 1; i <= channels; i ++)
+-    {
+-        lnorm -= (mixingPos[-i] * mixingPos[-i]) >> overlapDividerBitsNorm;
+-    }
+-
+-    corr = 0;
+-    // Same routine for stereo and mono. For stereo, unroll loop for better
+-    // efficiency and gives slightly better resolution against rounding.
+-    // For mono it same routine, just  unrolls loop by factor of 4
+-    for (i = 0; i < channels * overlapLength; i += 4)
+-    {
+-        corr += (mixingPos[i] * compare[i] +
+-                 mixingPos[i + 1] * compare[i + 1]) >> overlapDividerBitsNorm;  // notice: do intermediate division here to avoid integer overflow
+-        corr += (mixingPos[i + 2] * compare[i + 2] +
+-                 mixingPos[i + 3] * compare[i + 3]) >> overlapDividerBitsNorm;
+-    }
+-
+-    // update normalizer with last samples of this round
+-    for (int j = 0; j < channels; j ++)
+-    {
+-        i --;
+-        lnorm += (mixingPos[i] * mixingPos[i]) >> overlapDividerBitsNorm;
+-    }
+-
+-    norm += (double)lnorm;
++    // An odd channel count shifts the pairing of every sample. Recompute the
++    // energy together with correlation to preserve the full-window rounding.
++    if (channels & 1)
++    {
++        return TDStretch::calcCrossCorr(mixingPos, compare, norm);
++    }
++
++    int64_t corr = 0;
++    // Incoming pairs can have less energy than outgoing pairs.
++    int64_t delta = 0;
++    const int length = channels * overlapLength;
++    for (int i = -channels; i < 0; i += 2)
++    {
++        delta -= crossCorrPair(mixingPos + i, mixingPos + i, overlapDividerBitsNorm);
++    }
++
++    for (int i = 0; i < length; i += 4)
++    {
++        corr += crossCorrPair(mixingPos + i, compare + i, overlapDividerBitsNorm);
++        corr += crossCorrPair(mixingPos + i + 2, compare + i + 2, overlapDividerBitsNorm);
++    }
++
++    for (int i = length - channels; i < length; i += 2)
++    {
++        delta += crossCorrPair(mixingPos + i, mixingPos + i, overlapDividerBitsNorm);
++    }
++
++    norm += (double)delta;
+     if (norm > maxnorm)
+     {
+-        maxnorm = (unsigned long)norm;
+-    }
+-
+-    // Normalize result by dividing by sqrt(norm) - this step is easiest
+-    // done using floating point operation
++        maxnorm = (uint64_t)norm;
++    }
+     return (double)corr / sqrt((norm < 1e-9) ? 1.0 : norm);
+ }
++
+
+ #endif // SOUNDTOUCH_INTEGER_SAMPLES
+
+--- a/source/SoundTouch/TDStretch.h
++++ b/source/SoundTouch/TDStretch.h
+@@ -45,6 +45,7 @@
+ #define TDStretch_H
+
+ #include <stddef.h>
++#include <stdint.h>
+ #include "STTypes.h"
+ #include "RateTransposer.h"
+ #include "FIFOSamplePipe.h"
+@@ -124,7 +125,11 @@
+     int seekWindowMs;
+     int overlapMs;
+
++#ifdef SOUNDTOUCH_INTEGER_SAMPLES
++    uint64_t maxnorm;
++#else
+     unsigned long maxnorm;
++#endif
+     float maxnormf;
+
+     double tempo;
+--- a/source/SoundTouch/mmx_optimized.cpp
++++ b/source/SoundTouch/mmx_optimized.cpp
+@@ -65,19 +65,62 @@
+ #include <mmintrin.h>
+ #include <limits.h>
+ #include <math.h>
++#include <string.h>
++
++
++// Overlap positions can begin at any frame, not just an 8-byte boundary.
++static inline __m64 loadMmxCorrelation(const short *p)
++{
++    __m64 value;
++    memcpy(&value, p, sizeof(value));
++    return value;
++}
++
++// PMADDWD wraps exactly one possible PCM16 product sum (+2^31) to
++// INT32_MIN. Correct that lane after the shift; all other lanes are unchanged.
++// The caller uses the portable 64-bit path unless each lane fits
++// a signed 32-bit accumulator, so the shift here is always positive.
++static inline __m64 shiftedMadd(__m64 a, __m64 b, __m64 shifter)
++{
++    const __m64 pairs = _mm_madd_pi16(a, b);
++    const __m64 overflow = _mm_cmpeq_pi32(pairs, _mm_set1_pi32(INT_MIN));
++    const __m64 shifted = _mm_sra_pi32(pairs, shifter);
++    return _mm_sub_pi32(_mm_xor_si64(shifted, overflow), overflow);
++}
++
++static inline bool fitsMmxCorrelation(int channels, int length, int shift)
++{
++    // Every 16-sample group contributes four pairs to each lane.
++    // Bound each lane separately; widen the final horizontal sum to int64_t.
++    if (channels <= 0 || length <= 0 || shift <= 0 || shift > 31)
++        return false;
++    const uint64_t samples = (uint64_t)channels * length;
++    if (samples % 16)
++        return false;
++    const uint64_t laneBound = (samples / 4) * ((UINT64_C(1) << 31) >> shift);
++    return laneBound <= INT_MAX;
++}
++
++static inline int64_t pairEnergy(const short *p, int shift)
++{
++    return ((int64_t)p[0] * p[0] + (int64_t)p[1] * p[1]) >> shift;
++}
+
+
+ // Calculates cross correlation of two buffers
+ double TDStretchMMX::calcCrossCorr(const short *pV1, const short *pV2, double &dnorm)
+ {
+-    const __m64 *pVec1, *pVec2;
++    if (!fitsMmxCorrelation(channels, overlapLength, overlapDividerBitsNorm))
++        return TDStretch::calcCrossCorr(pV1, pV2, dnorm);
++
++    const short *pVec1, *pVec2;
+     __m64 shifter;
+     __m64 accu, normaccu;
+-    long corr, norm;
++    int64_t corr, norm;
+     int i;
+
+-    pVec1 = (__m64*)pV1;
+-    pVec2 = (__m64*)pV2;
++    pVec1 = pV1;
++    pVec2 = pV2;
+
+     shifter = _m_from_int(overlapDividerBitsNorm);
+     normaccu = accu = _mm_setzero_si64();
+@@ -93,37 +136,33 @@
+         // _mm_add_pi32 : 2*32bit add
+         // _m_psrad     : 32bit right-shift
+
+-        temp = _mm_add_pi32(_mm_sra_pi32(_mm_madd_pi16(pVec1[0], pVec2[0]), shifter),
+-                            _mm_sra_pi32(_mm_madd_pi16(pVec1[1], pVec2[1]), shifter));
+-        temp2 = _mm_add_pi32(_mm_sra_pi32(_mm_madd_pi16(pVec1[0], pVec1[0]), shifter),
+-                            _mm_sra_pi32(_mm_madd_pi16(pVec1[1], pVec1[1]), shifter));
++        temp = _mm_add_pi32(shiftedMadd(loadMmxCorrelation(pVec1 + 0), loadMmxCorrelation(pVec2 + 0), shifter),
++                            shiftedMadd(loadMmxCorrelation(pVec1 + 4), loadMmxCorrelation(pVec2 + 4), shifter));
++        temp2 = _mm_add_pi32(shiftedMadd(loadMmxCorrelation(pVec1 + 0), loadMmxCorrelation(pVec1 + 0), shifter),
++                            shiftedMadd(loadMmxCorrelation(pVec1 + 4), loadMmxCorrelation(pVec1 + 4), shifter));
+         accu = _mm_add_pi32(accu, temp);
+         normaccu = _mm_add_pi32(normaccu, temp2);
+
+-        temp = _mm_add_pi32(_mm_sra_pi32(_mm_madd_pi16(pVec1[2], pVec2[2]), shifter),
+-                            _mm_sra_pi32(_mm_madd_pi16(pVec1[3], pVec2[3]), shifter));
+-        temp2 = _mm_add_pi32(_mm_sra_pi32(_mm_madd_pi16(pVec1[2], pVec1[2]), shifter),
+-                            _mm_sra_pi32(_mm_madd_pi16(pVec1[3], pVec1[3]), shifter));
++        temp = _mm_add_pi32(shiftedMadd(loadMmxCorrelation(pVec1 + 8), loadMmxCorrelation(pVec2 + 8), shifter),
++                            shiftedMadd(loadMmxCorrelation(pVec1 + 12), loadMmxCorrelation(pVec2 + 12), shifter));
++        temp2 = _mm_add_pi32(shiftedMadd(loadMmxCorrelation(pVec1 + 8), loadMmxCorrelation(pVec1 + 8), shifter),
++                            shiftedMadd(loadMmxCorrelation(pVec1 + 12), loadMmxCorrelation(pVec1 + 12), shifter));
+         accu = _mm_add_pi32(accu, temp);
+         normaccu = _mm_add_pi32(normaccu, temp2);
+
+-        pVec1 += 4;
+-        pVec2 += 4;
+-    }
+-
+-    // copy hi-dword of mm0 to lo-dword of mm1, then sum mmo+mm1
+-    // and finally store the result into the variable "corr"
+-
+-    accu = _mm_add_pi32(accu, _mm_srli_si64(accu, 32));
+-    corr = _m_to_int(accu);
+-
+-    normaccu = _mm_add_pi32(normaccu, _mm_srli_si64(normaccu, 32));
+-    norm = _m_to_int(normaccu);
++        pVec1 += 16;
++        pVec2 += 16;
++    }
++
++    // Two signed 32-bit lanes may have a sum outside signed 32-bit range.
++    corr = (int64_t)_m_to_int(accu) + (int64_t)_m_to_int(_mm_srli_si64(accu, 32));
++
++    norm = (int64_t)_m_to_int(normaccu) + (int64_t)_m_to_int(_mm_srli_si64(normaccu, 32));
+
+     // Clear MMS state
+     _m_empty();
+
+-    if (norm > (long)maxnorm)
++    if ((uint64_t)norm > maxnorm)
+     {
+         maxnorm = norm;
+     }
+@@ -141,21 +180,29 @@
+ /// Update cross-correlation by accumulating "norm" coefficient by previously calculated value
+ double TDStretchMMX::calcCrossCorrAccumulate(const short *pV1, const short *pV2, double &dnorm)
+ {
+-    const __m64 *pVec1, *pVec2;
++    // Odd-channel slides change pair boundaries: recompute with the same
++    // rounding, using the guarded full-window SIMD path where possible.
++    if (channels & 1)
++        return calcCrossCorr(pV1, pV2, dnorm);
++    if (!fitsMmxCorrelation(channels, overlapLength, overlapDividerBitsNorm))
++        return TDStretch::calcCrossCorrAccumulate(pV1, pV2, dnorm);
++
++    const short *pVec1, *pVec2;
+     __m64 shifter;
+     __m64 accu;
+-    long corr, lnorm;
++    int64_t corr;
++    int64_t lnorm;
+     int i;
+
+     // cancel first normalizer tap from previous round
+     lnorm = 0;
+-    for (i = 1; i <= channels; i ++)
+-    {
+-        lnorm -= (pV1[-i] * pV1[-i]) >> overlapDividerBitsNorm;
+-    }
+-
+-    pVec1 = (__m64*)pV1;
+-    pVec2 = (__m64*)pV2;
++    for (i = -channels; i < 0; i += 2)
++    {
++        lnorm -= pairEnergy(pV1 + i, overlapDividerBitsNorm);
++    }
++
++    pVec1 = pV1;
++    pVec2 = pV2;
+
+     shifter = _m_from_int(overlapDividerBitsNorm);
+     accu = _mm_setzero_si64();
+@@ -171,38 +218,35 @@
+         // _mm_add_pi32 : 2*32bit add
+         // _m_psrad     : 32bit right-shift
+
+-        temp = _mm_add_pi32(_mm_sra_pi32(_mm_madd_pi16(pVec1[0], pVec2[0]), shifter),
+-                            _mm_sra_pi32(_mm_madd_pi16(pVec1[1], pVec2[1]), shifter));
++        temp = _mm_add_pi32(shiftedMadd(loadMmxCorrelation(pVec1 + 0), loadMmxCorrelation(pVec2 + 0), shifter),
++                            shiftedMadd(loadMmxCorrelation(pVec1 + 4), loadMmxCorrelation(pVec2 + 4), shifter));
+         accu = _mm_add_pi32(accu, temp);
+
+-        temp = _mm_add_pi32(_mm_sra_pi32(_mm_madd_pi16(pVec1[2], pVec2[2]), shifter),
+-                            _mm_sra_pi32(_mm_madd_pi16(pVec1[3], pVec2[3]), shifter));
++        temp = _mm_add_pi32(shiftedMadd(loadMmxCorrelation(pVec1 + 8), loadMmxCorrelation(pVec2 + 8), shifter),
++                            shiftedMadd(loadMmxCorrelation(pVec1 + 12), loadMmxCorrelation(pVec2 + 12), shifter));
+         accu = _mm_add_pi32(accu, temp);
+
+-        pVec1 += 4;
+-        pVec2 += 4;
+-    }
+-
+-    // copy hi-dword of mm0 to lo-dword of mm1, then sum mmo+mm1
+-    // and finally store the result into the variable "corr"
+-
+-    accu = _mm_add_pi32(accu, _mm_srli_si64(accu, 32));
+-    corr = _m_to_int(accu);
++        pVec1 += 16;
++        pVec2 += 16;
++    }
++
++    // Two signed 32-bit lanes may have a sum outside signed 32-bit range.
++    corr = (int64_t)_m_to_int(accu) + (int64_t)_m_to_int(_mm_srli_si64(accu, 32));
+
+     // Clear MMS state
+     _m_empty();
+
+     // update normalizer with last samples of this round
+-    pV1 = (short *)pVec1;
+-    for (int j = 1; j <= channels; j ++)
+-    {
+-        lnorm += (pV1[-j] * pV1[-j]) >> overlapDividerBitsNorm;
++    pV1 = pVec1;
++    for (int j = -channels; j < 0; j += 2)
++    {
++        lnorm += pairEnergy(pV1 + j, overlapDividerBitsNorm);
+     }
+     dnorm += (double)lnorm;
+
+-    if (lnorm > (long)maxnorm)
+-    {
+-        maxnorm = lnorm;
++    if (dnorm > maxnorm)
++    {
++        maxnorm = (uint64_t)dnorm;
+     }
+
+     // Normalize result by dividing by sqrt(norm) - this step is easiest

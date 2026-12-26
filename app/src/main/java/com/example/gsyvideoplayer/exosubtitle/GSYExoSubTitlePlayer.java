@@ -1,17 +1,12 @@
 package com.example.gsyvideoplayer.exosubtitle;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 
 import tv.danmaku.ijk.media.exo2.IjkExo2MediaPlayer;
-import tv.danmaku.ijk.media.exo2.demo.EventLogger;
 
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.text.CueGroup;
-import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 
@@ -32,76 +27,28 @@ public class GSYExoSubTitlePlayer extends IjkExo2MediaPlayer {
     }
 
     @Override
-    protected void prepareAsyncInternal() {
-        new Handler(Looper.getMainLooper()).post(
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        if (mTrackSelector == null) {
-                            ///todo 这里设置  setSelectUndeterminedTextLanguage 无视语言选择
-                            mTrackSelector = new DefaultTrackSelector(mAppContext,
-                                new TrackSelectionParameters.Builder(mAppContext).
-                                    setSelectUndeterminedTextLanguage(true).build());
-                        }
-                        mEventLogger = new EventLogger(mTrackSelector);
-                        boolean preferExtensionDecoders = true;
-                        boolean useExtensionRenderers = true;//是否开启扩展
-                        @DefaultRenderersFactory.ExtensionRendererMode int extensionRendererMode = useExtensionRenderers
-                                ? (preferExtensionDecoders ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF;
-                        if (mRendererFactory == null) {
-                            mRendererFactory = new DefaultRenderersFactory(mAppContext);
-                            mRendererFactory.setExtensionRendererMode(extensionRendererMode);
-                        }
-                        if (mLoadControl == null) {
-                            mLoadControl = new DefaultLoadControl();
-                        }
-                        mInternalPlayer = new ExoPlayer.Builder(mAppContext, mRendererFactory)
-                                .setLooper(Looper.getMainLooper())
-                                .setTrackSelector(mTrackSelector)
-                                .setLoadControl(mLoadControl).build();
-                        mInternalPlayer.addListener(GSYExoSubTitlePlayer.this);
-                        mInternalPlayer.addAnalyticsListener(GSYExoSubTitlePlayer.this);
-                        if (mTextOutput != null) {
-                            mInternalPlayer.addListener(mTextOutput);
-                        }
-                        mInternalPlayer.addListener(mEventLogger);
-                        if (mSpeedPlaybackParameters != null) {
-                            mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
-                        }
-                        if (mSurface != null)
-                            mInternalPlayer.setVideoSurface(mSurface);
+    protected DefaultTrackSelector createTrackSelector() {
+        return new DefaultTrackSelector(mAppContext, new TrackSelectionParameters.Builder(mAppContext)
+                .setSelectUndeterminedTextLanguage(true).build());
+    }
 
+    @Override
+    protected void bindMediaSource(ExoPlayer player) {
+        if (mTextOutput != null) player.addListener(mTextOutput);
+        super.bindMediaSource(player);
+    }
 
-                        ///其实如果你没什么特色需求，可以直接用下面这种方式
-//                        List<MediaItem.SubtitleConfiguration> list = new ArrayList<>();
-//                        if (mSubTitile != null) {
-//                            MediaItem.SubtitleConfiguration subtitle
-//                                = new MediaItem.SubtitleConfiguration.Builder(Uri.parse(mSubTitile))
-//                                .setMimeType(MimeTypes.APPLICATION_SUBRIP)
-//                                .setLanguage(null)
-//                                .setSelectionFlags(C.SELECTION_FLAG_FORCED)
-//                                .build();
-//                            list.add(subtitle);
-//                        }
-//                        MediaItem mediaItem = new MediaItem.Builder()
-//                            .setUri(mDataSource).
-//                            setSubtitleConfigurations(list).build();
-//                        mInternalPlayer.setMediaItem(mediaItem);
+    // Post-15.0.0: invoked on the owning player looper by the subtitle manager.
+    void previous() {
+        if (mInternalPlayer != null && mInternalPlayer.hasPreviousMediaItem()) {
+            mInternalPlayer.seekToPreviousMediaItem();
+        }
+    }
 
-                        // 外挂字幕由 GSY 通用字幕层异步加载和渲染。这里不再把字幕合并进
-                        // MediaSource，避免字幕下载/解析失败影响视频主播放。
-                        mInternalPlayer.setMediaSource(mMediaSource);
-
-
-
-
-                        mInternalPlayer.prepare();
-                        mInternalPlayer.setPlayWhenReady(false);
-                    }
-                }
-        );
+    void next() {
+        if (mInternalPlayer != null && mInternalPlayer.hasNextMediaItem()) {
+            mInternalPlayer.seekToNextMediaItem();
+        }
     }
 
     public String getSubTitile() {

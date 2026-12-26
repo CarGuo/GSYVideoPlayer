@@ -2,7 +2,7 @@ package com.example.gsyvideoplayer.compose.host
 
 import android.os.Bundle
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.example.gsyvideoplayer.utils.DemoWebPage
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -46,7 +46,6 @@ class WebDetailComposeActivity : ComponentActivity() {
     }
 }
 
-private const val WEB_URL = "https://www.baidu.com"
 private const val VIDEO_URL = DemoVideoUrls.MP4_BBB
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,14 +95,8 @@ private fun WebDetailScreen() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        webViewClient = WebViewClient()
-                        loadUrl(WEB_URL)
-                    }
-                }
+                factory = { ctx -> WebView(ctx).also(DemoWebPage::load) },
+                onRelease = DemoWebPage::release,
             )
         }
     }

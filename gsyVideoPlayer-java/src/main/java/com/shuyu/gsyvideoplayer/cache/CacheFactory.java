@@ -6,18 +6,24 @@ package com.shuyu.gsyvideoplayer.cache;
  */
 public class CacheFactory {
 
-    private static Class<? extends ICacheManager> sICacheManager;
+    private static volatile Class<? extends ICacheManager> sICacheManager;
 
     public static void setCacheManager(Class<? extends ICacheManager>  cacheManager) {
         sICacheManager = cacheManager;
     }
 
+    public static Class<? extends ICacheManager> getManagerClass() {
+        Class<? extends ICacheManager> configured = sICacheManager;
+        return configured == null ? ProxyCacheManager.class : configured;
+    }
+
     public static ICacheManager getCacheManager() {
-        if (sICacheManager == null) {
-            sICacheManager = ProxyCacheManager.class;
-        }
+        return create(getManagerClass());
+    }
+
+    public static ICacheManager create(Class<? extends ICacheManager> type) {
         try {
-            return sICacheManager.newInstance();
+            return type.newInstance();
         } catch (InstantiationException e) {
             e.printStackTrace();
         } catch (IllegalAccessException e) {

@@ -40,10 +40,16 @@ public class GLFrameBuffer {
         int[] ids = new int[1];
         GLES20.glGenFramebuffers(1, ids, 0);
         frameBufferId = ids[0];
+        // Post-15.0.0 / R03: name zero is the default framebuffer, never a valid FBO.
+        if (frameBufferId == 0) return false;
 
         int[] textures = new int[1];
         GLES20.glGenTextures(1, textures, 0);
         textureId = textures[0];
+        if (textureId == 0) {
+            release();
+            return false;
+        }
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId);
         GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
                 targetWidth, targetHeight, 0,

@@ -83,6 +83,8 @@ public class LookupEffect implements GSYVideoGLView.TextureShaderInterface {
 
     @Override
     public void onSurfaceReady(GLSurfaceView glSurfaceView) {
+        // Post-15.0.0 / R03: the previous EGL context's texture name is invalid here.
+        mLutTextureId = 0;
         Bitmap bitmap = loadBitmap(glSurfaceView);
         if (bitmap == null) {
             Debuger.printfError("LookupEffect LUT load failed: " + assetPath);

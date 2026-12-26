@@ -5,12 +5,14 @@ import android.media.MediaPlayer;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Surface;
 
 import androidx.annotation.Nullable;
 
 import com.shuyu.gsyvideoplayer.cache.CacheFactory;
+import com.shuyu.gsyvideoplayer.cache.CachePreparation;
 import com.shuyu.gsyvideoplayer.cache.ICacheManager;
 import com.shuyu.gsyvideoplayer.cast.CastCapability;
 import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
@@ -22,14 +24,20 @@ import com.shuyu.gsyvideoplayer.player.IPlayerManager;
 import com.shuyu.gsyvideoplayer.player.IjkPlayerManager;
 import com.shuyu.gsyvideoplayer.player.PlayerFactory;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
-import com.shuyu.gsyvideoplayer.utils.GSYVideoType;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoViewBridge;
 
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import tv.danmaku.ijk.media.player.IMediaPlayer;
 import tv.danmaku.ijk.media.player.IjkMediaPlayer;
@@ -57,18 +65,22 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     protected static final int BUFFER_TIME_OUT_ERROR = -192;//外部超时错误码
 
+    /** 16.0.0：内核线程已退出或无法处理消息。通过 onError 的 extra 区分播放超时。 */
+    public static final int MEDIA_ERROR_LOOPER_UNAVAILABLE = -193;
+    private static final int OWNER_TIMEOUT_MS = 8000;
+
     private static final int MEDIA_ERROR_IJK_PLAYER = -10000;
 
     protected Context context;
 
-    protected MediaHandler mMediaHandler;
+    protected volatile MediaHandler mMediaHandler;
     protected Looper mLooper;
 
     protected Handler mainThreadHandler;
 
-    protected WeakReference<GSYMediaPlayerListener> listener;
+    protected volatile WeakReference<GSYMediaPlayerListener> listener;
 
-    protected WeakReference<GSYMediaPlayerListener> lastListener;
+    protected volatile WeakReference<GSYMediaPlayerListener> lastListener;
 
     protected IPlayerInitSuccessListener mPlayerInitSuccessListener;
 
@@ -85,22 +97,22 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     /**
      * 播放内核管理
      */
-    protected IPlayerManager playerManager;
+    protected volatile IPlayerManager playerManager;
 
     /**
      * 缓存管理
      */
-    protected ICacheManager cacheManager;
+    protected volatile ICacheManager cacheManager;
 
     /**
      * 当前播放的视频宽的高
      */
-    protected int currentVideoWidth = 0;
+    protected volatile int currentVideoWidth = 0;
 
     /**
      * 当前播放的视屏的高
      */
-    protected int currentVideoHeight = 0;
+    protected volatile int currentVideoHeight = 0;
 
     /**
      * 当前视频的最后状态
@@ -115,7 +127,7 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     /**
      * 缓冲比例
      */
-    protected int bufferPoint;
+    protected volatile int bufferPoint;
 
     /**
      * 播放超时
@@ -125,12 +137,19 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     /**
      * 是否需要静音
      */
-    protected boolean needMute = false;
+    protected volatile boolean needMute = false;
+
+    /**
+     * 是否因音频焦点 CanDuck 暂时降低音量
+     */
+    private volatile boolean audioDucked = false;
+
+    private volatile boolean sessionMuted;
 
     /**
      * 是否需要外部超时判断
      */
-    protected boolean needTimeOutOther;
+    protected volatile boolean needTimeOutOther;
 
     // A request invalidates callbacks immediately, before the media Handler processes it.
     // Volatile publication also covers managers configured with a separate media Looper.
@@ -140,9 +159,27 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     private volatile IMediaPlayer activePlayer;
 
-    private GSYModel currentModel;
+    // 15.0.0 之后：请求发布、输出交接和事件提交三者有独立的身份。
+    private volatile PlaybackSession session;
+    private PlaybackSession initializing;
+    private volatile Future<?> cachePreparation;
+    private static final ThreadPoolExecutor CACHE_IO = new ThreadPoolExecutor(2, 2, 30,
+        TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), task -> {
+            Thread worker = new Thread(task, "GSY-cache-prepare");
+            worker.setDaemon(true);
+            return worker;
+        });
+    static {
+        CACHE_IO.allowCoreThreadTimeOut(true);
+    }
+    private Class<? extends IPlayerManager> requestedPlayer;
+    private Class<? extends ICacheManager> requestedCache;
+    private volatile EngineValues engineValues = new EngineValues();
 
-    private Surface currentSurface;
+    private volatile GSYModel currentModel;
+
+    private volatile Surface currentSurface;
+    private Object displayOutput;
 
     private boolean smartMediaCodecFallbacked;
 
@@ -152,7 +189,6 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     private long smartMediaCodecFallbackResumePosition;
 
-    private IMediaPlayer smartMediaCodecFallbackSourcePlayer;
 
     /**
      * 删除默认所有缓存文件
@@ -168,13 +204,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
      * @param url      指定url缓存，为空时清除所有
      */
     public void clearDefaultCache(Context context, @Nullable File cacheDir, @Nullable String url) {
-        if (cacheManager != null) {
-            cacheManager.clearCache(context, cacheDir, url);
-        } else {
-            if (getCacheManager() != null) {
-                getCacheManager().clearCache(context, cacheDir, url);
-            }
-        }
+        ICacheManager cache = cacheManager;
+        if (cache == null) cache = getCacheManager();
+        if (cache != null) cache.clearCache(context, cacheDir, url);
     }
 
     protected void init() {
@@ -186,24 +218,62 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         mMediaHandler = new MediaHandler(mLooper == null ? Looper.getMainLooper() : mLooper);
     }
 
+    /** 一次配置配对。传 null 时继续使用全局默认值，运行中的会话不受影响。 */
+    public synchronized void setPlaybackFactories(Class<? extends IPlayerManager> player,
+                                                  Class<? extends ICacheManager> cache) {
+        requestedPlayer = player;
+        requestedCache = cache;
+    }
+
+    synchronized void copyConfigurationFrom(GSYVideoBaseManager other) {
+        PlaybackSession current = other.session;
+        requestedPlayer = current == null ? other.requestedPlayer : current.playerClass;
+        requestedCache = current == null ? other.requestedCache : current.cacheClass;
+        setLooper(other.getLooper());
+    }
+
+    /** 同线程直接采样，跨线程返回上次采样并异步刷新。未持有会话时返回 null。 */
+    @Nullable
+    public PlaybackSnapshot getPlaybackSnapshot() {
+        boolean sample;
+        synchronized (this) {
+            if (session == null) return null;
+            sample = !session.preparing && !session.errorPending;
+        }
+        if (sample) readValues();
+        synchronized (this) {
+            EngineValues values = engineValues;
+            return session == null ? null : new PlaybackSnapshot(session, values.sampledAt,
+                values.position, values.duration, values.actualPlaying, values.buffer);
+        }
+    }
+
+    /** 多个抑制原因可重叠。释放其中一个不能悄悄恢复其余原因仍然禁止的播放。 */
+    public synchronized void setPlaybackSuppressed(PlaybackSnapshot.Suppression reason, boolean suppressed) {
+        if (session == null) return;
+        boolean changed = suppressed ? session.suppressions.add(reason) : session.suppressions.remove(reason);
+        if (changed) refreshWatchdog();
+    }
+
     protected IPlayerManager getPlayManager() {
-        return PlayerFactory.getPlayManager();
+        return initializing == null ? PlayerFactory.getPlayManager() : PlayerFactory.create(initializing.playerClass);
     }
 
     protected ICacheManager getCacheManager() {
-        return CacheFactory.getCacheManager();
+        PlaybackSession current = session;
+        return current == null ? CacheFactory.getCacheManager() : CacheFactory.create(current.cacheClass);
     }
 
     @Override
     public GSYMediaPlayerListener listener() {
-        if (listener == null) return null;
-        return listener.get();
+        WeakReference<GSYMediaPlayerListener> ref = listener;
+        return ref == null ? null : ref.get();
     }
 
     @Override
     public GSYMediaPlayerListener lastListener() {
-        if (lastListener == null) return null;
-        return lastListener.get();
+        WeakReference<GSYMediaPlayerListener> ref = lastListener;
+        return ref == null ? null : ref.get();
     }
 
     @Override
@@ -220,9 +290,8 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     @Override
     public void setSpeed(float speed, boolean soundTouch) {
-        if (playerManager != null) {
-            playerManager.setSpeed(speed, soundTouch);
-        }
+        PlaybackSession target = updateSpeed(speed, soundTouch);
+        if (target != null) executePlayerCommand(target, p -> p.setSpeed(speed, soundTouch));
     }
 
     @Override
@@ -253,222 +322,256 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         }
         Message msg = new Message();
         msg.what = HANDLER_PREPARE;
-        msg.obj = new GSYModel(videoBufferedInputStream, mapHeadData, loop, speed, cache, cachePath, null);
+        msg.obj = new GSYModel(videoBufferedInputStream, mapHeadData, loop, speed, cache, cachePath, overrideExtension);
         sendMessage(msg);
+    }
+
+    protected void releaseCurrentPlayback() {
+        PlaybackSession current = session;
+        GSYMediaPlayerListener target = listener();
+        if (target != null) target.onCompletion();
+        synchronized (this) {
+            // onCompletion 可以同步启动另一个会话。不得释放它，也不重复释放已关闭的实例。
+            if (session == current && current != null) releaseMediaPlayer();
+        }
+    }
+
+    public interface ReleaseCallback {
+        void onReleased(boolean success);
     }
 
     @Override
     public void releaseMediaPlayer() {
+        releaseMediaPlayer(null);
+    }
+
+    /**
+     * 16.0.0：使用自定义 HandlerThread 时，在主线程收到成功回执后再退出所属线程。
+     * 失败表示无法确认已释放，禁止从另一个线程重试调用内核。
+     */
+    public void releaseMediaPlayer(@Nullable ReleaseCallback callback) {
         Message msg = new Message();
         msg.what = HANDLER_RELEASE;
+        msg.obj = callback;
         sendMessage(msg);
         playTag = "";
         playPosition = -22;
     }
 
+    private synchronized void completeRelease(Message message, boolean success) {
+        if (message == null || !(message.obj instanceof ReleaseCallback)) return;
+        ReleaseCallback callback = (ReleaseCallback) message.obj;
+        message.obj = null;
+        mainThreadHandler.post(() -> callback.onReleased(success));
+    }
+
     @Override
     public void setDisplay(Surface holder) {
-        currentSurface = holder;
-        Message msg = new Message();
-        msg.what = HANDLER_SETDISPLAY;
-        msg.obj = holder;
-        showDisplay(msg);
+        setDisplayOutput(holder, holder);
+    }
+
+    /** 自定义内核可传入输出描述。生命周期始终以原 Surface 为准，不持有宿主 View。 */
+    protected final void setDisplayOutput(Surface holder, Object displayTarget) {
+        final PlaybackSession target;
+        final int output;
+        synchronized (this) {
+            currentSurface = holder;
+            displayOutput = displayTarget;
+            target = session;
+            if (target == null) return;
+            output = ++target.output;
+        }
+        executePlayerCommand(p -> {
+            if (session == target && target.output == output && (holder == null || holder.isValid())) {
+                Message display = new Message();
+                display.obj = displayTarget;
+                p.showDisplay(display);
+                if (holder == null) p.releaseSurface();
+            }
+        });
     }
 
     @Override
     public void releaseSurface(Surface holder) {
-        Message msg = new Message();
-        msg.what = HANDLER_RELEASE_SURFACE;
-        msg.obj = holder;
-        sendMessage(msg);
+        final PlaybackSession target;
+        final int output;
+        synchronized (this) {
+            if (holder == null || currentSurface != holder) return;
+            currentSurface = null;
+            displayOutput = null;
+            target = session;
+            if (target == null) return;
+            output = ++target.output;
+        }
+        executePlayerCommand(p -> {
+            if (session != target || target.output != output) return;
+            p.showDisplay(new Message());
+            p.releaseSurface();
+        });
+    }
+
+    protected interface Event {
+        void dispatch(GSYMediaPlayerListener target);
+    }
+
+    /** 供字幕等扩展回调复用身份校验和主线程投递，避免内核直接持有 View。 */
+    protected final synchronized void postSourceEvent(GSYModel source, Event event) {
+        if (source == currentModel && isCurrentPlayer(activePlayer, activePlayerGeneration)) {
+            postEvent(activePlayer, activePlayerGeneration, null, event);
+        }
+    }
+
+    // 先原子提交内部状态，再在锁外通知业务。全屏只迁移 listener，不替换会话。
+    private interface EventGuard {
+        boolean accepts(PlaybackSession current);
+    }
+
+    private void postEvent(IMediaPlayer player, int generation, Runnable commit, Event event) {
+        postEvent(player, generation, null, commit, event);
+    }
+
+    private synchronized void postEvent(IMediaPlayer player, int generation, EventGuard guard, Runnable commit, Event event) {
+        if (!isCurrentPlayer(player, generation)) return;
+        final int attempt = session.attempt;
+        final long round = session.playRound;
+        mainThreadHandler.post(() -> {
+            GSYMediaPlayerListener target;
+            synchronized (GSYVideoBaseManager.this) {
+                if (!isCurrentPlayer(player, generation) || session.attempt != attempt || session.playRound != round
+                    || (guard != null && !guard.accepts(session))) return;
+                if (commit != null) commit.run();
+                session.eventSeq++;
+                target = listener();
+            }
+            if (target != null && isCurrentPlayer(player, generation)) event.dispatch(target);
+        });
     }
 
     @Override
-    public synchronized void onPrepared(final IMediaPlayer mp) {
+    public void onPrepared(final IMediaPlayer mp) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
-            return;
-        }
-        if (smartMediaCodecFallbacking) {
-            try {
-                if (playerManager != null) {
-                    playerManager.start();
-                    if (smartMediaCodecFallbackResumePosition > 0) {
-                        playerManager.seekTo(smartMediaCodecFallbackResumePosition);
-                    }
-                }
-            } catch (Exception e) {
-                Debuger.printfWarning("smart mediaCodec fallback start error: " + e);
+        final PlaybackSession prepared;
+        final long seek;
+        final boolean restart;
+        synchronized (this) {
+            // 15.0.0 之后：终止错误已在收件时生效。迟到的准备、完成不能抢播或覆盖错误码。
+            if (!isCurrentPlayer(mp, generation) || session.errorPending || session.ended) return;
+            // 首次起播由 View 在业务 onPrepared 返回并复核意图之后执行，已播放的会话才自动恢复。
+            restart = smartMediaCodecFallbacking && isPlaybackRequested() && !session.awaitingViewStart;
+            prepared = session;
+            if (!prepared.seeking && smartMediaCodecFallbacking && smartMediaCodecFallbackResumePosition > 0) {
+                prepared.requestSeek(smartMediaCodecFallbackResumePosition);
             }
+            seek = prepared.preparing && prepared.seeking ? prepared.seekId : 0;
             smartMediaCodecFallbacking = false;
             smartMediaCodecFallbackResumePosition = 0;
-            smartMediaCodecFallbackSourcePlayer = null;
+            session.preparing = false;
+            session.buffering = false;
+            refreshWatchdog();
         }
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    cancelTimeOutBuffer();
-                    if (listener() != null) {
-                        listener().onPrepared();
-                    }
+        if (restart || seek != 0) {
+            executePlayerCommand(prepared, p -> {
+                if (!isCurrentPlayer(mp, generation)) return;
+                try {
+                    if (restart && isPlaybackRequested()) p.start();
+                    if (seek != 0) issueSeek(prepared, seek, p);
+                } catch (RuntimeException e) {
+                    onError(mp, IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
                 }
-            }
-        });
+            });
+        }
+        postEvent(mp, generation, null, GSYMediaPlayerListener::onPrepared);
     }
 
     @Override
     public synchronized void onCompletion(final IMediaPlayer mp) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
-            return;
-        }
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    cancelTimeOutBuffer();
-                    if (listener() != null) {
-                        listener().onAutoCompletion();
-                    }
-                }
-            }
-        });
+        if (!isCurrentPlayer(mp, generation) || session.errorPending || session.ended) return;
+        // 在收件时结算，防止主线程尚未分发时重复入队。允许 start / seek 后再次到达结尾。
+        finishWait(0, 0);
+        postEvent(mp, generation, null, GSYMediaPlayerListener::onAutoCompletion);
     }
 
     @Override
     public synchronized void onBufferingUpdate(final IMediaPlayer mp, final int percent) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
-            return;
-        }
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    if (listener() != null) {
-                        if (percent > bufferPoint) {
-                            listener().onBufferingUpdate(percent);
-                        } else {
-                            listener().onBufferingUpdate(bufferPoint);
-                        }
-                    }
-                }
-            }
-        });
+        if (!isCurrentPlayer(mp, generation)) return;
+        postEvent(mp, generation, null, target -> target.onBufferingUpdate(Math.max(percent, bufferPoint)));
     }
 
     @Override
     public synchronized void onSeekComplete(final IMediaPlayer mp) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
+        if (!isCurrentPlayer(mp, generation)) return;
+        if (session.seekId != 0 && session.inFlightSeek == 0) return;
+        finishSeek(mp, generation, GSYMediaPlayerListener::onSeekComplete);
+    }
+
+    // 16.0.0：内核回调没有请求号，每次只允许一个定位进入内核，其余合并为最新目标。
+    // 收件和主线程提交分别检查序号，覆盖回调抵达前以及分发前的两种连续定位。
+    private void finishSeek(IMediaPlayer mp, int generation, Event event) {
+        PlaybackSession target = session;
+        long completed = target.inFlightSeek;
+        target.inFlightSeek = 0;
+        if (completed != 0 && completed != target.seekId) {
+            long latest = target.seekId;
+            mMediaHandler.enqueue(() -> {
+                if (isCurrentPlayer(mp, generation)) issueSeek(target, latest, playerManager);
+            });
             return;
         }
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    cancelTimeOutBuffer();
-                    if (listener() != null) {
-                        listener().onSeekComplete();
-                    }
-                }
+        long request = target.seekId;
+        postEvent(mp, generation, current -> current.seekId == request && (completed == 0 || current.seeking), () -> {
+            if (completed != 0 && target.seeking) {
+                target.seeking = false;
+                refreshWatchdog();
             }
-        });
+        }, event);
     }
 
     @Override
     public synchronized boolean onError(final IMediaPlayer mp, final int what, final int extra) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
+        if (!isCurrentPlayer(mp, generation) || session.errorPending) return true;
+        if (trySmartMediaCodecFallback(mp, what, extra)) return true;
+        // 与 View 对 38/-38 的兼容语义一致。保留业务通知，不中止仍在等待的准备或缓冲；
+        // 但若当前正在等待 seek 完成，不可定位错误不会再触发 onSeekComplete，应清理 seeking 避免误报超时。
+        if (what == 38 || what == -38) {
+            finishSeek(mp, generation, target -> target.onError(what, extra));
             return true;
         }
-        if (trySmartMediaCodecFallback(mp, what, extra)) {
-            return true;
-        }
-        if (smartMediaCodecFallbacking && mp == smartMediaCodecFallbackSourcePlayer) {
-            return true;
-        }
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    cancelTimeOutBuffer();
-                    if (listener() != null) {
-                        listener().onError(what, extra);
-                    }
-                }
-            }
-        });
+        // 16.0.0：错误属于会话。内核随后抛出异常或退出时，不能撤销已收到的终止错误。
+        notifyTerminalError(generation, what, extra);
         return true;
+    }
+
+    private void finishWait(int what, int extra) {
+        session.finish(what, extra);
+        cancelTimeOutBuffer();
     }
 
     @Override
     public synchronized boolean onInfo(final IMediaPlayer mp, final int what, final int extra) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
-            return false;
-        }
+        if (!isCurrentPlayer(mp, generation)) return false;
         updateSmartMediaCodecDecodeState(mp);
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    if (needTimeOutOther) {
-                        if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
-                            startTimeOutBuffer();
-                        } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
-                            cancelTimeOutBuffer();
-                        }
-                    }
-                    if (listener() != null) {
-                        listener().onInfo(what, extra);
-                    }
-                }
+        postEvent(mp, generation, () -> {
+            if (session.errorPending || session.ended) return;
+            if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                session.buffering = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
+                refreshWatchdog();
             }
-        });
+        }, target -> target.onInfo(what, extra));
         return false;
     }
 
     @Override
     public synchronized void onVideoSizeChanged(final IMediaPlayer mp, int width, int height, int sar_num, int sar_den) {
         final int generation = activePlayerGeneration;
-        if (!isCurrentPlayer(mp, generation)) {
-            return;
-        }
-        currentVideoWidth = mp.getVideoWidth();
-        currentVideoHeight = mp.getVideoHeight();
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (!isCurrentPlayer(mp, generation)) {
-                        return;
-                    }
-                    if (listener() != null) {
-                        listener().onVideoSizeChanged();
-                    }
-                }
-            }
-        });
+        if (!isCurrentPlayer(mp, generation)) return;
+        currentVideoWidth = width;
+        currentVideoHeight = height;
+        postEvent(mp, generation, null, GSYMediaPlayerListener::onVideoSizeChanged);
     }
 
     private boolean isCurrentPlayer(IMediaPlayer mp, int generation) {
@@ -482,15 +585,12 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         }
         long resumePosition = 0;
         try {
-            if (playerManager != null) {
-                resumePosition = playerManager.getCurrentPosition();
-            }
+            resumePosition = getCurrentPosition();
         } catch (Exception e) {
             Debuger.printfWarning("smart mediaCodec fallback get position error: " + e);
         }
         smartMediaCodecFallbacked = true;
         smartMediaCodecFallbacking = true;
-        smartMediaCodecFallbackSourcePlayer = mp;
         smartMediaCodecFallbackResumePosition = Math.max(0, resumePosition);
         // The failed decoder no longer owns events while its replacement is queued.
         activePlayer = null;
@@ -505,7 +605,7 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     }
 
     private boolean shouldSmartMediaCodecFallback(IMediaPlayer mp, int what, int extra) {
-        if (!GSYVideoType.isSmartMediaCodec() || !GSYVideoType.isMediaCodec()) {
+        if (currentModel == null || !currentModel.isSmartMediaCodecEnabled() || !currentModel.isMediaCodecEnabled()) {
             return false;
         }
         if (!(playerManager instanceof IjkPlayerManager) || !(mp instanceof IjkMediaPlayer)) {
@@ -514,28 +614,47 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         if (smartMediaCodecFallbacked || smartMediaCodecFallbacking) {
             return false;
         }
-        if (currentModel == null || currentModel.isMediaCodecDisabled()) {
+        if (currentModel.isMediaCodecDisabled()) {
             return false;
         }
         if (currentModel.getVideoBufferedInputStream() != null) {
             return false;
         }
-        return isMediaCodecUnsupportedError(what, extra);
+        if (!isMediaCodecUnsupportedError(what, extra)) return false;
+        // #4247：配置早期可能没有 decoder 信息。已知软件解码失败不得再当硬解重试。
+        try {
+            // native 已回退到软解时，历史上的硬解证据不能再次触发 Java 回退。
+            if (((IjkMediaPlayer) mp).getVideoDecoder() == IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC) {
+                return false;
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            return session.preparing && smartMediaCodecUsingHardDecode;
+        }
+        if (smartMediaCodecUsingHardDecode || isMediaCodecDecoder(mp)) {
+            session.hardwareDecoderObserved = true;
+            return true;
+        }
+        try {
+            MediaInfo info = ((IjkMediaPlayer) mp).getMediaInfo();
+            return session.preparing && (info == null || TextUtils.isEmpty(info.mVideoDecoder));
+        } catch (RuntimeException unavailable) {
+            return session.preparing;
+        }
     }
 
     private boolean isMediaCodecUnsupportedError(int what, int extra) {
-        if (what == IMediaPlayer.MEDIA_ERROR_UNSUPPORTED || extra == IMediaPlayer.MEDIA_ERROR_UNSUPPORTED) {
-            return true;
-        }
-        return what == MEDIA_ERROR_IJK_PLAYER && extra == IMediaPlayer.MEDIA_ERROR_UNSUPPORTED;
+        return what == IMediaPlayer.MEDIA_ERROR_UNSUPPORTED ||
+            ((what == MEDIA_ERROR_IJK_PLAYER || what == IMediaPlayer.MEDIA_ERROR_UNKNOWN)
+                && extra == IMediaPlayer.MEDIA_ERROR_UNSUPPORTED);
     }
 
     private void updateSmartMediaCodecDecodeState(IMediaPlayer mp) {
-        if (!GSYVideoType.isSmartMediaCodec() || !(mp instanceof IjkMediaPlayer)) {
+        if (currentModel == null || !currentModel.isSmartMediaCodecEnabled() || !(mp instanceof IjkMediaPlayer)) {
             return;
         }
         if (isMediaCodecDecoder(mp)) {
             smartMediaCodecUsingHardDecode = true;
+            session.hardwareDecoderObserved = true;
         }
     }
 
@@ -551,9 +670,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             MediaInfo mediaInfo = ijkMediaPlayer.getMediaInfo();
             return mediaInfo != null
                 && mediaInfo.mVideoDecoder != null
-                && mediaInfo.mVideoDecoder.toLowerCase().contains("mediacodec");
-        } catch (Exception e) {
-            Debuger.printfWarning("smart mediaCodec decoder check error: " + e);
+                && mediaInfo.mVideoDecoder.toLowerCase(Locale.ROOT).contains("mediacodec");
+        } catch (RuntimeException | LinkageError e) {
+            Debuger.printfWarning("smart mediaCodec decoder check error: " + e.getClass().getSimpleName());
             return smartMediaCodecUsingHardDecode;
         }
     }
@@ -561,7 +680,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     @Override
     public void onCacheAvailable(File cacheFile, String url, int percentsAvailable) {
-        bufferPoint = percentsAvailable;
+        GSYModel model = currentModel;
+        if (model != null && url != null && url.equals(model.getUrl())) {
+            bufferPoint = Math.max(0, Math.min(100, percentsAvailable));
+        }
     }
 
     @Override
@@ -617,7 +739,8 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     @Override
     public boolean isCacheFile() {
-        return cacheManager != null && cacheManager.hadCached();
+        ICacheManager current = cacheManager;
+        return current != null && current.hadCached();
     }
 
     /**
@@ -626,18 +749,24 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
      */
     @Override
     public boolean cachePreview(Context context, File cacheDir, String url) {
-        if (getCacheManager() != null) {
-            return getCacheManager().cachePreview(context, cacheDir, url);
-        }
-        return false;
+        return cachePreview(context, cacheDir, url, null);
+    }
+
+    public boolean cachePreview(Context context, File cacheDir, String url, Map<String, String> headers) {
+        ICacheManager cache = getCacheManager();
+        return cache != null && cache.cachePreview(context, cacheDir, url, headers);
+    }
+
+    /** 16.0.0: 异步预热缓存命中索引，避免主线程 I/O 导致已缓存视频仍弹流量提醒。 */
+    public void probeCacheAsync(Context context, File cacheDir, String url, Map<String, String> headers) {
+        ICacheManager cache = getCacheManager();
+        if (cache != null) cache.probeCacheAsync(context, cacheDir, url, headers);
     }
 
     @Override
     public long getNetSpeed() {
-        if (playerManager != null) {
-            return playerManager.getNetSpeed();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().netSpeed : player.getNetSpeed();
     }
 
     @Override
@@ -648,17 +777,14 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     @Override
     public int getBufferedPercentage() {
-        if (playerManager != null) {
-            return playerManager.getBufferedPercentage();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().buffer : player.getBufferedPercentage();
     }
 
     @Override
     public void setSpeedPlaying(float speed, boolean soundTouch) {
-        if (playerManager != null) {
-            playerManager.setSpeedPlaying(speed, soundTouch);
-        }
+        PlaybackSession target = updateSpeed(speed, soundTouch);
+        if (target != null) executePlayerCommand(target, p -> p.setSpeedPlaying(speed, soundTouch));
     }
 
     @Override
@@ -678,86 +804,126 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     @Override
     public void start() {
-        if (playerManager != null) {
-            playerManager.start();
+        final PlaybackSession current;
+        synchronized (this) {
+            current = session;
+            if (current == null || current.errorPending) return;
+            current.awaitingViewStart = false;
+            current.restartIfEnded();
+            setPlaybackRequested(true);
         }
+        executePlayerCommand(current, player -> {
+            if (isPlaybackRequested()) player.start();
+        });
     }
 
     @Override
     public void stop() {
-        if (playerManager != null) {
-            playerManager.stop();
+        final PlaybackSession target;
+        synchronized (this) {
+            target = session;
+            if (target == null) return;
+            target.seeking = false;
+            target.inFlightSeek = 0;
+            setPlaybackRequested(false);
         }
+        executePlayerCommand(target, IPlayerManager::stop);
     }
 
     @Override
     public void pause() {
-        if (playerManager != null) {
-            playerManager.pause();
+        final PlaybackSession target;
+        synchronized (this) {
+            target = session;
+            setPlaybackRequested(false);
         }
+        executePlayerCommand(target, player -> {
+            if (!isPlaybackRequested()) player.pause();
+        });
     }
 
     @Override
     public int getVideoWidth() {
-        if (playerManager != null) {
-            return playerManager.getVideoWidth();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().width : player.getVideoWidth();
     }
 
     @Override
     public int getVideoHeight() {
-        if (playerManager != null) {
-            return playerManager.getVideoHeight();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().height : player.getVideoHeight();
     }
 
     @Override
     public boolean isPlaying() {
-        if (playerManager != null) {
-            return playerManager.isPlaying();
-        }
-        return false;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().playing : player.isPlaying();
     }
 
+    /**
+     * 16.0.0：自定义内核每次定位需返回一次完成或失败，拒绝定位时也可抛出 IllegalStateException。
+     * 回执没有请求编号，同时发起的定位会合并为最后一个目标。
+     */
     @Override
     public void seekTo(long time) {
-        if (playerManager != null) {
-            playerManager.seekTo(time);
+        final PlaybackSession target;
+        final long request;
+        synchronized (this) {
+            target = session;
+            if (target == null || target.errorPending || time < 0) return;
+            target.requestSeek(time);
+            request = target.seekId;
+            if (target.preparing || activePlayer == null) return;
+            refreshWatchdog();
+            if (target.inFlightSeek != 0) return;
+        }
+        executePlayerCommand(target, p -> issueSeek(target, request, p));
+    }
+
+    private void issueSeek(PlaybackSession target, long request, IPlayerManager player) {
+        final long position;
+        final IMediaPlayer mp;
+        synchronized (this) {
+            if (target != session || target.seekId != request || !target.seeking || target.preparing
+                || target.errorPending || target.inFlightSeek != 0 || player != playerManager
+                || !isCurrentPlayer(activePlayer, target.generation)) return;
+            target.inFlightSeek = request;
+            position = target.seekTarget;
+            mp = activePlayer;
+        }
+        try {
+            if (player.getMediaPlayer() != mp) throw new IllegalStateException("Player no longer available");
+            player.seekTo(position);
+        } catch (IllegalStateException | IllegalArgumentException invalidOperation) {
+            // 与异步 INVALID_OPERATION 使用同一结算路径，不能把缓冲也结束掉。
+            synchronized (this) {
+                if (session == target && target.inFlightSeek == request) onError(mp, -38, 0);
+            }
         }
     }
 
     @Override
     public long getCurrentPosition() {
-        if (playerManager != null) {
-            return playerManager.getCurrentPosition();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().position : player.getCurrentPosition();
     }
 
     @Override
     public long getDuration() {
-        if (playerManager != null) {
-            return playerManager.getDuration();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().duration : player.getDuration();
     }
 
     @Override
     public int getVideoSarNum() {
-        if (playerManager != null) {
-            return playerManager.getVideoSarNum();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().sarNum : player.getVideoSarNum();
     }
 
     @Override
     public int getVideoSarDen() {
-        if (playerManager != null) {
-            return playerManager.getVideoSarDen();
-        }
-        return 0;
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().sarDen : player.getVideoSarDen();
     }
 
     @Override
@@ -768,68 +934,430 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     @Override
     public boolean isSurfaceSupportLockCanvas() {
-        if (playerManager != null) {
-            return playerManager.isSurfaceSupportLockCanvas();
+        IPlayerManager player = currentPlayerOnOwner();
+        return player == null ? readValues().lockCanvas : player.isSurfaceSupportLockCanvas();
+    }
+
+    /** View 负责在业务回调后决定第一次起播。内部回退不得抢先起播。 */
+    public synchronized void setViewStartPending(boolean playWhenReady) {
+        if (session == null) return;
+        session.awaitingViewStart = true;
+        setPlaybackRequested(playWhenReady);
+    }
+
+    /** 预加载、焦点等待和生命周期暂停也需要抑制超时及回退起播。 */
+    public synchronized void setPlaybackRequested(boolean requested) {
+        if (session == null || session.playRequested == requested) return;
+        session.playRequested = requested;
+        refreshWatchdog();
+    }
+
+    private synchronized boolean isPlaybackRequested() {
+        return session != null && session.playRequested && session.suppressions.isEmpty() && !session.errorPending;
+    }
+
+    // 16.0.0: 非法值不能进入会话或内核。派发和软解重建都使用同一个会话的配置。
+    private synchronized PlaybackSession updateSpeed(float speed, boolean soundTouch) {
+        if (session == null || !GSYModel.isValidSpeed(speed)) return null;
+        session.speed = speed;
+        session.soundTouch = soundTouch;
+        return session;
+    }
+
+    private void refreshWatchdog() {
+        if (session != null) session.updateWaitingTime();
+        if (session != null && needTimeOutOther && session.waitingFor() != PlaybackSnapshot.Wait.NONE) {
+            startTimeOutBuffer();
+        } else {
+            cancelTimeOutBuffer();
         }
-        return false;
+    }
+
+    protected interface PlayerCommand {
+        void apply(IPlayerManager player);
+    }
+
+    /** 15.0.0 之后：自定义内核命令也须经过当前会话、尝试和 Looper 校验。 */
+    protected final boolean executePlayerCommand(PlayerCommand command) {
+        return executePlayerCommand(session, command);
+    }
+
+    private boolean executePlayerCommand(PlaybackSession target, PlayerCommand command) {
+        final MediaHandler owner;
+        final int attempt;
+        synchronized (this) {
+            owner = mMediaHandler;
+            if (target == null || target != session || owner == null) return false;
+            attempt = target.attempt;
+        }
+        Runnable task = () -> {
+            final IPlayerManager player = playerManager;
+            if (player == null || session != target || target.attempt != attempt || activePlayer == null
+                || activePlayerGeneration != target.generation) return;
+            command.apply(player);
+        };
+        if (owner.isCurrent() && activePlayerGeneration == target.generation) {
+            task.run();
+            return true;
+        } else {
+            return owner.enqueue(task);
+        }
+    }
+
+    /** 带同步返回值的扩展命令只允许在所属线程执行。 */
+    @Nullable
+    protected final IPlayerManager currentPlayerOnOwner() {
+        MediaHandler owner = mMediaHandler;
+        return owner != null && owner.isCurrent() && activePlayer != null
+            && activePlayerGeneration == playbackGeneration ? playerManager : null;
+    }
+
+    // 仅自定义 Looper 下需要跨线程的读缓存，合并一次 UI 刷新内的所有查询。
+    private static final class EngineValues {
+        long sampledAt = PlaybackSnapshot.UNKNOWN;
+        long position, duration, netSpeed;
+        int buffer, width, height, sarNum, sarDen;
+        boolean playing, actualPlaying, lockCanvas;
+        boolean pending;
+    }
+
+    private EngineValues readValues() {
+        EngineValues last = engineValues;
+        if (activePlayer == null || activePlayerGeneration != playbackGeneration) return last;
+        synchronized (last) {
+            if (last.pending) return last;
+            last.pending = true;
+        }
+        boolean dispatched = executePlayerCommand(p -> {
+            boolean committed = false;
+            try {
+                EngineValues next = new EngineValues();
+                next.position = p.getCurrentPosition();
+                next.duration = p.getDuration();
+                next.buffer = p.getBufferedPercentage();
+                next.width = p.getVideoWidth();
+                next.height = p.getVideoHeight();
+                next.sarNum = p.getVideoSarNum();
+                next.sarDen = p.getVideoSarDen();
+                next.playing = p.isPlaying();
+                next.actualPlaying = p.isActuallyPlaying();
+                next.lockCanvas = p.isSurfaceSupportLockCanvas();
+                next.netSpeed = p.getNetSpeed();
+                next.sampledAt = SystemClock.elapsedRealtime();
+                synchronized (GSYVideoBaseManager.this) {
+                    if (engineValues == last) {
+                        engineValues = next;
+                        committed = true;
+                    }
+                }
+            } catch (IllegalStateException preparing) {
+                // reset pending below
+            } finally {
+                if (!committed) {
+                    synchronized (last) {
+                        last.pending = false;
+                    }
+                }
+            }
+        });
+        if (!dispatched) {
+            synchronized (last) {
+                last.pending = false;
+            }
+        }
+        return last;
     }
 
     protected synchronized void sendMessage(Message message) {
         if (message.what == HANDLER_PREPARE || message.what == HANDLER_RELEASE) {
             message.arg1 = ++playbackGeneration;
             cancelTimeOutBuffer();
+            engineValues = new EngineValues();
+            bufferPoint = 0;
+            audioDucked = false;
+            sessionMuted = false;
+            if (message.what == HANDLER_PREPARE) {
+                session = new PlaybackSession(message.arg1, (GSYModel) message.obj,
+                    optionModelList, requestedPlayer, requestedCache);
+                Looper selected = mLooper == null ? Looper.getMainLooper() : mLooper;
+                if (selected != mMediaHandler.getLooper()) {
+                    MediaHandler old = mMediaHandler;
+                    MediaHandler next = new MediaHandler(selected);
+                    next.waiting = true;
+                    mMediaHandler = next;
+                    old.transferTo(next);
+                }
+            } else {
+                session = null;
+                currentSurface = null;
+                displayOutput = null;
+                // 16.0.0: 只保留用户偏好，内联播放或候选播放器的临时静音不跨会话。
+            }
         }
-        mMediaHandler.sendMessage(message);
+        final MediaHandler owner = mMediaHandler;
+        owner.enqueue(() -> owner.handleMessage(message), message.what == HANDLER_RELEASE ? message : null);
     }
 
+    // 16.0.0：Handler.post 成功只意味着入队。quit() 还可能丢掉已接受的任务。
+    // 交接与确认共用 Manager 锁，调用内核和业务回调时均已离开此锁。
     private class MediaHandler extends Handler {
+        private final ArrayDeque<Delivery> queue = new ArrayDeque<>();
+        private MediaHandler successor;
+        private boolean waiting;
+        private boolean closed;
+        private boolean running;
+        private boolean rejected;
 
         MediaHandler(Looper looper) {
             super(looper);
         }
 
+        boolean isCurrent() {
+            synchronized (GSYVideoBaseManager.this) {
+                return !waiting && !closed && Looper.myLooper() == getLooper() && getLooper().getThread().isAlive();
+            }
+        }
+
+        boolean enqueue(Runnable task) {
+            return enqueue(task, null);
+        }
+
+        boolean enqueue(Runnable task, @Nullable Message release) {
+            synchronized (GSYVideoBaseManager.this) {
+                if (closed) {
+                    completeRelease(release, false);
+                    if (this == mMediaHandler) notifyOwnerFailure();
+                    return false;
+                }
+                // 主线程由系统维护，正常路径无需为每次跨线程查询再创建一个投递监视器。
+                if (!waiting && getLooper() == Looper.getMainLooper()) {
+                    if (post(task)) return true;
+                    completeRelease(release, false);
+                    retire(false);
+                    return false;
+                }
+                Delivery job = new Delivery(task, release);
+                queue.add(job);
+                return waiting || submit(job);
+            }
+        }
+
+        private boolean submit(Delivery job) {
+            if (!post(job)) {
+                rejected = true;
+                if (!running) retire(false);
+                return false;
+            }
+            if (job == queue.peek()) job.watch();
+            return true;
+        }
+
+        private void transferTo(MediaHandler next) {
+            if (closed) {
+                next.activate();
+                return;
+            }
+            successor = next;
+            enqueue(() -> {
+                boolean released = releaseEngines();
+                synchronized (GSYVideoBaseManager.this) {
+                    if (!released) failPendingRequests();
+                    retire(released);
+                }
+            });
+        }
+
+        private void activate() {
+            waiting = false;
+            for (Delivery job : queue) {
+                if (!submit(job)) break;
+            }
+        }
+
+        private void failPendingRequests() {
+            notifyOwnerFailure();
+            for (MediaHandler handler = this; handler != null; handler = handler.successor) {
+                for (Delivery job : handler.queue) completeRelease(job.release, false);
+            }
+        }
+
+        private void retire(boolean released) {
+            if (closed) return;
+            closed = true;
+            boolean orphaned = playerManager != null;
+            if (!released) {
+                Debuger.printfWarning("Media owner unavailable, release not confirmed");
+                // 已死亡的 Looper 不能再调用 Media3 等有线程约束的内核。
+                // 仅断开所有权，取消预热，禁止其他线程接管旧实例。
+                activePlayer = null;
+                playerManager = null;
+                currentModel = null;
+                cancelCachePreparation();
+                ICacheManager cache = cacheManager;
+                cacheManager = null;
+                if (cache != null) {
+                    try {
+                        CACHE_IO.execute(() -> releaseCache(cache));
+                    } catch (java.util.concurrent.RejectedExecutionException full) {
+                        mainThreadHandler.post(() -> releaseCache(cache));
+                    }
+                }
+                if (orphaned || successor == null) failPendingRequests();
+            }
+            for (Delivery job : queue) {
+                mainThreadHandler.removeCallbacks(job.check);
+                completeRelease(job.release, false);
+            }
+            queue.clear();
+            if (successor != null) {
+                successor.activate();
+                successor = null;
+            }
+        }
+
+        private final class Delivery implements Runnable {
+            final Runnable task;
+            final Message release;
+            final Runnable check = this::checkDelivery;
+            private boolean timedOut;
+
+            Delivery(Runnable task, Message release) {
+                this.task = task;
+                this.release = release;
+            }
+
+            void watch() {
+                if (getLooper() != Looper.getMainLooper()) {
+                    mainThreadHandler.postDelayed(check, OWNER_TIMEOUT_MS);
+                }
+            }
+
+            private void checkDelivery() {
+                synchronized (GSYVideoBaseManager.this) {
+                    if (queue.peek() != this) return;
+                    if (!getLooper().getThread().isAlive()) {
+                        retire(false);
+                        return;
+                    }
+                    // 卡住的线程仍可能恢复。保留释放屏障，避免新旧内核同时运行。
+                    timedOut = true;
+                    failPendingRequests();
+                    watch();
+                }
+            }
+
+            @Override
+            public void run() {
+                synchronized (GSYVideoBaseManager.this) {
+                    if (queue.peek() != this) return;
+                    running = true;
+                }
+                try {
+                    task.run();
+                } finally {
+                    boolean cleanup;
+                    synchronized (GSYVideoBaseManager.this) {
+                        cleanup = timedOut && !closed;
+                        if (!cleanup) finishDelivery();
+                    }
+                    if (cleanup) {
+                        // 只有原线程恢复才可释放超时任务创建的内核。清理完成前保留交接屏障。
+                        releaseEngines();
+                        synchronized (GSYVideoBaseManager.this) {
+                            finishDelivery();
+                        }
+                    }
+                }
+            }
+
+            private void finishDelivery() {
+                running = false;
+                if (closed) return;
+                mainThreadHandler.removeCallbacks(check);
+                queue.remove();
+                if (rejected) retire(false);
+                else if (!queue.isEmpty()) queue.peek().watch();
+            }
+        }
+
         @Override
         public void handleMessage(Message msg) {
-            super.handleMessage(msg);
             switch (msg.what) {
                 case HANDLER_PREPARE:
-                    if (msg.arg1 != playbackGeneration) {
+                    if (msg.arg1 != playbackGeneration) break;
+                    PlaybackSession current = session;
+                    if (current == null || current.errorPending) {
+                        releaseEngines();
                         break;
                     }
                     currentModel = (GSYModel) msg.obj;
                     resetSmartMediaCodecState();
                     initVideo(msg);
-                    if (needTimeOutOther) {
-                        startTimeOutBuffer();
-                    }
-                    break;
-                case HANDLER_SETDISPLAY:
                     break;
                 case HANDLER_RELEASE:
-                    synchronized (GSYVideoBaseManager.this) {
-                        activePlayer = null;
-                    }
-                    if (playerManager != null) {
-                        playerManager.release();
-                    }
-                    if (cacheManager != null) {
-                        cacheManager.release();
-                    }
-                    bufferPoint = 0;
-                    setNeedMute(false);
-                    cancelTimeOutBuffer();
+                    boolean released = releaseEngines();
                     currentModel = null;
                     resetSmartMediaCodecState();
-                    break;
-                case HANDLER_RELEASE_SURFACE:
-                    releaseSurface(msg);
+                    completeRelease(msg, released);
                     break;
                 case HANDLER_SMART_MEDIA_CODEC_FALLBACK:
                     handleSmartMediaCodecFallback((SmartMediaCodecFallbackData) msg.obj);
                     break;
             }
         }
+    }
 
+    private void cancelCachePreparation() {
+        Future<?> preparation = cachePreparation;
+        if (preparation != null) {
+            cachePreparation = null;
+            preparation.cancel(true);
+            CACHE_IO.purge();
+        }
+    }
+
+    private boolean releaseEngines() {
+        cancelCachePreparation();
+        boolean released = true;
+        IPlayerManager oldPlayer = playerManager;
+        ICacheManager oldCache = cacheManager;
+        activePlayer = null;
+        playerManager = null;
+        cacheManager = null;
+        if (oldPlayer != null) {
+            try {
+                try {
+                    if (oldPlayer instanceof BasePlayerManager.WithVolume) {
+                        ((BasePlayerManager.WithVolume) oldPlayer).detachVolume();
+                    }
+                } finally {
+                    oldPlayer.release();
+                }
+            } catch (RuntimeException | LinkageError e) {
+                released = false;
+                Debuger.printfWarning("Player release failed: " + e.getClass().getSimpleName());
+            }
+        }
+        return releaseCache(oldCache) && released;
+    }
+
+    private boolean releaseCache(ICacheManager oldCache) {
+        boolean released = true;
+        if (oldCache != null) {
+            try {
+                oldCache.setCacheAvailableListener(null);
+            } catch (RuntimeException | LinkageError e) {
+                released = false;
+                Debuger.printfWarning("Cache listener removal failed: " + e.getClass().getSimpleName());
+            }
+            try {
+                oldCache.release();
+            } catch (RuntimeException | LinkageError e) {
+                released = false;
+                Debuger.printfWarning("Cache release failed: " + e.getClass().getSimpleName());
+            }
+        }
+        return released;
     }
 
     private void handleSmartMediaCodecFallback(SmartMediaCodecFallbackData fallbackData) {
@@ -837,63 +1365,110 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             || fallbackData.generation != playbackGeneration) {
             return;
         }
-        fallbackData.model.setMediaCodecDisabled(true);
-        smartMediaCodecFallbackResumePosition = fallbackData.resumePosition;
-        cancelTimeOutBuffer();
-        if (cacheManager != null) {
-            try {
-                cacheManager.release();
-            } catch (Exception e) {
-                Debuger.printfWarning("smart mediaCodec fallback cache release error: " + e);
-            }
+        synchronized (this) {
+            if (session == null || session.errorPending || session.generation != fallbackData.generation) return;
+            session.retry();
+            engineValues = new EngineValues();
+            bufferPoint = 0;
+            fallbackData.model.setSpeed(session.speed);
+            fallbackData.model.setMediaCodecDisabled(true);
+            smartMediaCodecFallbackResumePosition = fallbackData.resumePosition;
+            cancelTimeOutBuffer();
         }
         Message msg = new Message();
         msg.what = HANDLER_PREPARE;
         msg.obj = fallbackData.model;
         msg.arg1 = fallbackData.generation;
         initVideo(msg);
-        if (needTimeOutOther) {
-            startTimeOutBuffer();
-        }
     }
 
     private void initVideo(Message msg) {
         final int generation = msg.arg1;
-        synchronized (this) {
-            if (generation != playbackGeneration) {
+        final PlaybackSession target = session;
+        if (target == null || generation != target.generation) return;
+        final int attempt = target.attempt;
+        currentVideoWidth = currentVideoHeight = 0;
+        try {
+            if (!releaseEngines()) {
+                notifyTerminalError(generation, IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
                 return;
             }
-            cancelTimeOutBuffer();
-            activePlayer = null;
-            currentModel = (GSYModel) msg.obj;
-            currentVideoWidth = 0;
-            currentVideoHeight = 0;
-        }
-        try {
-
-            if (playerManager != null) {
-                playerManager.release();
-            }
-            playerManager = getPlayManager();
+            if (target != session || target.errorPending) return;
             cacheManager = getCacheManager();
             if (cacheManager != null) {
-                cacheManager.setCacheAvailableListener(this);
+                final ICacheManager subscription = cacheManager;
+                cacheManager.setCacheAvailableListener((file, url, percent) -> {
+                    synchronized (GSYVideoBaseManager.this) {
+                        if (target != session || attempt != target.attempt || subscription != cacheManager) return;
+                        onCacheAvailable(file, url, percent);
+                    }
+                });
             }
-            if (playerManager instanceof BasePlayerManager) {
-                ((BasePlayerManager) playerManager).setPlayerInitSuccessListener(mPlayerInitSuccessListener);
+            final GSYModel model = (GSYModel) msg.obj;
+            String url = model.getUrl();
+            if (model.isCache() && cacheManager instanceof CachePreparation && url != null
+                && (url.regionMatches(true, 0, "http://", 0, 7) || url.regionMatches(true, 0, "https://", 0, 8))) {
+                final CachePreparation stage = (CachePreparation) cacheManager;
+                synchronized (this) {
+                    if (target != session || target.errorPending) return;
+                    final MediaHandler owner = mMediaHandler;
+                    cachePreparation = CACHE_IO.submit(() -> {
+                        if (session != target || target.errorPending || Thread.currentThread().isInterrupted()) return;
+                        boolean ready;
+                        try {
+                            stage.prepareCache(context, model);
+                            ready = true;
+                        } catch (IOException | RuntimeException | LinkageError e) {
+                            ready = false;
+                        }
+                        final boolean prepared = ready;
+                        if (session != target || target.errorPending || target.attempt != attempt) return;
+                        owner.enqueue(() -> {
+                            if (target != session || target.errorPending || attempt != target.attempt || stage != cacheManager) return;
+                            cachePreparation = null;
+                            if (prepared) createEngine(msg, target);
+                            else notifyPrepareError(generation);
+                        });
+                    });
+                    refreshWatchdog();
+                }
+            } else {
+                createEngine(msg, target);
             }
-            playerManager.initVideoPlayer(context, msg, optionModelList, cacheManager);
+        } catch (RuntimeException | LinkageError e) {
+            Debuger.printfWarning("Cache preparation failed: " + e.getClass().getSimpleName());
+            notifyPrepareError(generation);
+        }
+    }
 
-            setNeedMute(needMute);
+    private void createEngine(Message msg, PlaybackSession target) {
+        int generation = target.generation;
+        synchronized (this) {
+            if (session != target || target.errorPending) return;
+            ((GSYModel) msg.obj).setSpeed(target.speed);
+            ((GSYModel) msg.obj).setSoundTouch(target.soundTouch);
+        }
+        try {
+            initializing = target;
+            playerManager = getPlayManager();
+            if (playerManager instanceof BasePlayerManager) {
+                ((BasePlayerManager) playerManager).setPlayerInitSuccessListener(initListenerForEngine());
+            }
+            playerManager.initVideoPlayer(context, msg, PlaybackSession.copyOptions(target.options), cacheManager);
+            if (target != session || target.errorPending) return;
             IMediaPlayer mediaPlayer = playerManager.getMediaPlayer();
             if (mediaPlayer == null) {
                 notifyPrepareError(generation);
                 return;
             }
+            // 16.0.0: 仅在明确静音或降音时覆写音量，避免覆盖 onPlayerInitSuccess 中设置的自定义音量。
+            if (playerManager instanceof BasePlayerManager.WithVolume) {
+                ((BasePlayerManager.WithVolume) playerManager).bindVolume(target.volume, isNeedMute(), audioDucked);
+            } else if (isNeedMute()) {
+                playerManager.setNeedMute(true);
+            }
             synchronized (this) {
-                if (generation != playbackGeneration) {
-                    return;
-                }
+                if (generation != playbackGeneration || target.errorPending) return;
                 activePlayerGeneration = generation;
                 activePlayer = mediaPlayer;
             }
@@ -905,53 +1480,54 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             mediaPlayer.setOnErrorListener(this);
             mediaPlayer.setOnInfoListener(this);
             mediaPlayer.setOnVideoSizeChangedListener(this);
-            if (smartMediaCodecFallbacking && currentSurface != null && currentSurface.isValid()) {
-                Message displayMsg = new Message();
-                displayMsg.obj = currentSurface;
-                showDisplay(displayMsg);
+            Message display = null;
+            synchronized (this) {
+                if (target != session) return;
+                if (currentSurface != null && currentSurface.isValid()) {
+                    display = new Message();
+                    display.obj = displayOutput;
+                }
+            }
+            if (display != null) playerManager.showDisplay(display);
+            if (target != session || target.errorPending) {
+                releaseEngines();
+                return;
             }
             mediaPlayer.prepareAsync();
-
-        } catch (Exception e) {
-            e.printStackTrace();
+            synchronized (this) {
+                if (target == session) refreshWatchdog();
+            }
+        } catch (Exception | LinkageError e) {
+            // 15.0.0 之后：可选 ABI 或 JNI 不匹配也要关闭该尝试并只通知一次。
+            Debuger.printfWarning("Player preparation failed: " + e.getClass().getSimpleName());
             notifyPrepareError(generation);
+        } finally {
+            initializing = null;
         }
     }
 
     private void notifyPrepareError(final int generation) {
+        releaseEngines();
+        notifyTerminalError(generation, IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
+    }
+
+    private void notifyOwnerFailure() {
+        notifyTerminalError(playbackGeneration, IMediaPlayer.MEDIA_ERROR_UNKNOWN, MEDIA_ERROR_LOOPER_UNAVAILABLE);
+    }
+
+    private void notifyTerminalError(final int generation, int what, int extra) {
         synchronized (this) {
-            activePlayer = null;
+            if (generation != playbackGeneration || session == null || session.errorPending) return;
+            bufferPoint = 0;
+            session.errorPending = true;
+            session.eventSeq++;
+            finishWait(what, extra);
+            resetSmartMediaCodecState();
         }
-        if (playerManager != null) {
-            try {
-                playerManager.release();
-            } catch (Exception releaseException) {
-                releaseException.printStackTrace();
-            }
-        }
-        if (cacheManager != null) {
-            try {
-                cacheManager.release();
-            } catch (Exception releaseException) {
-                releaseException.printStackTrace();
-            }
-        }
-        bufferPoint = 0;
-        cancelTimeOutBuffer();
-        smartMediaCodecFallbacking = false;
-        smartMediaCodecFallbackResumePosition = 0;
-        smartMediaCodecFallbackSourcePlayer = null;
-        mainThreadHandler.post(new Runnable() {
-            @Override
-            public void run() {
-                synchronized (GSYVideoBaseManager.this) {
-                    if (generation != playbackGeneration) {
-                        return;
-                    }
-                    if (listener() != null) {
-                        listener().onError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
-                    }
-                }
+        mainThreadHandler.post(() -> {
+            GSYMediaPlayerListener target = listener();
+            if (generation == playbackGeneration && target != null) {
+                target.onError(what, extra);
             }
         });
     }
@@ -961,7 +1537,6 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         smartMediaCodecFallbacking = false;
         smartMediaCodecUsingHardDecode = false;
         smartMediaCodecFallbackResumePosition = 0;
-        smartMediaCodecFallbackSourcePlayer = null;
     }
 
     private static class SmartMediaCodecFallbackData {
@@ -977,41 +1552,42 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     }
 
 
-    /**
-     * 启动十秒的定时器进行 缓存操作
-     */
+    /** 重复的 BUFFERING_START 保留原有重新计时语义。 */
     protected synchronized void startTimeOutBuffer() {
         cancelTimeOutBuffer();
-        final IMediaPlayer player = activePlayer;
-        final int generation = activePlayerGeneration;
-        if (!needTimeOutOther || !isCurrentPlayer(player, generation)) {
-            return;
-        }
-        Debuger.printfError("startTimeOutBuffer");
+        if (!needTimeOutOther || !isPlaybackRequested()) return;
+        final PlaybackSession expected = session;
+        final int attempt = expected.attempt;
+        final MediaHandler owner = mMediaHandler;
+        // 缓存预热阶段尚无内核，仍属于同一次 prepare 的等待。
+        if (activePlayer == null && cachePreparation == null) return;
         mTimeOutRunnable = new Runnable() {
             @Override
             public void run() {
+                GSYMediaPlayerListener target;
                 synchronized (GSYVideoBaseManager.this) {
                     if (mTimeOutRunnable != this || !needTimeOutOther
-                        || !isCurrentPlayer(player, generation)) {
-                        return;
-                    }
+                        || session != expected || expected.attempt != attempt || !isPlaybackRequested()) return;
                     mTimeOutRunnable = null;
-                    if (listener() != null) {
-                        Debuger.printfError("time out for error listener");
-                        listener().onError(BUFFER_TIME_OUT_ERROR, BUFFER_TIME_OUT_ERROR);
+                    session.errorPending = true;
+                    session.eventSeq++;
+                    if (activePlayer == null) {
+                        owner.enqueue(() -> {
+                            if (session == expected && expected.attempt == attempt) releaseEngines();
+                        });
                     }
+                    finishWait(BUFFER_TIME_OUT_ERROR, BUFFER_TIME_OUT_ERROR);
+                    target = listener();
+                }
+                if (target != null && session == expected && expected.attempt == attempt) {
+                    target.onError(BUFFER_TIME_OUT_ERROR, BUFFER_TIME_OUT_ERROR);
                 }
             }
         };
         mainThreadHandler.postDelayed(mTimeOutRunnable, timeOut);
     }
 
-    /**
-     * 取消定时器；即使配置已关闭也要移除之前排队的任务。
-     */
     protected synchronized void cancelTimeOutBuffer() {
-        Debuger.printfError("cancelTimeOutBuffer");
         if (mTimeOutRunnable != null) {
             mainThreadHandler.removeCallbacks(mTimeOutRunnable);
             mTimeOutRunnable = null;
@@ -1019,23 +1595,6 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     }
 
     private Runnable mTimeOutRunnable;
-
-    private void releaseSurface(Message msg) {
-        if (msg.obj != null) {
-            if (playerManager != null) {
-                playerManager.releaseSurface();
-            }
-        }
-    }
-
-    /**
-     * 后面再修改设计模式吧，现在先用着
-     */
-    private void showDisplay(Message msg) {
-        if (playerManager != null) {
-            playerManager.showDisplay(msg);
-        }
-    }
 
     public void initContext(Context context) {
         this.context = context.getApplicationContext();
@@ -1062,16 +1621,81 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     }
 
     public boolean isNeedMute() {
-        return needMute;
+        return needMute || sessionMuted;
     }
 
-    /**
-     * 是否需要静音
-     */
+    public boolean isMutePreferred() { return needMute; }
+
+    /** 用户偏好，跨 prepare 和 release 保留。 */
     public void setNeedMute(boolean needMute) {
         this.needMute = needMute;
-        if (playerManager != null) {
-            playerManager.setNeedMute(needMute);
+        executePlayerCommand(this::applyVolume);
+    }
+
+    /** 16.0.0: 只在当前会话内静音。列表、投屏和候选内核在 prepare 之后调用。 */
+    public void setSessionMuted(boolean muted) {
+        PlaybackSession current;
+        synchronized (this) {
+            current = session;
+            if (current == null) return;
+            sessionMuted = muted;
+        }
+        executePlayerCommand(current, this::applyVolume);
+    }
+
+    /** 候选内核接管同一内容时，沿用原会话最新的静音及焦点状态。 */
+    public void inheritAudioPolicy(GSYVideoBaseManager origin) {
+        PlaybackSession current = session;
+        if (current == null || origin == this) return;
+        // 16.0.0: 移交不可变的声道值。已退出的旧内核不能再写入候选会话。
+        // 分开获取两个管理器的锁，避免交接时锁顺序反转。
+        BasePlayerManager.WithVolume.Target volume;
+        boolean preference, muted, ducked;
+        synchronized (origin) {
+            PlaybackSession source = origin.session;
+            if (source == null) return;
+            preference = origin.needMute;
+            muted = origin.sessionMuted;
+            ducked = origin.audioDucked;
+            volume = source.volume.snapshot();
+        }
+        synchronized (this) {
+            if (current != session) return;
+            needMute = preference;
+            sessionMuted = muted;
+            audioDucked = ducked;
+            current.volume = volume;
+        }
+        executePlayerCommand(current, player -> {
+            if (player instanceof BasePlayerManager.WithVolume) {
+                ((BasePlayerManager.WithVolume) player).bindVolume(current.volume, isNeedMute(), audioDucked);
+            } else {
+                applyVolume(player);
+            }
+        });
+    }
+
+    public boolean canDuckAudio() {
+        IPlayerManager player = playerManager;
+        return player instanceof BasePlayerManager.WithVolume
+            && ((BasePlayerManager.WithVolume) player).canDuck();
+    }
+
+    public void setAudioDucked(boolean ducked) {
+        PlaybackSession current;
+        synchronized (this) {
+            current = session;
+            if (current == null || audioDucked == ducked || (ducked && !canDuckAudio())) return;
+            audioDucked = ducked;
+        }
+        executePlayerCommand(current, this::applyVolume);
+    }
+
+    private void applyVolume(IPlayerManager player) {
+        if (player instanceof BasePlayerManager.WithVolume) {
+            ((BasePlayerManager.WithVolume) player).setAudioPolicy(isNeedMute(), audioDucked);
+        } else {
+            player.setNeedMute(isNeedMute());
         }
     }
 
@@ -1102,11 +1726,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
      * @param needTimeOutOther 是否需要延时设置，默认关闭
      */
     public synchronized void setTimeOut(int timeOut, boolean needTimeOutOther) {
+        if (this.timeOut == timeOut && this.needTimeOutOther == needTimeOutOther) return;
         this.timeOut = timeOut;
         this.needTimeOutOther = needTimeOutOther;
-        if (!needTimeOutOther) {
-            cancelTimeOutBuffer();
-        }
+        refreshWatchdog();
     }
 
     public IPlayerManager getCurPlayerManager() {
@@ -1115,6 +1738,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     public ICacheManager getCurCacheManager() {
         return cacheManager;
+    }
+
+    IPlayerInitSuccessListener initListenerForEngine() {
+        return mPlayerInitSuccessListener;
     }
 
     public IPlayerInitSuccessListener getPlayerPreparedSuccessListener() {
@@ -1134,10 +1761,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     }
 
     /// 谨慎设置
-    public void setLooper(Looper mLooper) {
+    public synchronized void setLooper(Looper mLooper) {
+        // 15.0.0 之后：在下一次 prepare 边界交接，不能让旧队列释放新实例。
         this.mLooper = mLooper;
-        if (mMediaHandler != null) {
-            initMediaHandler();
-        }
+        if (playbackGeneration == 0 && mMediaHandler != null) initMediaHandler();
     }
 }

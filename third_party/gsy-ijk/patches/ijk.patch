@@ -1,0 +1,940 @@
+--- a/ijkmedia/ijkplayer/ff_eof_clock.h
++++ b/ijkmedia/ijkplayer/ff_eof_clock.h
+@@ -14,6 +14,21 @@
+     double audio_pause_pts;
+     int audio_pause_serial;
+ } EOFClockView;
++
++/* Only the EOF gate uses the shorter estimate. The historical nominal
++ * deadline is retained for stale/failed queries and the fallback media clock.
++ * Synthetic silence written after the real COMMIT may extend accepted_frames;
++ * it is not part of the committed real endpoint. */
++static double eof_clock_audio_drain_deadline(const EOFClockState *c,
++                                             const SDL_AudioPlaybackSnapshot *position)
++{
++    if (c->audio_head_deadline_valid && position && position->valid && position->fresh &&
++        position->generation == c->audio_serial && position->epoch == c->audio_output_epoch &&
++        position->accepted_frames >= c->audio_output_end_frame &&
++        position->played_frames <= position->accepted_frames)
++        return c->audio_head_deadline;
++    return c->audio_deadline;
++}
+
+ static EOFClockView eof_clock_view(VideoState *is)
+ {
+@@ -41,7 +56,7 @@
+             !(c->audio_output_error && c->audio_output_error_serial == is->audioq.serial) &&
+             frame_queue_nb_remaining(&is->sampq) == 0 &&
+             (c->audio_serial != is->audioq.serial ||
+-             (!c->audio_pending && now >= c->audio_deadline &&
++             (!c->audio_pending && now >= eof_clock_audio_drain_deadline(c, head_drain ? &position : NULL) &&
+               (!head_drain || (position.valid &&
+                position.generation == is->audioq.serial &&
+                position.epoch == c->audio_output_epoch &&
+@@ -113,6 +128,9 @@
+                 if (c->audio_deadline > deadline_now)
+                     c->audio_deadline = deadline_now +
+                         (c->audio_deadline - deadline_now) * c->video_applied_rate / applied->speed;
++                if (c->audio_head_deadline_valid && c->audio_head_deadline > deadline_now)
++                    c->audio_head_deadline = deadline_now +
++                        (c->audio_head_deadline - deadline_now) * c->video_applied_rate / applied->speed;
+             }
+             /* A newer real video presentation must not be rewound by a delayed
+              * control callback. A paused command never advances media. */
+@@ -174,6 +192,7 @@
+     /* Paused callbacks become audible only after resume. */
+     c->audio_deadline = (c->paused ? c->pause_at : now) +
+         (isfinite(latency) && latency > 0 ? latency : 0);
++    c->audio_head_deadline_valid = 0;
+     SDL_UnlockMutex(c->mutex);
+ }
+
+@@ -211,6 +230,8 @@
+         double delay = FFMAX(0.0, now - c->pause_at);
+         c->last_resume_at = now;
+         c->audio_deadline += delay;
++        if (c->audio_head_deadline_valid)
++            c->audio_head_deadline += delay;
+         c->video_updated += delay;
+     }
+     c->paused = paused;
+@@ -335,7 +356,7 @@
+                frame_queue_nb_remaining(&is->sampq) == 0 &&
+                (c->audio_serial != is->audioq.serial ||
+                 (!c->audio_pending &&
+-                 (c->paused ? c->pause_at : now) >= c->audio_deadline &&
++                 (c->paused ? c->pause_at : now) >= eof_clock_audio_drain_deadline(c, position) &&
+                  (!position || (position->valid &&
+                   position->generation == is->audioq.serial &&
+                   position->epoch == c->audio_output_epoch &&
+@@ -368,7 +389,30 @@
+             isfinite(c->video_applied_rate) && c->video_applied_rate > 0 &&
+             c->video_applied_rate != 1.0)
+             wall_latency /= c->video_applied_rate;
+-        c->audio_deadline = (c->paused ? c->pause_at : now) + wall_latency;
++        double anchor = c->paused ? c->pause_at : now;
++        c->audio_deadline = anchor + wall_latency;
++        c->audio_head_deadline_valid = 0;
++        /* COMMIT owns the complete acknowledged real buffer. Replace only the
++         * capacity-based EOF estimate, never the actual playback-head gate.
++         * Use physical PCM frames, not media PTS or the logical software tempo.
++         * A later stale/mismatched observation still uses the nominal guard. */
++        if (is->audclk.source_aout && position && position->valid && position->fresh &&
++            position->generation == submission->generation &&
++            position->epoch == submission->output_epoch &&
++            position->accepted_frames == submission->end_frame &&
++            position->played_frames <= submission->end_frame &&
++            is->audio_tgt.frame_size > 0 && is->audio_tgt.bytes_per_sec > 0 &&
++            (!is->platform_rate_mode ||
++             (isfinite(c->video_applied_rate) && c->video_applied_rate > 0))) {
++            double remaining = (double)(submission->end_frame - position->played_frames) *
++                is->audio_tgt.frame_size / is->audio_tgt.bytes_per_sec;
++            if (is->platform_rate_mode)
++                remaining /= c->video_applied_rate;
++            if (isfinite(remaining) && remaining < wall_latency) {
++                c->audio_head_deadline = anchor + remaining;
++                c->audio_head_deadline_valid = 1;
++            }
++        }
+         c->audio_submit_pending = 0;
+         *accepted_end = c->audio_end;
+     }
+--- a/ijkmedia/ijkplayer/ff_ffplay.c
++++ b/ijkmedia/ijkplayer/ff_ffplay.c
+@@ -3806,6 +3806,47 @@
+     }
+ }
+
++/* Direct HTTP and the explicit retry wrapper use AVIO. Only a terminal
++ * transport error from that layer (after any authorized hook retries) is
++ * latched here; an ordinary EOF, transient EAGAIN or a demux-only error
++ * must not change the existing local/other-protocol or media policy. */
++static int stream_is_http_io_error(const AVFormatContext *ic, int error)
++{
++    /* A playlist demuxer owns child I/O and recovery; its top-level AVIO
++     * may refer only to the manifest rather than the failed media segment. */
++    if (ic->iformat && (!strcmp(ic->iformat->name, "hls") ||
++                        !strcmp(ic->iformat->name, "dash") ||
++                        !strcmp(ic->iformat->name, "concat")))
++        return 0;
++    return ic->pb && ic->url && error < 0 && error != AVERROR_EOF &&
++        error != AVERROR(EAGAIN) &&
++        (av_stristart(ic->url, "http://", NULL) ||
++         av_stristart(ic->url, "https://", NULL) ||
++         av_stristart(ic->url, "ijkhttphook:", NULL));
++}
++
++/* AVIO's error field is sticky across a successful avio_seek. Retire only
++ * the exact HTTP error that latched read_thread, before an explicit seek.
++ * A new I/O error during that seek (even of the same value) must survive;
++ * on failure restore the old error only if no new error was recorded.
++ * A buffered seek may not reconnect the transport: if it is still terminal,
++ * its next real read fails and is latched again. */
++static AVIOContext *stream_http_seek_error_begin(AVFormatContext *ic, int terminal_error)
++{
++    if (ic && stream_is_http_io_error(ic, terminal_error) &&
++        ic->pb->error == terminal_error) {
++        ic->pb->error = 0;
++        return ic->pb;
++    }
++    return NULL;
++}
++
++static void stream_http_seek_error_end(AVFormatContext *ic, AVIOContext *old_pb, int terminal_error, int seek_ret)
++{
++    if (seek_ret < 0 && old_pb && ic && ic->pb == old_pb && !ic->pb->error)
++        ic->pb->error = terminal_error;
++}
++
+ /* this thread gets the stream from the disk or the network */
+ static int read_thread(void *arg)
+ {
+@@ -4140,7 +4181,9 @@
+
+             ffp_toggle_buffering(ffp, 1);
+             ffp_notify_msg3(ffp, FFP_MSG_BUFFERING_UPDATE, 0, 0);
++            AVIOContext *old_http_error_pb = stream_http_seek_error_begin(is->ic, rtsp_io_error);
+             ret = avformat_seek_file(is->ic, -1, seek_min, seek_target, seek_max, is->seek_flags);
++            stream_http_seek_error_end(is->ic, old_http_error_pb, rtsp_io_error, ret);
+             if (ret < 0) {
+                 av_log(NULL, AV_LOG_ERROR,
+                        "%s: error while seeking\n", is->filename);
+@@ -4333,11 +4376,15 @@
+                 pb_eof = 1;
+                 pb_error = AVERROR_EXIT;
+             }
++            /* Preserve the exact AVIO transport error even if the demuxer
++             * translated it to EOF. Reuse the terminal drain/seek latch to
++             * prevent blind auto-loop or repeated reads after failed retry. */
++            int http_io_error = stream_is_http_io_error(ic, pb_error) ? pb_error : 0;
+             if (stream_is_rtsp_io_error(ic, ret) ||
+-                ijklivehook_is_terminal_error(ic, ret)) {
+-                rtsp_io_error = ret;
++                ijklivehook_is_terminal_error(ic, ret) || http_io_error) {
++                rtsp_io_error = http_io_error ? http_io_error : ret;
+                 pb_eof = 1;
+-                pb_error = ret;
++                pb_error = rtsp_io_error;
+             }
+
+             if (pb_eof) {
+--- a/ijkmedia/ijkplayer/ff_ffplay_def.h
++++ b/ijkmedia/ijkplayer/ff_ffplay_def.h
+@@ -209,6 +209,8 @@
+     SDL_mutex *mutex;
+     int audio_finished_serial, audio_serial, audio_pending, audio_callback_busy;
+     double audio_end, audio_deadline;
++    double audio_head_deadline; /* optional shorter, head-qualified drain guard */
++    int audio_head_deadline_valid;
+     double audio_media_rate, audio_output_end_media;
+     int audio_transform_pending, audio_transform_serial;
+     double audio_pause_pts;
+--- a/ijkmedia/ijkplayer/ijkavformat/ijkurlhook.c
++++ b/ijkmedia/ijkplayer/ijkavformat/ijkurlhook.c
+@@ -35,6 +35,15 @@
+     int64_t         logical_pos;
+     int64_t         logical_size;
+     int             io_error;
++    /* A nonzero reopen may append bytes to an existing entity. Require a
++     * strong validator scoped to the effective URL and original length. */
++    uint8_t        *entity_etag;
++    uint8_t        *entity_location;
++    int64_t         entity_size;
++    int             entity_resume_valid;
++    int             inner_retry;
++    int             open_retry_network;
++    char           *open_retry_http;
+
+     AVAppIOControl  app_io_ctrl;
+     const char     *scheme;
+@@ -88,7 +97,53 @@
+     return ret;
+ }
+
+-static int ijkurlhook_reconnect(URLContext *h, AVDictionary *extra)
++/* RFC 9110 strong opaque tag. Last-Modified, weak tags and absent tags do
++ * not prove that a second range response belongs to the same byte entity. */
++static int ijkhttphook_strong_etag(const uint8_t *tag)
++{
++    size_t len;
++    if (!tag || (len = strlen((const char *)tag)) < 2 ||
++        tag[0] != '"' || tag[len - 1] != '"')
++        return 0;
++    for (size_t i = 1; i + 1 < len; i++)
++        if (tag[i] < 0x21 || tag[i] == '"' || tag[i] == 0x7f)
++            return 0;
++    return 1;
++}
++
++static int ijkhttphook_get_entity(URLContext *inner, uint8_t **tag,
++                                  uint8_t **location, int64_t *size, int64_t *status)
++{
++    int64_t resumable = 0;
++    if (!inner || (strcmp(inner->prot->name, "http") &&
++                   strcmp(inner->prot->name, "https")) ||
++        !inner->priv_data ||
++        av_opt_get(inner->priv_data, "http_response_etag", 0, tag) < 0 ||
++        !ijkhttphook_strong_etag(*tag) ||
++        av_opt_get(inner->priv_data, "location", 0, location) < 0 ||
++        !*location || !**location ||
++        av_opt_get_int(inner->priv_data, "http_response_status", 0, status) < 0 ||
++        av_opt_get_int(inner->priv_data, "http_response_resumable", 0, &resumable) < 0 ||
++        !resumable || inner->is_streamed || (*size = ffurl_seek(inner, 0, AVSEEK_SIZE)) <= 0)
++        return AVERROR_INVALIDDATA;
++    return 0;
++}
++
++static int ijkhttphook_matches_entity(Context *c)
++{
++    uint8_t *tag = NULL, *location = NULL;
++    int64_t size = -1, status = 0;
++    int ret = ijkhttphook_get_entity(c->inner, &tag, &location, &size, &status);
++    int valid = c->entity_etag && ret == 0 &&
++        !strcmp((const char *)tag, (const char *)c->entity_etag) &&
++        !strcmp((const char *)location, (const char *)c->entity_location) &&
++        size == c->entity_size;
++    av_free(tag);
++    av_free(location);
++    return valid;
++}
++
++static int ijkurlhook_reconnect(URLContext *h, AVDictionary *extra, int64_t resume_offset)
+ {
+     Context *c = h->priv_data;
+     int ret = 0;
+@@ -97,6 +152,11 @@
+
+     c->test_fail_point_next += c->test_fail_point;
+
++    if (resume_offset >= 0 && c->inner &&
++        (!c->entity_resume_valid ||
++         ffurl_seek(c->inner, 0, SEEK_CUR) != c->logical_pos ||
++         (resume_offset == c->logical_pos && !ijkhttphook_matches_entity(c))))
++        return AVERROR_INVALIDDATA;
+     assert(c->inner_options);
+     av_dict_copy(&inner_options, c->inner_options, 0);
+     if (extra)
+@@ -113,6 +173,35 @@
+     if (ret)
+         goto fail;
+
++    if (!strcmp(c->scheme, "ijkhttphook:")) {
++        uint8_t *tag = NULL, *location = NULL;
++        int64_t size = -1, status = 0;
++        int entity_ret = ijkhttphook_get_entity(new_url, &tag, &location, &size, &status);
++        if (c->inner && resume_offset >= 0) {
++            /* Validate before closing the old source or exposing a byte from
++             * the candidate. Equal ETags on different URLs are not proof. */
++            if (entity_ret < 0 ||
++                strcmp((const char *)tag, (const char *)c->entity_etag) ||
++                strcmp((const char *)location, (const char *)c->entity_location) ||
++                size != c->entity_size ||
++                (resume_offset > 0 && status != 206) ||
++                ffurl_seek(new_url, 0, SEEK_CUR) != resume_offset)
++                ret = AVERROR_INVALIDDATA;
++        } else if (!c->inner && entity_ret == 0) {
++            c->entity_etag = tag;
++            c->entity_location = location;
++            c->entity_size = size;
++            c->entity_resume_valid = 1;
++            tag = location = NULL;
++        }
++        av_free(tag);
++        av_free(location);
++        if (ret < 0) {
++            ffurl_closep(&new_url);
++            goto fail;
++        }
++    }
++
+     ffurl_closep(&c->inner);
+
+     c->inner        = new_url;
+@@ -169,7 +258,7 @@
+     if (ret)
+         goto fail;
+
+-    ret = ijkurlhook_reconnect(h, NULL);
++    ret = ijkurlhook_reconnect(h, NULL, -1);
+     if (ret)
+         goto fail;
+
+@@ -182,6 +271,8 @@
+     Context *c = h->priv_data;
+
+     av_dict_free(&c->inner_options);
++    av_freep(&c->entity_etag);
++    av_freep(&c->entity_location);
+     return ffurl_closep(&c->inner);
+ }
+
+@@ -241,9 +332,29 @@
+
+     av_dict_set_int(&extra_opts, "offset", offset, 0);
+     av_dict_set_int(&extra_opts, "dns_cache_clear", 1, 0);
+-    ret = ijkurlhook_reconnect(h, extra_opts);
++    ret = ijkurlhook_reconnect(h, extra_opts, offset);
+     av_dict_free(&extra_opts);
+     return ret;
++}
++
++/* These options select native retries only during initial connection.
++ * Use FFmpeg's boolean AVOption parser and status-list matching semantics. */
++static int ijkhttphook_initial_retry(const Context *c)
++{
++    char code[4];
++    if (c->inner_retry || c->open_retry_network)
++        return 1;
++    if (!c->open_retry_http)
++        return 0;
++    if (av_match_list("4xx", c->open_retry_http, ',') > 0 ||
++        av_match_list("5xx", c->open_retry_http, ',') > 0)
++        return 1;
++    for (int status = 400; status <= 599; status++) {
++        snprintf(code, sizeof(code), "%d", status);
++        if (av_match_list(code, c->open_retry_http, ',') > 0)
++            return 1;
++    }
++    return 0;
+ }
+
+ static int ijkhttphook_open(URLContext *h, const char *arg, int flags, AVDictionary **options)
+@@ -262,12 +373,40 @@
+     if (ret)
+         goto fail;
+
++    /* Exactly one retry owner: an explicit reconnect=1 selects native HTTP
++     * retry (including GSY hosts without an outer callback). Otherwise the
++     * existing callback authorizes each outer retry. Never auto-resume a
++     * streaming/finished entity or use both layers after a failure. */
++    if ((ret = av_dict_set_int(&c->inner_options, "reconnect", c->inner_retry, 0)) < 0 ||
++        (ret = av_dict_set_int(&c->inner_options, "ijk_validate_reconnect", c->inner_retry, 0)) < 0 ||
++        (ret = av_dict_set_int(&c->inner_options, "reconnect_at_eof", 0, 0)) < 0 ||
++        (ret = av_dict_set_int(&c->inner_options, "reconnect_streamed", 0, 0)) < 0)
++        goto fail;
++    if ((ret = av_dict_set_int(&c->inner_options, "reconnect_on_network_error", c->open_retry_network, 0)) < 0 ||
++        (ret = av_dict_set(&c->inner_options, "reconnect_on_http_error", c->open_retry_http, 0)) < 0)
++        goto fail;
+     ret = ijkurlhook_call_inject(h);
+     if (ret)
+         goto fail;
+
+-    ret = ijkurlhook_reconnect(h, NULL);
+-    while (ret) {
++    ret = ijkurlhook_reconnect(h, NULL, -1);
++    if (!c->inner_retry) {
++        int open_ret = ret;
++        /* After initial connection, keep read and seek retry ownership with
++         * the outer callback. Do not carry these native initial-open options
++         * into its replacement URL or a subsequent active HTTP seek. */
++        if ((ret = av_dict_set_int(&c->inner_options, "reconnect_on_network_error", 0, 0)) < 0 ||
++            (ret = av_dict_set(&c->inner_options, "reconnect_on_http_error", NULL, 0)) < 0)
++            goto fail;
++        if (!open_ret && c->inner && c->inner->priv_data &&
++            (!strcmp(c->inner->prot->name, "http") || !strcmp(c->inner->prot->name, "https"))) {
++            if ((ret = av_opt_set_int(c->inner->priv_data, "reconnect_on_network_error", 0, 0)) < 0 ||
++                (ret = av_opt_set(c->inner->priv_data, "reconnect_on_http_error", "", 0)) < 0)
++                goto fail;
++        }
++        ret = open_ret;
++    }
++    while (ret && !ijkhttphook_initial_retry(c)) {
+         int inject_ret = 0;
+
+         switch (ret) {
+@@ -299,26 +438,37 @@
+     Context *c = h->priv_data;
+     int ret = 0;
+
++    /* A negative return after the callback has declined or recovery failed
++     * is terminal until a successful explicit seek. AVIO may read again
++     * while inspecting EOF; don't invoke the callback repeatedly. */
++    if (c->io_error < 0)
++        return c->io_error;
++
+     c->app_io_ctrl.retry_counter = 0;
+
+     ret = ijkurlhook_read(h, buf, size);
+-    while (ret < 0 && !h->is_streamed && c->logical_pos < c->logical_size) {
++    while (ret < 0 && !c->inner_retry && !h->is_streamed && c->logical_pos < c->logical_size) {
+         switch (ret) {
++            case AVERROR_INVALIDDATA:
+             case AVERROR_EXIT:
+                 goto fail;
+         }
+
+         c->app_io_ctrl.retry_counter++;
+-        ret = ijkurlhook_call_inject(h);
+-        if (ret)
+-            goto fail;
++        int inject_ret = ijkurlhook_call_inject(h);
++        if (inject_ret) {
++            ret = inject_ret;
++            goto fail;
++        }
+
+         if (!c->app_io_ctrl.is_handled)
+-            goto fail;
++            goto fail; /* preserve the original transport error */
+
+         av_log(h, AV_LOG_INFO, "%s: will reconnect(%d) at %"PRId64"\n", __func__, c->app_io_ctrl.retry_counter, c->logical_pos);
+         ret = ijkhttphook_reconnect_at(h, c->logical_pos);
+         av_log(h, AV_LOG_INFO, "%s: did reconnect(%d) at %"PRId64": %d\n", __func__, c->app_io_ctrl.retry_counter, c->logical_pos, ret);
++        if (ret == AVERROR_INVALIDDATA)
++            goto fail; /* unproved entity identity is not transient */
+         if (ret < 0)
+             continue;
+
+@@ -337,8 +487,17 @@
+     Context *c = h->priv_data;
+     int ret = 0;
+
+-    if (!force_reconnect)
+-        return ijkurlhook_seek(h, pos, whence);
++    if (!force_reconnect) {
++        int64_t seek_ret = ijkurlhook_seek(h, pos, whence);
++        /* A successful ordinary seek remains compatible without an ETag.
++         * But a subsequent automatic resume may not trust new/missing
++         * metadata. A failed seek can overwrite HTTP's header metadata
++         * before restoring its previous socket; validate the replacement
++         * independently using the previously established identity. */
++        if (seek_ret >= 0 && c->entity_resume_valid)
++            c->entity_resume_valid = ijkhttphook_matches_entity(c);
++        return seek_ret;
++    }
+
+     if (whence == SEEK_CUR)
+         pos += c->logical_pos;
+@@ -376,22 +535,23 @@
+     c->app_io_ctrl.retry_counter = 0;
+     ret = ijkurlhook_call_inject(h);
+     if (ret) {
+-        ret = AVERROR_EXIT;
++        seek_ret = AVERROR_EXIT;
+         goto fail;
+     }
+
+     seek_ret = ijkhttphook_reseek_at(h, pos, whence, c->app_io_ctrl.is_url_changed);
+-    while (seek_ret < 0) {
++    while (seek_ret < 0 && !c->inner_retry) {
+         switch (seek_ret) {
+             case AVERROR_EXIT:
+             case AVERROR_EOF:
++            case AVERROR_INVALIDDATA:
+                 goto fail;
+         }
+
+         c->app_io_ctrl.retry_counter++;
+         ret = ijkurlhook_call_inject(h);
+         if (ret) {
+-            ret = AVERROR_EXIT;
++            seek_ret = AVERROR_EXIT;
+             goto fail;
+         }
+
+@@ -399,16 +559,21 @@
+             goto fail;
+
+         av_log(h, AV_LOG_INFO, "%s: will reseek(%d) at pos=%"PRId64", whence=%d\n", __func__, c->app_io_ctrl.retry_counter, pos, whence);
+-        seek_ret = ijkhttphook_reseek_at(h, pos, whence, c->app_io_ctrl.is_url_changed);
++        /* A callback-authorized retry must not delegate an unvalidated
++         * second HTTP Range request to the old inner context. */
++        seek_ret = ijkhttphook_reseek_at(h, pos, whence, 1);
+         av_log(h, AV_LOG_INFO, "%s: did reseek(%d) at pos=%"PRId64", whence=%d: %"PRId64"\n", __func__, c->app_io_ctrl.retry_counter, pos, whence, seek_ret);
+     }
+
++    if (seek_ret < 0)
++        goto fail;
+     if (c->test_fail_point)
+         c->test_fail_point_next = c->logical_pos + c->test_fail_point;
+     c->io_error = 0;
+     return c->logical_pos;
+ fail:
+-    return ret;
++    c->io_error = (int)seek_ret;
++    return seek_ret;
+ }
+
+ #define OFFSET(x) offsetof(Context, x)
+@@ -423,6 +588,12 @@
+ };
+
+ static const AVOption ijkhttphook_options[] = {
++    { "reconnect", "use validated inner HTTP retry instead of IJK callback retry",
++      OFFSET(inner_retry), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
++    { "reconnect_on_network_error", "native initial HTTP connection retry on network errors",
++      OFFSET(open_retry_network), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, D },
++    { "reconnect_on_http_error", "native initial HTTP connection retry on matching status",
++      OFFSET(open_retry_http), AV_OPT_TYPE_STRING, { .str = NULL }, 0, 0, D },
+     { "ijkinject-segment-index",        "segment index of current url",
+         OFFSET(segment_index),          AV_OPT_TYPE_INT,   {.i64 = 0}, 0,         INT_MAX, D },
+     { "ijkhttphook-test-fail-point",    "test fail point, in bytes",
+--- a/tests/ffmpeg5/audio-submission/test.c
++++ b/tests/ffmpeg5/audio-submission/test.c
+@@ -787,6 +787,222 @@
+  ordering_in_setter=ordering_hook_done=0;rate_target=NULL;
+ }
+
++
++/* The head observations below are scripted, but accepted prefix accounting,
++ * callback, EOF view, idle check, rate/pause and read-thread gate are production
++ * code, extracted by run_extract.py. No Android/device calls. */
++static SDL_AudioSubmission head_tail_stage(int muted, int software, double speed)
++{
++ setup(); state.audclk.source_aout=&aout;state.audclk.source_soft=software;
++ state.software_rate_mode=software;state.platform_rate_mode=!software;
++ state.eof_clock.video_applied_rate=speed;state.audio_buffer_media_rate=software?speed:1.0;
++ state.muted=muted;aout.latency=1.62;
++ backend.playback.generation=state.audioq.serial;
++ assert(SDL_AudioPlaybackTracker_Accept(&backend.playback,9600,1,3.8,4.0)==0);
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,4800)==0);
++ SDL_AudioSubmission sub={0};
++ sdl_audio_submit_callback(&player,buffer,256,&sub);
++ assert(sub.token && sub.real_pcm && sub.output_bytes==256);
++ if(muted)for(int i=0;i<256;++i)assert(buffer[i]==0);
++ assert(!audio_tail_drained(&state));
++ assert(aout_accept_prefix(&aout,&sub,0,128)==0);
++ assert(!audio_tail_drained(&state));
++ assert(aout_accept_prefix(&aout,&sub,128,128)==0);
++ assert(sub.end_frame==9728 && sub.output_epoch==1);
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,4800)==0);
++ return sub;
++}
++static int tail_idle_check(void)
++{
++ SDL_AudioSubmission idle={.generation=state.audioq.serial};
++ return sdl_audio_submission_callback(&player,&idle,SDL_AUDIO_SUBMIT_CHECK,0);
++}
++static void head_tail_accept(SDL_AudioSubmission *sub)
++{
++ assert(sdl_audio_submission_callback(&player,sub,SDL_AUDIO_SUBMIT_COMMIT,0)==SDL_AUDIO_SUBMIT_READY);
++ assert(!state.eof_clock.audio_submit_pending && !state.eof_clock.audio_pending);
++}
++/* Same scripted clocks, compiled twice against the base and candidate.
++ * Poll actual read_thread loop/seek condition every 10ms, not Android elapsed
++ * wall time. This also gives a positive control for the regression itself. */
++static void head_loop_model(void)
++{
++ scenario=NORMAL;
++ SDL_AudioSubmission sub=head_tail_stage(1,0,1);
++ head_tail_accept(&sub);player.loop=0;
++ double elapsed=-1;
++ for(int ms=0;ms<=2000;ms+=10){
++  fake_now=10+ms/1000.0;
++  uint32_t raw=4800+(uint32_t)ms*48;
++  if(raw>9728)raw=9728;
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,raw)==0);
++  test_read_step();if(state.seek_req){elapsed=ms/1000.0;break;}
++ }
++ assert(elapsed>=0.102666 && elapsed<=1.63);
++ printf("MODEL loop-seek-after-COMMIT=%.3fs (10ms polls, scripted 48kHz playback head)\n",elapsed);
++}
++static void head_tail_tests(void)
++{
++ scenario=NORMAL;
++ for(int muted=0;muted<=1;++muted){
++  SDL_AudioSubmission sub=head_tail_stage(muted,0,1);
++  head_tail_accept(&sub);
++  assert(fabs(state.eof_clock.audio_deadline-11.62)<1e-8); /* nominal fallback unchanged */
++  fake_now=10.2;
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9727)==0);
++  assert(!audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_READY);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  /* Stale observation must recover original conservative timing. */
++  backend.playback.fresh=0;
++  assert(!audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_READY);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  backend.playback.valid=0;
++  assert(!audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_READY);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  backend.playback.epoch=2;
++  assert(!audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_READY);
++  backend.playback.epoch=1;
++  backend.playback.generation=2;
++  assert(!audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_READY);
++  backend.playback.generation=1;
++  /* Extra accepted synthetic silence is not required to play before looping. */
++  assert(SDL_AudioPlaybackTracker_Accept(&backend.playback,128,0,NAN,NAN)==0);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  assert(audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_DRAINED);
++  state.sampq.size=1;assert(!audio_tail_drained(&state));state.sampq.size=0;
++  state.eof_clock.audio_callback_busy=1;assert(!audio_tail_drained(&state));state.eof_clock.audio_callback_busy=0;
++  state.eof_clock.audio_transform_pending=1;state.eof_clock.audio_transform_serial=1;
++  assert(!audio_tail_drained(&state));state.eof_clock.audio_transform_pending=0;
++  state.eof_clock.audio_pending=1;assert(!audio_tail_drained(&state));state.eof_clock.audio_pending=0;
++  state.eof_clock.audio_submit_pending=1;assert(!audio_tail_drained(&state));state.eof_clock.audio_submit_pending=0;
++  state.eof_clock.audio_output_error=-EIO;state.eof_clock.audio_output_error_serial=1;
++  assert(!audio_tail_drained(&state));state.eof_clock.audio_output_error=0;
++  state.video_st=&track;state.viddec.finished=1;state.pictq.size=1;player.loop=0;
++  test_read_step();assert(!state.seek_req && !completions);
++  state.pictq.size=0;
++  test_read_step();assert(state.seek_req && !completions && !errors);
++  printf("PASS fresh-tail-muted=%d: old nominal 1.620s, real pending 4928/48000=0.102667s; actual head, queue, transform, write and video gate retained\n",muted);
++ }
++ /* Position at commit must be fresh, valid, from the exact generation and
++  * epoch, and agree with the ACK's accepted end frame; invalid metrics also
++  * leave the old nominal deadline. Test even a later correct head query. */
++ for(int fault=0;fault<8;++fault){
++  SDL_AudioSubmission sub=head_tail_stage(0,0,1);
++  SDL_AudioPlaybackSnapshot position;
++  SDL_AudioPlaybackTracker_GetSnapshot(&backend.playback,&position);
++  if(fault==0)position.fresh=0;
++  if(fault==1)position.valid=0;
++  if(fault==2)position.generation=0;
++  if(fault==3)position.epoch=0;
++  if(fault==4)position.accepted_frames++;
++  if(fault==5)position.played_frames=position.accepted_frames+1;
++  if(fault==6)state.audio_tgt.frame_size=0;
++  if(fault==7)state.audio_tgt.bytes_per_sec=0;
++  double accepted_end=NAN;
++  assert(eof_clock_audio_submission(&state,&sub,SDL_AUDIO_SUBMIT_COMMIT,0,aout.latency,
++      fake_now,&accepted_end,&position)==SDL_AUDIO_SUBMIT_READY);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  fake_now=10.2;
++  assert(!audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_READY);
++  fake_now=11.621;
++  assert(audio_tail_drained(&state) && tail_idle_check()==SDL_AUDIO_SUBMIT_DRAINED);
++  printf("PASS head-commit-fallback-%d retains full 1.620s nominal guard\n",fault);
++ }
++ /* The estimate must never extend the original nominal deadline; zero
++  * remaining can complete at COMMIT but real ownership/queue checks remain. */
++ {
++  SDL_AudioSubmission sub=head_tail_stage(0,0,1);
++  aout.latency=.05;
++  head_tail_accept(&sub);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  fake_now=10.049;assert(!audio_tail_drained(&state));
++  fake_now=10.051;assert(audio_tail_drained(&state));
++  puts("PASS pending frames larger than old latency do not extend nominal deadline");
++  sub=head_tail_stage(0,0,1);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  assert(!audio_tail_drained(&state));
++  head_tail_accept(&sub);assert(audio_tail_drained(&state));
++  puts("PASS already-played real endpoint completes only after ACK");
++ }
++ /* SoundTouch logical 3x still drains output PCM at physical 1x. Platform
++  * 0.5x and 2x use the positively acknowledged speed. */
++ for(int k=0;k<3;++k){
++  double speed=k==0?3:k==1?.5:2;
++  SDL_AudioSubmission sub=head_tail_stage(0,k==0,speed);
++  head_tail_accept(&sub);
++  double delay=4928.0/48000/(k==0?1:speed);
++  assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++  fake_now=10+delay-.001;assert(!audio_tail_drained(&state));
++  fake_now=10+delay+.001;assert(audio_tail_drained(&state));
++  printf("PASS head-deadline-rate-%d delay=%.6f\n",k,delay);
++ }
++ /* Pause freezes both guards; resume adds the full pause duration. */
++ SDL_AudioSubmission sub=head_tail_stage(0,0,1);
++ head_tail_accept(&sub);
++ fake_now=10.025;toggle_pause(&player,1);
++ fake_now=20.025;assert(!audio_tail_drained(&state));test_read_step();assert(!completions);
++ toggle_pause(&player,0);
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++ fake_now=20.101;assert(!audio_tail_drained(&state));
++ fake_now=20.104;assert(audio_tail_drained(&state));
++ puts("PASS paused tail deadline resumes after full 10s pause");
++ /* Paused commit is anchored to pause_at, not wall time of later ACK. */
++ sub=head_tail_stage(0,0,1);
++ toggle_pause(&player,1);fake_now=20;
++ head_tail_accept(&sub);assert(!audio_tail_drained(&state));
++ toggle_pause(&player,0);assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++ fake_now=20.101;assert(!audio_tail_drained(&state));fake_now=20.104;assert(audio_tail_drained(&state));
++ puts("PASS paused commit does not count paused wall time");
++ /* Applied rate changes scale the remaining estimate at the boundary. */
++ sub=head_tail_stage(0,0,1);head_tail_accept(&sub);
++ fake_now=10.025;
++ SDL_AudioRateApplied rate={.sequence=1,.generation=1,.output_epoch=1,.speed=.5,
++     .apply_before=10.024,.apply_after=10.025,.observed_at=10.025};
++ assert(eof_clock_rate_applied(&state,&rate));
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++ fake_now=10.17;assert(!audio_tail_drained(&state));
++ fake_now=10.19;assert(audio_tail_drained(&state));
++ puts("PASS applied 1x->0.5x rescales remaining deadline; final head remains required");
++ /* In-flight seek blocks; a rejected seek preserves serial and staged ACK;
++  * a later seek generation and old ACK cannot shorten the new epoch. */
++ sub=head_tail_stage(0,0,1);eof_clock_seek(&state,1);
++ assert(sdl_audio_submission_callback(&player,&sub,SDL_AUDIO_SUBMIT_COMMIT,0)==SDL_AUDIO_SUBMIT_WAIT);
++ assert(!audio_tail_drained(&state));
++ eof_clock_seek(&state,0);head_tail_accept(&sub);
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++ fake_now=10.2;assert(audio_tail_drained(&state));
++ eof_clock_seek(&state,1);assert(!audio_tail_drained(&state));
++ state.audioq.serial=2;state.eof_clock.audio_finished_serial=2;
++ SDL_AudioSubmission next={0};eof_clock_audio_stage(&state,8.0,2,0,&next);
++ assert(SDL_AudioPlaybackTracker_Reset(&backend.playback,2,2)==0);
++ next.output_epoch=2;next.end_frame=128;
++ assert(SDL_AudioPlaybackTracker_Accept(&backend.playback,128,1,7.9,8.0)==0);
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,0)==0);
++ eof_clock_seek(&state,0);
++ assert(sdl_audio_submission_callback(&player,&sub,SDL_AUDIO_SUBMIT_COMMIT,0)==SDL_AUDIO_SUBMIT_STALE);
++ assert(!audio_tail_drained(&state));head_tail_accept(&next);
++ assert(state.eof_clock.audio_serial==2 && state.eof_clock.audio_output_epoch==2);
++ fake_now=10.3;assert(!audio_tail_drained(&state));
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,128)==0);
++ assert(audio_tail_drained(&state));
++ puts("PASS failed/pending/successful seek and old-generation ACK");
++ /* A newer real ACK in the same generation replaces the old estimate.
++  * Neither an old COMMIT nor an old CANCEL owns the newer stage. */
++ sub=head_tail_stage(0,0,1);head_tail_accept(&sub);
++ SDL_AudioSubmission newer={0};eof_clock_audio_stage(&state,4.02,1,0,&newer);
++ newer.output_epoch=1;newer.end_frame=9856;
++ assert(SDL_AudioPlaybackTracker_Accept(&backend.playback,128,1,4.01,4.02)==0);
++ assert(sdl_audio_submission_callback(&player,&sub,SDL_AUDIO_SUBMIT_COMMIT,0)==SDL_AUDIO_SUBMIT_STALE);
++ assert(sdl_audio_submission_callback(&player,&sub,SDL_AUDIO_SUBMIT_CANCEL,0)==SDL_AUDIO_SUBMIT_READY);
++ assert(state.eof_clock.audio_submit_pending);
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9728)==0);
++ head_tail_accept(&newer);
++ fake_now=10.2;assert(!audio_tail_drained(&state));
++ assert(SDL_AudioPlaybackTracker_Observe(&backend.playback,9856)==0);
++ assert(audio_tail_drained(&state));
++ puts("PASS new same-generation endpoint replaces prior estimate; old token cannot commit/cancel");
++}
++
+ int main(void){
+  setvbuf(stdout,NULL,_IONBF,0); /* Keep passed scenario evidence if a later assertion aborts. */
+  const char*names[]={"in-flight-final-real","short-suffix","partial-pause-resume","partial-failed-seek","partial-successful-seek-stale-acks","abort-during-write","zero-active-error","negative-error","error-after-partial","zero-while-paused","mid-callback-generation-refill","legacy-backend-unchanged","full-write-failed-seek","full-write-successful-seek","same-generation-flush-error","multiple-real-buffers","abort-while-pause-waiting","negative-error-while-paused","seek-entry-old-retained-pcm","idle-silence-error-after-completion","idle-silence-error-before-completion","idle-error-new-seek-recovers","predrain-silence-error","idle-error-failed-seek-stays-quiet","idle-close-flag-wakes-and-exits","idle-pause-resume-restart","same-generation-data-after-eof"};
+@@ -807,6 +1023,8 @@
+  engine_handoff_cases();
+  active_engine_policy_cases();
+  logical_request_ordering_cases();
++ head_loop_model();
++ head_tail_tests();
+  puts("PASS exact production EOF/read completion/error paths with fake JNI and time; normal output preserves the latency guard; synthetic writes do not starve EOF");
+  return 0;
+ }
+--- a/tests/ffmpeg5/test_rtsp_network_policy.py
++++ b/tests/ffmpeg5/test_rtsp_network_policy.py
+@@ -19,9 +19,13 @@
+ seek_start=s.index('            is->eof = ',s.index('            is->seek_req = 0;'))
+ seek_end=s.index('            eof_clock_seek(is, 0);',seek_start)
+ seek=s[seek_start:seek_end]
+-notify_start=s.index('                    completed = 1;')
+-notify_end=s.index('\n                }',notify_start)
+-notify=s[notify_start:notify_end]
++completion_start=s.index('        if ((!is->paused || completed) &&')
++brace=s.index('{',completion_start)
++depth=1;end=brace+1
++while depth:
++    depth+=(s[end]=='{')-(s[end]=='}');end+=1
++completion=s[completion_start:end]
++
+ preamble=r'''
+ #include <assert.h>
+ #include <errno.h>
+@@ -29,9 +33,10 @@
+ #include <string.h>
+ #include "libavformat/avformat.h"
+ #include "libavutil/error.h"
+-typedef struct { int count; } Queue;
+-typedef struct { int eof, video_stream, audio_stream, subtitle_stream, pause_req; Queue videoq,audioq,subtitleq; void *continue_read_thread; } VideoState;
+-typedef struct { VideoState *is; int error, auto_resume; } FFPlayer;
++#include "libavutil/avstring.h"
++typedef struct { int count, serial; } Queue;
++typedef struct { int eof, video_stream, audio_stream, subtitle_stream, pause_req, paused, abort_request, seek_req; Queue videoq,audioq,subtitleq,pictq; void *continue_read_thread,*audio_st,*video_st; struct {int finished;} viddec; } VideoState;
++typedef struct { VideoState *is; int error, auto_resume, loop, autoexit; int64_t start_time; } FFPlayer;
+ static int next_read, read_calls, wait_calls, error_msgs, completed_msgs, error_code;
+ static int test_read(AVFormatContext *c, AVPacket *p) {(void)c;(void)p;++read_calls;return next_read;}
+ /* Wrapper contract is covered by test_ijklivehook.c, not this direct-RTSP fixture. */
+@@ -42,6 +47,9 @@
+ static void ffp_check_buffering_l(FFPlayer*f){(void)f;}
+ static void ffp_toggle_buffering(FFPlayer*f,int b){(void)f;(void)b;}
+ static void toggle_pause(FFPlayer*f,int b){f->is->pause_req=b;}
++static int audio_tail_drained(VideoState*s){(void)s;return 1;}
++static int frame_queue_nb_remaining(Queue*q){return q->count;}
++static void stream_seek(VideoState*s,int64_t pos,int64_t rel,int flags){(void)pos;(void)rel;(void)flags;s->seek_req=1;}
+ static void SDL_Delay(int ms){(void)ms;}
+ static void SDL_LockMutex(void*m){(void)m;}
+ static void SDL_UnlockMutex(void*m){(void)m;}
+@@ -55,7 +63,7 @@
+ #define avio_feof test_feof
+ #define av_log(...) ((void)0)
+ '''
+-body=preamble+(func('stream_is_rtsp_io_error') if patched else '')+'''
++body=preamble+(func('stream_is_rtsp_io_error') if patched else '')+(func('stream_is_http_io_error') if 'static int stream_is_http_io_error' in s else '')+(func('stream_http_seek_error_begin')+'\n'+func('stream_http_seek_error_end') if 'static AVIOContext *stream_http_seek_error_begin' in s else '')+'''
+ static void step(FFPlayer *ffp, AVFormatContext *ic, int *latch) {
+     VideoState *is=ffp->is; AVPacket packet={0}, *pkt=&packet;
+     int ret, rtsp_io_error=*latch; void *wait_mutex=NULL;
+@@ -64,15 +72,21 @@
+     }
+     *latch=rtsp_io_error;
+ }
+-static void seek_result(FFPlayer*ffp,int*latch,int ret) {
++static void seek_result(FFPlayer*ffp,AVFormatContext*ic,int*latch,int ret) {
+     VideoState*is=ffp->is;int rtsp_io_error=*latch;
+-'''+seek+'''
++'''+('''    AVIOContext *old=stream_http_seek_error_begin(ic,rtsp_io_error);
++    stream_http_seek_error_end(ic,old,rtsp_io_error,ret);
++''' if 'static AVIOContext *stream_http_seek_error_begin' in s else '')+seek+'''
+     *latch=rtsp_io_error;
+ }
+-static void drained_notification(FFPlayer*ffp) {
+-    int completed=0; int rtsp_io_error=ffp->error;
+-'''+notify+'''
+-    assert(completed);
++static int drained_notification(FFPlayer*ffp, int rtsp_io_error) {
++    VideoState*is=ffp->is;int completed=0,ret=0,last_error=0;void*wait_mutex=NULL;
++    for(int iteration=0;iteration<1;iteration++) {
++'''+completion+'''
++    }
++fail:
++    (void)ret;(void)last_error;
++    return completed;
+ }
+ int main(void) {
+     AVInputFormat fmt={.name="rtsp"};AVFormatContext ic={.iformat=&fmt};
+@@ -89,9 +103,9 @@
+     for(int i=0;i<10;i++)step(&f,&ic,&latch);
+     assert(read_calls==calls&&f.error==AVERROR(ETIMEDOUT));
+     assert(is.audioq.count==1&&is.videoq.count==1);
+-    drained_notification(&f);assert(error_msgs==1&&completed_msgs==0&&error_code==AVERROR(ETIMEDOUT));
+-    seek_result(&f,&latch,AVERROR(EIO));assert(latch&&is.eof&&f.error);
+-    seek_result(&f,&latch,0);assert(!latch&&!is.eof&&!f.error);
++    assert(drained_notification(&f,latch));assert(!is.seek_req && error_msgs==1&&completed_msgs==0&&error_code==AVERROR(ETIMEDOUT));
++    seek_result(&f,&ic,&latch,AVERROR(EIO));assert(latch&&is.eof&&f.error);
++    seek_result(&f,&ic,&latch,0);assert(!latch&&!is.eof&&!f.error);
+     next_read=0;step(&f,&ic,&latch);assert(read_calls==calls+1);
+     next_read=AVERROR(EAGAIN);step(&f,&ic,&latch);assert(!latch&&!is.eof);
+     next_read=AVERROR_INVALIDDATA;step(&f,&ic,&latch);assert(!latch&&!is.eof);
+@@ -99,11 +113,79 @@
+     fmt.name="ijklivehook";step(&f,&ic,&latch);assert(!latch);
+     next_read=AVERROR(ENOSYS);step(&f,&ic,&latch);assert(latch==AVERROR(ENOSYS));
+     calls=read_calls;step(&f,&ic,&latch);assert(read_calls==calls);
+-    puts("PASS exact IJK error block: one drain, preserved timeout, no rereads, one error after tail, failed/successful seek, EAGAIN/INVALIDDATA and non-RTSP controls");return 0; }
++    puts("PASS exact IJK error block: one drain, preserved timeout, no rereads, one error after tail, failed/successful seek, EAGAIN/INVALIDDATA and non-RTSP controls");
++    /* HTTP body truncation can arrive as demux EOF with a real AVIO error.
++     * Test the exact production read block; callback negotiation and bytes
++     * are tested separately by the loopback protocol matrix. */
++    AVIOContext pb={0}; ic.pb=&pb; fmt.name="mov";
++    const char *urls[]={"http://example.invalid/video.mp4","https://example.invalid/video.mp4",
++                       "ijkhttphook:http://example.invalid/video.mp4"};
++    const int transport_errors[]={AVERROR(EIO),AVERROR_INVALIDDATA,AVERROR_EXIT};
++    for(int k=0;k<3;k++)for(int j=0;j<3;j++){
++        is=(VideoState){.video_stream=0,.audio_stream=1,.subtitle_stream=-1};
++        f=(FFPlayer){.is=&is};latch=error_msgs=completed_msgs=error_code=0;
++        ic.url=(char*)urls[k];pb.error=transport_errors[j];pb.eof_reached=1;
++        next_read=AVERROR_EOF;step(&f,&ic,&latch);
++        assert(latch==transport_errors[j] && f.error==latch && is.eof);
++        assert(is.audioq.count==1 && is.videoq.count==1);
++        calls=read_calls;pb.error=0;
++        for(int i=0;i<10;i++)step(&f,&ic,&latch);
++        assert(read_calls==calls && f.error==transport_errors[j]);
++        assert(is.audioq.count==1 && is.videoq.count==1);
++        assert(drained_notification(&f,latch));
++        assert(!is.seek_req && error_msgs==1 && !completed_msgs && error_code==transport_errors[j]);
++        pb.error=transport_errors[j];
++        seek_result(&f,&ic,&latch,AVERROR(EIO));assert(latch && is.eof && f.error && pb.error==transport_errors[j]);
++        seek_result(&f,&ic,&latch,0);assert(!latch && !is.eof && !f.error && !pb.error);
++        /* A legal successful seek must not re-publish the retired AVIO error. */
++        next_read=AVERROR_EOF;step(&f,&ic,&latch);assert(!latch && !f.error && is.eof);
++        printf("PASS HTTP-terminal url=%s error=%d: one drain, no reread, exact error, explicit-seek recovery\\n",urls[k],transport_errors[j]);
++    }
++'''+('''
++    /* New identical or different errors during seek survive. Replaced AVIO
++     * contexts must not be written through the old pointer. */
++    ic.url=(char*)urls[0];fmt.name="mov";pb.error=AVERROR(EIO);
++    AVIOContext *old=stream_http_seek_error_begin(&ic,AVERROR(EIO));assert(old==&pb&&!pb.error);
++    pb.error=AVERROR(EIO);stream_http_seek_error_end(&ic,old,AVERROR(EIO),0);
++    assert(pb.error==AVERROR(EIO));
++    old=stream_http_seek_error_begin(&ic,AVERROR(EIO));assert(old==&pb&&!pb.error);
++    pb.error=AVERROR(ETIMEDOUT);stream_http_seek_error_end(&ic,old,AVERROR(EIO),AVERROR(EIO));
++    assert(pb.error==AVERROR(ETIMEDOUT));
++    assert(!stream_http_seek_error_begin(&ic,AVERROR(EIO)) && pb.error==AVERROR(ETIMEDOUT));
++    pb.error=AVERROR(EIO);old=stream_http_seek_error_begin(&ic,AVERROR(EIO));
++    AVIOContext replacement={.error=AVERROR(ETIMEDOUT)};
++    ic.pb=&replacement;stream_http_seek_error_end(&ic,old,AVERROR(EIO),AVERROR(EIO));
++    assert(!pb.error && replacement.error==AVERROR(ETIMEDOUT));
++    ic.pb=&pb;ic.url="file:/tmp/test.mp4";pb.error=AVERROR(EIO);
++    assert(!stream_http_seek_error_begin(&ic,AVERROR(EIO)) && pb.error==AVERROR(EIO));
++    ic.url=(char*)urls[0];fmt.name="hls";
++    assert(!stream_http_seek_error_begin(&ic,AVERROR(EIO)) && pb.error==AVERROR(EIO));
++    fmt.name="mov";
++    puts("PASS matching-only retirement, fresh same-code/different error, failed seek restore, replaced AVIO and non-HTTP controls");
++''' if 'static AVIOContext *stream_http_seek_error_begin' in s else '')+'''
++    is=(VideoState){.video_stream=0,.audio_stream=1,.subtitle_stream=-1};
++    f=(FFPlayer){.is=&is};latch=error_msgs=completed_msgs=error_code=0;
++    ic.url=(char*)urls[0];pb.error=0;pb.eof_reached=1;next_read=AVERROR_EOF;
++    step(&f,&ic,&latch);assert(!latch && !f.error && is.eof);
++    f.loop=1;assert(drained_notification(&f,latch));assert(!error_msgs && completed_msgs==1);
++    f.loop=2;assert(!drained_notification(&f,latch));assert(is.seek_req && f.loop==1 && completed_msgs==1);
++    seek_result(&f,&ic,&latch,0);
++    pb.eof_reached=0;next_read=AVERROR(EAGAIN);step(&f,&ic,&latch);assert(!latch && !is.eof);
++    next_read=AVERROR_INVALIDDATA;step(&f,&ic,&latch);assert(!latch && !is.eof);
++    ic.url="file:/tmp/test.mp4";pb.error=AVERROR(EIO);next_read=AVERROR_EOF;
++    step(&f,&ic,&latch);assert(!latch && f.error==AVERROR(EIO)); /* legacy local policy */
++    ic.url=(char*)urls[0];
++    const char *manifests[]={"hls","dash","concat"};
++    for(int k=0;k<3;k++){
++        fmt.name=manifests[k];latch=0;is.eof=0;pb.error=AVERROR(EIO);next_read=AVERROR_EOF;
++        step(&f,&ic,&latch);assert(!latch); /* keep playlist demuxer recovery policy */
++    }
++    puts("PASS clean HTTP EOF, transient/demux-only negatives, local and playlist controls");
++    return 0; }
+ '''
+ with tempfile.TemporaryDirectory() as td:
+     c=Path(td)/'test.c';binary=Path(td)/'test';c.write_text(body)
+-    subprocess.run(['cc','-std=gnu11','-O2','-Wall','-Wextra','-Wno-unused-parameter','-Wno-unused-function','-I'+a.ffmpeg_source,'-I'+a.ffmpeg_build,str(c),'-o',str(binary)],check=True)
++    subprocess.run(['cc','-std=gnu11','-O2','-Wall','-Wextra','-Wno-unused-parameter','-Wno-unused-function','-I'+a.ffmpeg_source,'-I'+a.ffmpeg_build,str(c),str(Path(a.ffmpeg_build)/'libavutil/libavutil.a'),'-lm','-pthread','-o',str(binary)],check=True)
+     subprocess.run([str(binary)],check=True)
+ if patched:
+     for url in ('is->filename','file_name'):

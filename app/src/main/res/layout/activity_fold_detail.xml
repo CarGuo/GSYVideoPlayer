@@ -35,7 +35,7 @@
                 android:id="@+id/fold_posture"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="展开态"
+                android:text="@string/demo_fold_open"
                 android:textColor="#FF6200EE"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -44,7 +44,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="折叠屏适配 Demo（XML）"
+                android:text="@string/demo_fold_title"
                 android:textSize="20sp"
                 android:textStyle="bold" />
 

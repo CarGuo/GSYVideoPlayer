@@ -10,9 +10,8 @@ import android.os.Build;
 
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.appcompat.view.ContextThemeWrapper;
-import androidx.appcompat.widget.TintContextWrapper;
-import androidx.fragment.app.FragmentActivity;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -65,17 +64,13 @@ public class CommonUtil {
      * @return object of Activity or null if it is not Activity
      */
     public static Activity scanForActivity(Context context) {
-        if (context == null) return null;
-
-        if (context instanceof Activity) {
-            return (Activity) context;
-        } else if (context instanceof TintContextWrapper) {
-            return scanForActivity(((TintContextWrapper) context).getBaseContext());
-        } else if (context instanceof ContextWrapper) {
-            return scanForActivity(((ContextWrapper) context).getBaseContext());
+        // 15.0.0 之后：主题包装和着色包装都实现了公开的 ContextWrapper。
+        while (context instanceof ContextWrapper && !(context instanceof Activity)) {
+            Context base = ((ContextWrapper) context).getBaseContext();
+            if (base == context) return null;
+            context = base;
         }
-
-        return null;
+        return context instanceof Activity ? (Activity) context : null;
     }
 
     /**
@@ -85,13 +80,13 @@ public class CommonUtil {
      * @return 状态栏高度
      */
     public static int getStatusBarHeight(Context context) {
-        int result = 0;
-        int resourceId = context.getResources()
-            .getIdentifier("status_bar_height", "dimen", "android");
-        if (resourceId > 0) {
-            result = context.getResources().getDimensionPixelSize(resourceId);
-        }
-        return result;
+        // 16.0.0: read the host window's insets, including during a fullscreen transition.
+        // A detached or application context has no window whose size we can infer.
+        Activity owner = scanForActivity(context);
+        Window window = owner == null ? null : owner.getWindow();
+        View decor = window == null ? null : window.peekDecorView();
+        WindowInsetsCompat insets = decor == null ? null : ViewCompat.getRootWindowInsets(decor);
+        return insets == null ? 0 : insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top;
     }
 
     /**
@@ -122,18 +117,9 @@ public class CommonUtil {
             }
         }
         if (statusBar) {
-            if (context instanceof FragmentActivity) {
-                FragmentActivity fragmentActivity = (FragmentActivity) context;
-                fragmentActivity.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            Activity owner = scanForActivity(context);
+            if (owner != null) owner.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
                     WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            } else if (context instanceof Activity) {
-                Activity activity = (Activity) context;
-                activity.getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            } else {
-                CommonUtil.getActivityNestWrapper(context).getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                    WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            }
         }
     }
 
@@ -151,57 +137,28 @@ public class CommonUtil {
         }
 
         if (statusBar) {
-            if (context instanceof FragmentActivity) {
-                FragmentActivity fragmentActivity = (FragmentActivity) context;
-                fragmentActivity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            } else if (context instanceof Activity) {
-                Activity activity = (Activity) context;
-                activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            } else {
-                CommonUtil.getActivityNestWrapper(context).getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            }
+            Activity owner = scanForActivity(context);
+            if (owner != null) owner.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         }
     }
 
     public static void hideNavKey(Context context) {
-        if (CommonUtil.getActivityNestWrapper(context) == null) {
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= 29) {
-            //       设置屏幕始终在前面，不然点击鼠标，重新出现虚拟按键
-            CommonUtil.getActivityNestWrapper(context).getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION // hide nav
-                    // bar
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE);
-
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            //       设置屏幕始终在前面，不然点击鼠标，重新出现虚拟按键
-            CommonUtil.getActivityNestWrapper(context).getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION // hide nav
-                    // bar
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE);
-        } else {
-            CommonUtil.getActivityNestWrapper(context).getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION // hide nav
-            );
-        }
+        Activity owner = scanForActivity(context);
+        if (owner == null) return;
+        int layout = Build.VERSION.SDK_INT >= 29
+            ? View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN : View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        owner.getWindow().getDecorView().setSystemUiVisibility(
+            layout | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE);
     }
 
     public static void showNavKey(Context context, int systemUiVisibility) {
-        CommonUtil.getActivityNestWrapper(context).getWindow().getDecorView().setSystemUiVisibility(systemUiVisibility);
+        Activity owner = scanForActivity(context);
+        if (owner != null) owner.getWindow().getDecorView().setSystemUiVisibility(systemUiVisibility);
     }
 
     public static AppCompatActivity getAppCompActivity(Context context) {
-        if (context == null) return null;
-        if (context instanceof AppCompatActivity) {
-            return (AppCompatActivity) context;
-        } else if (context instanceof ContextThemeWrapper) {
-            return getAppCompActivity(((ContextThemeWrapper) context).getBaseContext());
-        }
-        return null;
+        Activity owner = scanForActivity(context);
+        return owner instanceof AppCompatActivity ? (AppCompatActivity) owner : null;
     }
 
 
@@ -262,15 +219,12 @@ public class CommonUtil {
      * 下载速度文本
      */
     public static String getTextSpeed(long speed) {
-        String text = "";
-        if (speed >= 0 && speed < 1024) {
-            text = speed + " KB/s";
-        } else if (speed >= 1024 && speed < (1024 * 1024)) {
-            text = Long.toString(speed / 1024) + " KB/s";
-        } else if (speed >= (1024 * 1024) && speed < (1024 * 1024 * 1024)) {
-            text = Long.toString(speed / (1024 * 1024)) + " MB/s";
-        }
-        return text;
+        // Post-15.0.0: every backend reports bytes/s. Never take a second sample for text.
+        if (speed < 0) return "";
+        if (speed < 1024) return speed + " B/s";
+        if (speed < 1024L * 1024) return speed / 1024 + " KB/s";
+        if (speed < 1024L * 1024 * 1024) return speed / (1024 * 1024) + " MB/s";
+        return speed / (1024L * 1024 * 1024) + " GB/s";
     }
 
     public static void deleteFile(String filePath) {
@@ -289,16 +243,7 @@ public class CommonUtil {
     }
 
     public static Activity getActivityContext(Context context) {
-        if (context == null)
-            return null;
-        else if (context instanceof Activity)
-            return (Activity) context;
-        else if (context instanceof TintContextWrapper)
-            return scanForActivity(((TintContextWrapper) context).getBaseContext());
-        else if (context instanceof ContextWrapper)
-            return scanForActivity(((ContextWrapper) context).getBaseContext());
-
-        return null;
+        return scanForActivity(context);
     }
 
 
@@ -310,6 +255,7 @@ public class CommonUtil {
 
     public static boolean isEdgeToEdgeEnabled(Context context) {
         Activity activity = getActivityContext(context);
+        if (activity == null) return false;
         Window window = activity.getWindow();
         return window != null && (
             (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS) != 0 ||

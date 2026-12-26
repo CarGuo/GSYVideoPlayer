@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.gsyvideoplayer.R
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
 import com.shuyu.gsyvideoplayer.compose.native_.GSYDefaultControls
 import com.shuyu.gsyvideoplayer.compose.native_.GSYPlayerSurface
@@ -61,13 +64,10 @@ class SwitchSeamlessComposeActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SwitchSeamlessScreen() {
-    // Compose 端 seamless 切换的精髓：同一 GSYPlayerController 在 list / detail 两个 Composable
-    // 之间复用——不重 setUp、不释放，借助 GSYPlayerSurface 在不同布局位置 attach 同一 host
-    // （这部分由 controller 在 attach 时调用 setSurfaceToPlay 接管），实现"无缝换位"。
-    // 与 Java SwitchUtil.savePlayState/clonePlayState 桥接 surface 的语义在 Compose 中被压缩为
-    // "同一 controller 跨 Composable 移动"，无需手动 saveState/cloneState。
+    // 16.0.0: 两处 Surface 各有自己的 View，控制器在换位时移交同一会话与输出。
     val controller = rememberGSYPlayerController()
     val snap by controller.snapshot
+    val listState = rememberLazyListState()
 
     var currentIndex by remember { mutableIntStateOf(-1) }
     var inDetail by remember { mutableStateOf(false) }
@@ -88,7 +88,7 @@ private fun SwitchSeamlessScreen() {
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Native Seamless Switch Demo") }) }
+        topBar = { TopAppBar(title = { Text(stringResource(R.string.handoff_title)) }) }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -98,9 +98,7 @@ private fun SwitchSeamlessScreen() {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "对齐 Java SwitchDetailActivity + SwitchUtil 思路：" +
-                    "Compose 端通过同一 controller 在 list 缩略区与 detail 全屏区间复用——切换布局不重建播放器、" +
-                    "不重新拉流。点击列表项进入 mini 播放，再点击「展开详情」进入 detail；返回保持播放状态。",
+                stringResource(R.string.handoff_intro),
                 style = MaterialTheme.typography.bodyMedium,
             )
 
@@ -109,7 +107,7 @@ private fun SwitchSeamlessScreen() {
                 enter = fadeIn(),
                 exit = fadeOut(),
             ) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(DemoSamples.SAMPLE_LIST) { entry ->
                         val idx = DemoSamples.SAMPLE_LIST.indexOf(entry)
                         val isCurrent = idx == currentIndex
@@ -117,7 +115,7 @@ private fun SwitchSeamlessScreen() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    if (idx != currentIndex) currentIndex = idx
+                                    if (!inDetail && idx != currentIndex) currentIndex = idx
                                 }
                         ) {
                             Row(
@@ -133,8 +131,8 @@ private fun SwitchSeamlessScreen() {
                                         .background(Color.Black),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    if (isCurrent) {
-                                        // 同一 controller 在列表缩略图位置 attach：seamless 起点
+                                    // 16.0.0: 退出动画可以重叠，两个位置必须互斥持有输出，快速返回时也重新绑定。
+                                    if (isCurrent && !inDetail) {
                                         GSYPlayerSurface(
                                             controller = controller,
                                             modifier = Modifier.fillMaxSize(),
@@ -146,12 +144,12 @@ private fun SwitchSeamlessScreen() {
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Text(entry.title, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        if (isCurrent) "正在播放：${snap.state} | ${snap.currentPosition}ms"
-                                        else "点击切换",
+                                        if (isCurrent) stringResource(R.string.handoff_state, snap.state.toString(), snap.currentPosition)
+                                        else stringResource(R.string.handoff_select),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                     if (isCurrent) {
-                                        Button(onClick = { inDetail = true }) { Text("展开详情") }
+                                        Button(onClick = { inDetail = true }) { Text(stringResource(R.string.handoff_expand)) }
                                     }
                                 }
                             }
@@ -172,21 +170,17 @@ private fun SwitchSeamlessScreen() {
                             .aspectRatio(16f / 9f)
                             .background(Color.Black),
                     ) {
-                        // 同一 controller 在 detail 大屏位置 attach：seamless 终点
-                        // 切换过程不调用 setUp、不释放，状态/进度连续
-                        GSYPlayerSurface(
-                            controller = controller,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        GSYDefaultControls(controller = controller, modifier = Modifier.fillMaxSize())
+                        if (inDetail) {
+                            GSYPlayerSurface(controller, Modifier.fillMaxSize())
+                            GSYDefaultControls(controller = controller, modifier = Modifier.fillMaxSize())
+                        }
                     }
                     Text(
-                        "Detail 区位置接管同一 controller。可以观察到：进度未回零、" +
-                            "也未触发 onStartPrepared，证明无重新拉流。",
+                        stringResource(R.string.handoff_detail),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { inDetail = false }) { Text("回到列表") }
+                        Button(onClick = { inDetail = false }) { Text(stringResource(R.string.handoff_back)) }
                     }
                     Box(modifier = Modifier.height(8.dp))
                 }

@@ -1,0 +1,82 @@
+// 16.0.0 regression fixture for Android hosts with Kotlin 1.9 and AGP 8.
+// Keep this build independent of the AGP 9 project and resolve only local GSY publications.
+buildscript {
+    repositories {
+        if (project.hasProperty("offlineMirror")) maven { url = uri(project.property("offlineMirror")) }
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:8.13.1"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.20"
+    }
+}
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+def localGSY = providers.gradleProperty("gsyConsumerRepository").getOrElse("../../build/verification-maven")
+def defaults = new Properties()
+def versionFile = file("../../gradle.properties")
+if (versionFile.isFile()) {
+    versionFile.withInputStream { defaults.load(it) }
+}
+def gsyVersion = providers.gradleProperty("PROJ_VERSION").orNull ?: defaults.getProperty("PROJ_VERSION")
+def gsyGroup = providers.gradleProperty("PROJ_GROUP").orNull ?: defaults.getProperty("PROJ_GROUP", "com.shuyu")
+if (!gsyVersion) {
+    throw new GradleException("Pass -PPROJ_VERSION when running outside the GSY source tree")
+}
+
+repositories {
+    exclusiveContent {
+        forRepository { project.repositories.maven { url = uri(localGSY) } }
+        filter { includeGroup(gsyGroup) }
+    }
+    if (project.hasProperty("offlineMirror")) maven { url = uri(project.property("offlineMirror")) }
+    google()
+    mavenCentral()
+}
+
+android {
+    namespace = "probe"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "com.shuyu.gsy.fulltest"
+        minSdk = 23
+        targetSdk = 36
+        versionName = "1"
+        versionCode = 1
+        ndk.abiFilters.add("arm64-v8a")
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    // 16.0.0: use the same local fixture on every host, without shipping it in the AAR.
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir("fixture"))
+    buildFeatures { compose true }
+    composeOptions { kotlinCompilerExtensionVersion = "1.5.5" }
+    buildTypes.release {
+        minifyEnabled = true
+        shrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+    }
+}
+
+dependencies {
+    implementation "${gsyGroup}:gsyvideoplayer:${gsyVersion}"
+    implementation "${gsyGroup}:gsyvideoplayer-compose:${gsyVersion}"
+    implementation "androidx.appcompat:appcompat:1.6.0"
+    implementation platform("androidx.compose:compose-bom:2024.06.00")
+    implementation "androidx.activity:activity-compose:1.9.0"
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.foundation:foundation-layout"
+    implementation "androidx.compose.runtime:runtime"
+}
+
+
+def fixture = tasks.register("copyFixture", Copy) {
+    from(file("../../app/src/main/res/raw/test.mp4"))
+    into(layout.buildDirectory.dir("fixture"))
+}
+tasks.named("preBuild").configure { dependsOn(fixture) }

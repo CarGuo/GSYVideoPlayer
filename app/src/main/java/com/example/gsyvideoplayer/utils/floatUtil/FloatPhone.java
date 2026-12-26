@@ -2,7 +2,6 @@ package com.example.gsyvideoplayer.utils.floatUtil;
 
 import android.content.Context;
 import android.graphics.PixelFormat;
-import android.os.Build;
 import android.view.View;
 import android.view.WindowManager;
 
@@ -11,13 +10,15 @@ import android.view.WindowManager;
  * 7.1及以上需申请权限
  */
 
-class FloatPhone extends FloatView {
+class FloatPhone extends FloatView implements PermissionListener {
 
     private final Context mContext;
 
     private final WindowManager mWindowManager;
     private final WindowManager.LayoutParams mLayoutParams;
     private View mView;
+    private boolean attached;
+    private boolean dismissed;
     private int mX, mY;
 
     FloatPhone(Context applicationContext) {
@@ -34,15 +35,10 @@ class FloatPhone extends FloatView {
 
     @Override
     public void setView(View view) {
-        int layout_type;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            layout_type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
-        } else {
-            layout_type = WindowManager.LayoutParams.TYPE_PHONE;
-        }
         mLayoutParams.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-        mLayoutParams.type = layout_type;
+        mLayoutParams.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+        mLayoutParams.format = PixelFormat.RGBA_8888;
         mLayoutParams.windowAnimations = 0;
         mView = view;
     }
@@ -57,29 +53,32 @@ class FloatPhone extends FloatView {
 
     @Override
     public void init() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (Util.hasPermission(mContext)) {
-                mLayoutParams.format = PixelFormat.RGBA_8888;
-                mWindowManager.addView(mView, mLayoutParams);
-            } else {
-                FloatActivity.request(mContext, new PermissionListener() {
-                    @Override
-                    public void onSuccess() {
-                        mLayoutParams.format = PixelFormat.RGBA_8888;
-                        mWindowManager.addView(mView, mLayoutParams);
-                    }
+        if (dismissed || attached) return;
+        if (Util.hasPermission(mContext)) onSuccess();
+        else FloatActivity.request(mContext, this);
+    }
 
-                    @Override
-                    public void onFail() {
-
-                    }
-                });
-            }
+    @Override public void onSuccess() {
+        if (dismissed || attached || !Util.hasPermission(mContext)) return;
+        try {
+            mWindowManager.addView(mView, mLayoutParams);
+            attached = true;
+        } catch (SecurityException | WindowManager.BadTokenException denied) {
+            // Permission can change between the Settings check and WindowManager.addView.
+            onFail();
         }
+    }
+
+    @Override public void onFail() {
+        attached = false;
     }
 
     @Override
     public void dismiss() {
+        dismissed = true;
+        FloatActivity.cancel(this);
+        if (!attached) return;
+        attached = false;
         mWindowManager.removeView(mView);
     }
 
@@ -87,20 +86,20 @@ class FloatPhone extends FloatView {
     public void updateXY(int x, int y) {
         mLayoutParams.x = mX = x;
         mLayoutParams.y = mY = y;
-        mWindowManager.updateViewLayout(mView, mLayoutParams);
+        if (attached) mWindowManager.updateViewLayout(mView, mLayoutParams);
     }
 
     @Override
     void updateX(int x) {
         mLayoutParams.x = mX = x;
-        mWindowManager.updateViewLayout(mView, mLayoutParams);
+        if (attached) mWindowManager.updateViewLayout(mView, mLayoutParams);
 
     }
 
     @Override
     void updateY(int y) {
         mLayoutParams.y = mY = y;
-        mWindowManager.updateViewLayout(mView, mLayoutParams);
+        if (attached) mWindowManager.updateViewLayout(mView, mLayoutParams);
     }
 
     @Override

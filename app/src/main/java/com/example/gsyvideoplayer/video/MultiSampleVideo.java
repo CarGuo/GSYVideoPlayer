@@ -56,6 +56,11 @@ public class MultiSampleVideo extends StandardGSYVideoPlayer {
     }
 
     @Override
+    protected boolean isCurrentMediaListener() {
+        return CustomManager.hasCustomManager(getKey()) && super.isCurrentMediaListener();
+    }
+
+    @Override
     public GSYVideoViewBridge getGSYVideoManager() {
         CustomManager.getCustomManager(getKey()).initContext(getContext().getApplicationContext());
         return CustomManager.getCustomManager(getKey());

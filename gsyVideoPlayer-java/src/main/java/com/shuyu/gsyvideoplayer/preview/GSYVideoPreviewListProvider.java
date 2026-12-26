@@ -11,6 +11,7 @@ import java.util.List;
 public class GSYVideoPreviewListProvider implements GSYVideoPreviewProvider {
 
     private final List<GSYVideoPreviewFrame> frames;
+    private final long[] maxEnd;
 
     public GSYVideoPreviewListProvider(List<GSYVideoPreviewFrame> frames) {
         List<GSYVideoPreviewFrame> sortedFrames = new ArrayList<>(frames);
@@ -21,6 +22,11 @@ public class GSYVideoPreviewListProvider implements GSYVideoPreviewProvider {
             }
         });
         this.frames = Collections.unmodifiableList(sortedFrames);
+        maxEnd = new long[frames.size()];
+        long latest = Long.MIN_VALUE;
+        for (int i = 0; i < frames.size(); i++) {
+            maxEnd[i] = latest = Math.max(latest, this.frames.get(i).getEndTimeMs());
+        }
     }
 
     @Override
@@ -28,23 +34,19 @@ public class GSYVideoPreviewListProvider implements GSYVideoPreviewProvider {
         if (frames.isEmpty()) {
             return null;
         }
-        int low = 0;
-        int high = frames.size() - 1;
-        while (low <= high) {
+        // Post-15.0.0 / U06: use the latest matching frame. Hold its predecessor
+        // across a gap, preserving the first/last frame outside the timeline.
+        int low = 0, high = frames.size();
+        while (low < high) {
             int middle = (low + high) >>> 1;
-            GSYVideoPreviewFrame frame = frames.get(middle);
-            if (positionMs < frame.getStartTimeMs()) {
-                high = middle - 1;
-            } else if (positionMs >= frame.getEndTimeMs()) {
-                low = middle + 1;
-            } else {
-                return frame;
-            }
+            if (frames.get(middle).getStartTimeMs() <= positionMs) low = middle + 1;
+            else high = middle;
         }
-        if (positionMs < frames.get(0).getStartTimeMs()) {
-            return frames.get(0);
+        int preceding = Math.max(0, low - 1);
+        for (int i = preceding; i >= 0 && maxEnd[i] > positionMs; i--) {
+            if (frames.get(i).getEndTimeMs() > positionMs) return frames.get(i);
         }
-        return frames.get(frames.size() - 1);
+        return frames.get(preceding);
     }
 
     @Override

@@ -62,7 +62,7 @@ public class SimpleListVideoModeAdapter extends BaseAdapter {
         final ViewHolder holder;
         if (convertView == null) {
             holder = new ViewHolder();
-            convertView = inflater.inflate(R.layout.list_video_simple_mode1, null);
+            convertView = inflater.inflate(R.layout.list_video_simple_mode1, parent, false);
             holder.gsyVideoPlayer = (SampleCoverVideo) convertView.findViewById(R.id.video_item_player);
             convertView.setTag(holder);
         } else {

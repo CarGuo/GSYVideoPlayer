@@ -82,7 +82,7 @@ SDK 内置滤镜（在 `com.shuyu.gsyvideoplayer.render.effect.*`）：`AutoFixE
 |---|---|---|
 | `taskShotPic(GSYVideoShotListener)` | 返 Bitmap | 单帧截图 |
 | `saveFrame(File, GSYVideoShotSaveListener)` | 保存到磁盘 | 落盘截图 |
-| `taskGifPic(...)` + `GifCreateHelper` | 生成 gif | 见 [GifCreateHelper](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GifCreateHelper.java) |
+| `GifCreateHelper.startGif(...)` + `GifCreateHelper` | 生成 gif | 见 [GifCreateHelper](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GifCreateHelper.java) |
 
 ## Demo 对照
 
@@ -95,3 +95,9 @@ SDK 内置滤镜（在 `com.shuyu.gsyvideoplayer.render.effect.*`）：`AutoFixE
 - `SurfaceView` 在 `RecyclerView` 里滑动会撕裂 / 覆盖 → 列表用 `TEXTURE`。
 - GL 效果的性能取决于分辨率、pass 数和设备；先评估 pass/金字塔层数与实际帧率，不能通过静默换成 TextureView 宣称效果已生效。
 - 竖屏视频强制 `SCREEN_TYPE_FULL` 会大幅裁减；建议 `SCREEN_TYPE_DEFAULT` + `setAutoFullWithSize(true)`。
+
+
+## 16.0.0 渲染与截图说明
+
+- `GifCreateHelper.createGif` 不再删除调用方传入的源图，且写入采用原子临时文件；录屏 GIF 限制 60s / 64 MiB。
+- `FrameCapture` 对截图施加内存上限与并发保护；`StandardGSYVideoPlayer` 提供 `taskShotPicWithView` / `saveFrameWithView`。

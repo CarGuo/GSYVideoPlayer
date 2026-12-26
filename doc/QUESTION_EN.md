@@ -2,15 +2,15 @@
 
 **[Click to see the Chinese version](QUESTION.md)**
 
-### v15.0.0 native playback integration
+### v16.0.0 native playback integration
 
-- Default IJK ABIs are `arm64-v8a` / `armeabi-v7a` / `x86_64`, using FFmpeg n6.1.7 / OpenSSL 3.5.10. Legacy `armeabi` / `x86` are outside the default aggregate and not migrated to FFmpeg 6.
+- Default IJK ABIs are `arm64-v8a` / `armeabi-v7a` / `x86_64`, using FFmpeg n6.1.7 / OpenSSL 3.5.10. The `ex_so` module excludes legacy `armeabi` and `x86` IJK libraries. The aggregate still includes `x86` RTMP through Media3. [Filter the host to the three IJK ABIs](UPDATE_VERSION_EN.md#v1600-2026-12-26).
 - ARMv7 HTTPS certificate loading is fixed; removing ARMv7 or disabling verification is unnecessary. Explicit `tls_verify` / `ca_file` settings follow nested HLS resources; see the [native manifest and verification scope](IJK_FFMPEG6_NATIVE.md).
 - `soundtouch=1` selects 0.25x–4x software tempo; `soundtouch=0` uses device-dependent platform rates. Handoff drains old audio; invalid/rejected requests must not be reported as applied.
 - RTSP FORMAT `timeout` is in microseconds. PLAYER `rtsp-live-max-buffer-ms` defaults to `0` and accepts only `0` or `500..60000` ms. Recovery at 1x discards old media; it is not an automatic reconnect option.
 - Redirects cover initial OPTIONS/DESCRIBE/SETUP/PLAY, not playback-time REDIRECT or arbitrary cross-port multi-control sessions. Reset/reopen after a terminal error before seek/start/pause.
 - Additional Codec2 selection considers regular platform-reported hardware decoders on API 29+, excluding software codecs such as `c2.android.*`.
-- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [migration notes and test coverage](UPDATE_VERSION_EN.md#v1500-2026-12-16) and [known SoundTouch issue #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280).
+- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-26) and [native fixes for looping, HTTP reads and SoundTouch integer overflow](IJK_FFMPEG6_NATIVE.md).
 
 
 #### ijkplayer mode, you may need a complete list of options: [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
@@ -21,64 +21,9 @@
 
 
 
-#### 0. If the dependency is unsuccessful, and it is a jitpack dependency, remember to add the jitpack dependency in the build.gradle file under the project. (jitpack is deprecated)
-```
-allprojects {
-	repositories {
-		...
-		maven { url 'https://jitpack.io' }
-	}
-}
+#### Setup and R8
 
-> If you can't find the dependency and there are missing packages, you can see: https://github.com/CarGuo/GSYVideoPlayer/issues/4144
-```
-#### 1. Failed to import the project?
-
-There is a dependencies.gradle in the outermost part of the project, and all project dependencies are in it. Then refer to the build.gradle in the root directory of the project. There is apply from: 'dependencies.gradle' at the top, so that gsyVideoPlayer can find the corresponding dependencies. For gradle convenience, you can refer to [Collection of difficult and miscellaneous diseases of Android squatting (and Gradle) II](http://www.jianshu.com/p/86e4b336c17d)
-
-The v15.0.0 default native aggregate contains three ABIs: `arm64-v8a` / `armeabi-v7a` / `x86_64`. External projects should follow the [dependency guide](DEPENDENCIES_EN.md) for Maven Central integration. To reduce package size, select individual ABI modules or configure ABI filters, avoiding duplicate native libraries.
-
-#### 2. ClassNotFoundException and obfuscation
-
-Make sure that your unpacking Application configuration is normal. If obfuscation is enabled, make sure that obfuscation has been added.
-
-And sometimes what you need is to clear it.
-
-```
-# ijk JNI: native side reflects back into Java, keep the whole package
--keep class tv.danmaku.ijk.media.player.** { *; }
--dontwarn tv.danmaku.ijk.media.player.**
-
-# ---- Three reflection hotspots inside GSYVideoPlayer, MUST keep ----
-
-# 1) Fullscreen / small-window: GSYBaseVideoPlayer re-instantiates itself via
-#    getConstructor(Context[, Boolean]).newInstance()
--keep class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer {
-    public <init>(android.content.Context);
-    public <init>(android.content.Context, java.lang.Boolean);
-}
-
-# 2) PlayerFactory instantiates IPlayerManager implementations via Class.newInstance()
--keep class * implements com.shuyu.gsyvideoplayer.player.IPlayerManager {
-    public <init>();
-}
--keep interface com.shuyu.gsyvideoplayer.player.IPlayerManager { *; }
-
-# 3) CacheFactory instantiates ICacheManager implementations via Class.newInstance()
--keep class * implements com.shuyu.gsyvideoplayer.cache.ICacheManager {
-    public <init>();
-}
--keep interface com.shuyu.gsyvideoplayer.cache.ICacheManager { *; }
-
-# Media3 aar already ships its own consumer-rules, just silence warnings here
--dontwarn androidx.media3.**
--dontwarn com.google.android.exoplayer2.**
-```
-
-> Note: do NOT use broad rules like `-keep class com.shuyu.gsyvideoplayer.** { *; }`
-> or `-keep class tv.danmaku.ijk.** { *; }` anymore. They freeze the entire player
-> and defeat R8 optimizations. The rules above keep only the reflection surface
-> and let R8 shrink / optimize everything else.
+See [dependencies](DEPENDENCIES_EN.md) and [full mode](R8_ANALYZER_REPORT.md). Use Maven Central and the project Wrapper.
 
 #### 3. The corresponding so cannot be found or the so is linked incorrectly.
 
@@ -103,7 +48,7 @@ android {
 
             //APP's build.gradle sets the supported SO library architecture
 
-            abiFilters 'armeabi', 'armeabi-v7a', 'x86'
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
         }
 
     }
@@ -124,7 +69,7 @@ Did you monitor the list sliding and update the list in the monitoring.
 
 #### 4. Media formats and native module selection
 
-v15.0.0 arm64/armv7a/x64 and ex_so share the same FFmpeg 6 profile. Check container, codec and device capabilities rather than the former standard/extended MPEG distinction; see [DECODERS_EN.md](DECODERS_EN.md).
+v16.0.0 arm64/armv7a/x64 and ex_so share the same FFmpeg 6 profile. Check container, codec and device capabilities rather than the former standard/extended MPEG distinction; see [DECODERS_EN.md](DECODERS_EN.md).
 
 If the recorded video cannot be played, you can try to use the system recording project: [VideoRecord](https://github.com/CarGuo/VideoRecord)
 Or use the JAVACV recording project: [FFmpegRecorder](https://github.com/CrazyOrr/FFmpegRecorder), to test whether the video can be played.
@@ -134,14 +79,9 @@ https://github.com/Bilibili/ijkplayer/issues/2541
 https://github.com/Bilibili/ijkplayer/pull/1875
 
 
-#### 5. m3u8\HLS format video please turn off cache
+#### 5. HLS cache
 
-Cache does not support m3u8\HLS, to play m3u8\HLS format, you need cacheWithPlay to be false
-
-```
-setUp(String url, boolean cacheWithPlay····)
-
-```
+Disable the progressive HTTP proxy for HLS. Use Media3 with ExoPlayerCacheManager for segmented caching. A cached playlist does not prove all segments are available offline.
 
 #### 6. Why does the video pop back when dragging, because of the key frame problem of ijk's FFMPEG.
 You can try the following settings
@@ -233,7 +173,7 @@ GSYVideoManager.instance().setOptionModelList(list);
 ```
 VideoOptionModel videoOptionModel = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");
 List<VideoOptionModel> list = new ArrayList<>();
-list.add(videoOphtionModel);
+list.add(videoOptionModel);
 GSYVideoManager.instance().setOptionModelList(list);
 ```
 
@@ -249,7 +189,7 @@ mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tc
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_flags", "prefer_tcp");
 
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_media_types", "video"); //Configure according to media type
-// 15.0.0: FFmpeg 6 RTSP timeout is in microseconds: 20_000_000 = 20 seconds.
+// 16.0.0: FFmpeg 6 RTSP timeout is in microseconds: 20_000_000 = 20 seconds.
 // The option is now preserved for RTSP; review old values without automatic conversion.
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 20_000_000L);
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "buffer_size", 1316);
@@ -295,7 +235,7 @@ VideoOptionModel videoOptionMode15 = new VideoOptionModel(IjkMediaPlayer.OPT_CAT
 list.add(videoOptionMode15);
 VideoOptionModel videoOptionMode16 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");//tcp data transmission
 list.add(videoOptionMode16);
-VideoOptionModel videoOptionMode17 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzedmaxduration", 100);//Analysis stream duration: default 1024*1000
+VideoOptionModel videoOptionMode17 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzemaxduration", 100);//Analysis stream duration: default 1024*1000
 list.add(videoOptionMode17);
 
 GSYVideoManager.instance().setOptionModelList(list);
@@ -374,14 +314,11 @@ VideoOptionModel videoOptionModel =
 
 https://stackoverflow.com/questions/6445052/android-context-memory-leak-listview-due-to-audiomanager
 
-#### 22. Number of reconnections
-```
-VideoOptionModel videoOptionModel =
-                new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER,"reconnect",5);
-        List<VideoOptionModel> list = new ArrayList<>();
-        list.add(videoOptionModel);
-        GSYVideoManager.instance().setOptionModelList(list);
-```
+#### 22. IJK HTTP interruptions and retries
+
+Direct HTTP does not reconnect by default. A truncated response may end with a read error. FFmpeg defines [`reconnect`](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/http.c#L174) as a FORMAT boolean. A numeric PLAYER option cannot set a retry count.
+
+For stable progressive MP4 resources with range support and a strong ETag, the 16.0.0 IJK manager accepts an explicit `ijkhttphook:` prefix. An [eligible request](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/IjkPlayerManager.java) gets at most one callback retry per player instance. Recovery checks the final URL, strong ETag, total size and range offset. Initial connection retries are separate from read retries. Direct HTTP with `reconnect=1` cannot guarantee identity when the original response has no strong ETag. The host must set a timeout and manage dynamic resources, custom ranges and existing retry policies separately. See the [network tests](../tests/r8-consumer/DEVICE.md).
 
 #### 22. mkv subtitles in ijk mode
 

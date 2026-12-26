@@ -1,8 +1,6 @@
 package com.example.gsyvideoplayer;
 
-import android.annotation.TargetApi;
 import android.content.pm.ActivityInfo;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import androidx.core.view.ViewCompat;
@@ -63,7 +61,7 @@ public class PlayPickActivity extends AppCompatActivity {
                 //释放所有
                 binding.videoPlayer.setVideoAllCallBack(null);
                 GSYVideoManager.releaseAllVideos();
-                if (isTransition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                if (isTransition) {
                     finishAfterTransition();
                 } else {
                     new Handler().postDelayed(new Runnable() {
@@ -147,7 +145,6 @@ public class PlayPickActivity extends AppCompatActivity {
         binding.videoPlayer.onVideoResume();
     }
 
-    @TargetApi(Build.VERSION_CODES.KITKAT)
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -156,7 +153,7 @@ public class PlayPickActivity extends AppCompatActivity {
     }
 
     private void initTransition() {
-        if (isTransition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+        if (isTransition) {
             postponeEnterTransition();
             ViewCompat.setTransitionName(binding.videoPlayer, IMG_TRANSITION);
             addTransitionListener();
@@ -166,7 +163,6 @@ public class PlayPickActivity extends AppCompatActivity {
         }
     }
 
-    @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     private boolean addTransitionListener() {
         transition = getWindow().getSharedElementEnterTransition();
         if (transition != null) {

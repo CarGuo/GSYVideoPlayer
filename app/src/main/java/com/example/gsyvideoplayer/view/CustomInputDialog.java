@@ -7,7 +7,6 @@ import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -61,14 +60,12 @@ public class CustomInputDialog extends Dialog {
     }
 
     public void init() {
-        LayoutInflater inflater = LayoutInflater.from(context);
-        View view = inflater.inflate(R.layout.layout_custom_dialog, null);
-        setContentView(view);
-        txtTitle = (TextView) view.findViewById(R.id.dialog_input_title);
-        editMessage = (EditText) view.findViewById(R.id.dialog_input_dialog_edit);
-        btnPostive = (TextView) view.findViewById(R.id.dialog_input_dialog_postive);
-        btnNegative = (TextView) view.findViewById(R.id.dialog_input_dialog_negative);
-        cacheCheck = (CheckBox) view.findViewById(R.id.dialog_input_check);
+        setContentView(R.layout.layout_custom_dialog);
+        txtTitle = (TextView) findViewById(R.id.dialog_input_title);
+        editMessage = (EditText) findViewById(R.id.dialog_input_dialog_edit);
+        btnPostive = (TextView) findViewById(R.id.dialog_input_dialog_postive);
+        btnNegative = (TextView) findViewById(R.id.dialog_input_dialog_negative);
+        cacheCheck = (CheckBox) findViewById(R.id.dialog_input_check);
 
         cacheCheck.setChecked(cache);
 

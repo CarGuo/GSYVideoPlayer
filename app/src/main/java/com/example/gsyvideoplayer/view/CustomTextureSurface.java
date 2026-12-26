@@ -3,7 +3,6 @@ package com.example.gsyvideoplayer.view;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
-import android.os.Build;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -120,13 +119,6 @@ public class CustomTextureSurface extends SurfaceView implements IGSYRenderView,
         if (gsyVideoShotListener == null) {
             return;
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            Debuger.printfLog(getClass().getSimpleName() +
-                " Build.VERSION.SDK_INT < Build.VERSION_CODES.N not support taskShotPic now");
-            gsyVideoShotListener.getBitmap(null);
-            return;
-        }
-
         final Bitmap bitmap = shotHigh ? initCoverHigh() : initCover();
         if (bitmap == null || getHolder() == null || getHolder().getSurface() == null
             || !getHolder().getSurface().isValid()) {

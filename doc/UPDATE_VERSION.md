@@ -2,6 +2,72 @@
 
 **[Click to see the English version](UPDATE_VERSION_EN.md)**
 
+### v16.0.0 (2026-12-26)
+
+本次工作树基于 `v15.0.0`（`9d37a8f8`）重构播放会话、缓存、渲染、Compose 与 R8 消费者规则。版本号为 `16.0.0`，发布状态请以实际仓库为准。升级前请核对下方迁移表。
+
+#### 核心重构与修复
+
+- 三个 ABI 的 IJK、SDL、FFmpeg 需成套更新。[新原生库](IJK_FFMPEG6_NATIVE.md)沿用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，缩短音轨结束时不必要的循环等待，修复 SoundTouch 整数采样溢出。
+- Android 8.0 及以上的可见硬件加速窗口使用系统内核和默认 TextureView 时，在首次起播前绑定视频输出。避免先启动音频再补视频触发重新定位及连续丢帧。布局、切源及全屏移交仍只认当前输出。音频专用控件不等待视频画面。
+- 系统内核提前绑定的画面在非空布局后才通知宿主。在开始播放回调中立即进入全屏时，起播定位与网络监听跟随当前会话。释放或换源会取消旧回调。
+- 系统播放器跨窗口移动 TextureView 时沿用原画面队列。普通 SurfaceView 重建时仍重新绑定。全屏移交后，永久失焦交给同一播放请求的当前宿主处理。
+- 详情与列表的广告在回前台时检查正片归属、手动暂停和全屏意图。旧列表行的异步请求不能抢占新内容。
+- 旧宿主直接复用代理对象时重新核对地址、请求头和目录。Media3 预热用同一份请求头快照构造缓存键和网络请求。
+
+
+1. **PlaybackSession 与只读快照（S01–S14）**
+   - 每次 `prepare` 拥有独立的 `PlaybackSession`，冻结后端工厂、请求头、选项、倍速及硬解策略。
+   - 新增 `GSYVideoBaseManager.getPlaybackSnapshot()` 与 Compose `controller.playbackSnapshot`，暴露 `sessionId`、`attemptId`、`outputId`、`playRound`、`seekId`、`eventSeq`、`phase`、`playRequested`、`suppressions`、`actualPlaying`、`waitingFor`、`totalWaitingMs` 与 `hardwareDecoderObserved`（不含 URL 或请求头）。
+   - 新增配对工厂入口 `GSYVideoManager.instance().setPlaybackFactories(playerClass, cacheClass)`（传 `null, null` 恢复全局默认）；已准备的会话不再受全局工厂或邻近列表项绑定影响。
+   - 每次定位有独立 `seekId`。无请求编号的内核按顺序执行并合并中间目标。重播更新 `playRound`，旧完成事件不能结束新一轮。使用自定义线程时，在 `releaseMediaPlayer(callback)` 成功回执后再退出线程。队列不可用时报告 `-193`，不会跨线程调用旧内核。
+   - Builder 使用候选标记检查能否切源。Compose 只为已接纳的地址启动播放，窗口过渡期间仅保留最后一次请求。点击回调中的释放或换源会取消原动作，播放期间每次变速只下发一条命令。
+2. **多内核与投屏契约（E01–E07、T01–T04）**
+   - Media3 (`IjkExo2MediaPlayer`) 分离 `onPlaybackStateChanged` 与 `onPlayWhenReadyChanged(playWhenReady, reason)`，不再将失焦或远端操作误报为缓冲或播放结束。
+   - `Exo2PlayerManager` 与 `AliPlayerManager` 转发 `setSpeedPlaying` 到 `setSpeed`；`Exo2PlayerManager` 改为按需懒加载 `PlaceholderSurface`；`AliMediaPlayer.seekTo` 越界时钳位或通知完成，避免 `seeking` 永久挂起。
+   - `getNetSpeed()` 全内核统一为 **B/s**（Media3 按实例统计真实网络传输，缓存命中与 RTSP 为 0；System 按 UID 采样近似值）。
+   - 发现回调绑定本轮监听器。投屏写操作串行执行，位置查询失败不覆盖播放状态。操作被拒时保留控制权，示例须确认电视已停止且页面在前台才恢复本地播放。手动 IP 仅匹配实时发现的唯一设备。
+3. **缓存、请求头隔离与离线导出（N01–N11）**
+   - 代理、播放与下载切换至隔离目录 **`gsy-proxy-v2`**、**`exo-v2`**、**`gsy-download-v2`**，请求头按请求冻结并做 SHA-256 作用域隔离；过滤 `null` key/value 防止 NPE。
+   - 代理订阅复用健康写入器，失败后在途请求排空，下一次请求可重建。续片和直跳都检查强 ETag 与已知总长。分块 206 核对实际片长，未知总长需后续响应确认结尾。
+   - 主线程 `cachePreview` 查询内存，冷目录先返回未命中。可使用 `probeCacheAsync` 预热。清理、淘汰和旧回调共享失效规则。关闭缓存或播放分片清单时不因旧命中跳过移动网络提示。
+   - Media3 区分播放缓存和保留下载。`CacheHelper.inspect` 在后台检查可读性。导出选取单个完整副本。缺块时严格离线导出失败，允许联网时从头回源，流量可能增加。独立 MP4 发布前检查视频轨、样本表或分片和媒体数据，不接受纯填充盒。
+   - IJK 按 `content://` 描述符的实际定位能力选择读取方式。普通文件和文件片段可前后定位，管道使用带回读窗口的流读取器。Media3 支持 `assets://目录/文件` 与三斜杠路径。无后缀 HLS 或 DASH 可用 `setOverrideExtension`，例如 `m3u8`、`.m3u8`、`mpd` 或 `.mpd`。
+   - `ListGSYVideoPlayer` 接受单源或延迟单源后解除旧队列。设置失败时保留原队列。Compose 的 `seekRelative` 对超大正偏移做加法前限幅，避免前进变成跳到开头。
+   - `RawDataSourceProvider` 支持两斜杠与三斜杠 `assets://`；`StreamDataSourceProvider` 使用无名临时磁盘环形缓冲（默认 512 MiB）。
+4. **渲染、截图、GIF、字幕与 Compose（R01–R06、U01–U08）**
+   - `createGif` 不删除调用方源图，修正采样放大。实时录制最多采样 60 秒，单个暂存文件上限 64 MiB。末帧过大时保留之前的完整帧，输出仍需单独空间。
+   - `FileUtils.SHOT_WRITER` 与 `GSYSurfaceView.COPIER` 改为 `corePoolSize=1` + `allowCoreThreadTimeOut(true)`，消除并发截图误拒。
+   - `GSYSubtitleController` 使用区间索引与媒体时钟边界调度（最小间隔 16ms）；`GSYSubtitleLoader` 支持 `assets://`、`file:///android_asset/` 及安全重定向剥离跨域头，限制 4 MiB / 100k 条。
+   - Compose 解绑暂停内联播放，永久销毁时释放保留的 Host。全屏窗口和原页面共享入场状态，正常退出和动画中释放只恢复一次系统栏并移除遮罩。
+5. **R8 Full Mode、工具链与依赖隔离（B01–B08）**
+   - 内置各模块最小 `consumer-rules.pro`（含补齐 `IjkMediaException` 与 `FFmpegApi` JNI 规则，将 `IPlayerManager`/`ICacheManager` 改为 `-keepclassmembers` 支持摇树裁剪）。
+   - Gradle `9.6.0`、AGP `9.5.3`、Kotlin `2.2.10`、R8 `9.5.29`。`gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。[宿主编译矩阵](COMPOSE_USE.md#宿主编译矩阵)覆盖三种接入方式。
+
+#### Breaking Changes 与迁移指南
+
+| 场景 | 旧用法（≤ 15.0.0） | 16.0.0 迁移方式 |
+|---|---|---|
+| **请求头与账号隔离** | 设置全局头或切源后再设置 | 每次配置地址前给出本次请求头，即使 URL 相同。普通 `setUp` 可用 View 的 `setMapHeadData` 预置，拒绝时仅同址重试沿用。显式重载、Lazy、Builder、列表均使用本次传入的头，传空表示无头。Compose 的 `setHeaders` 只交给下一次 `setUp`。 |
+| **IJK 断流** | 重试回调可能反复放行，断流可能触发重播 | 终止读取错误在循环模式下也会报错。对支持 Range、返回强 ETag 的稳定资源可显式使用 `ijkhttphook:`。默认回调在每个播放器内最多批准一次符合条件的重连，已有 FFmpeg 重连策略优先。宿主仍需配置超时并处理失败。详见[弱网测试](../tests/r8-consumer/DEVICE.md)。 |
+| **IJK 初始化** | 直接强转回调参数 | IJK 初始化回调通过代理记录左右声道。用回调参数的 `setVolume` 或 `IPlayerManager.setVolume` 调整音量。调用 IJK 专用方法前先用 `IPlayerInitSuccessListener.unwrap(player)` 获取原对象。旧代码可在注册时传入 `IPlayerInitSuccessListener.withRawPlayer(oldListener)`。解包后直接改原生音量无法读回。 |
+| **清晰度切换** | 依赖原管理器上的初始化回调 | `tmpInstance` 创建的候选在接管前跟随原管理器的回调变更。候选显式设置回调或传入 null 后独立管理。接管后保留当时的注册。初始化逻辑可能在候选准备时执行，请按传入的播放器区分实例。 |
+| **Google Cast** | 通过聚合包间接导入 Cast 类型 | 如使用 Media3 Cast，添加 `implementation("androidx.media3:media3-cast:1.10.1")`。其 Cast Framework 22.1.0 带 Kotlin 2.1 元数据，直接接入时需兼容的编译器。独立 DLNA 模块的接入方式不变。 |
+| **Compose 换位** | 退出详情时重新配置同一视频 | 保持同一个 controller，仅替换 `GSYPlayerSurface`。切换媒体才调用 `setUp`。用户暂停与宿主暂时离开分别处理。 |
+| **缓存目录与清理** | `video-cache/`、`exo/` | 主线程调用 `clearAllDefaultCache(context)` 时只异步清理当前后端可确认归属的条目。保留未知文件和独立下载。Java 与代理库须配套升级 |
+| **生命周期暂停/恢复** | `GSYVideoManager.onPause()` / `onResume()` | 非 `GSYBaseActivityDetail` 页面改调 `player.getCurrentPlayer().onHostPause()` / `onHostResume()`，避免回前台强行恢复用户手动暂停 |
+| **音频焦点 CanDuck** | 默认无操作 | 内置后端将左右声道目标值乘以 0.2。通过 `IPlayerManager.setVolume` 调整，静音或降音期间的新值在恢复时保留。选择 `setPauseWhenAudioDucked(true)`、使用不支持相对增益的内核，或自定义初始化后没有可追踪音量时采用暂停。 |
+| **静音** | 列表修改全局静音 | `setMuteWhenInline(true)` 用于列表。`setSessionMuted(true)` 在 prepare 后用于当前会话。`setNeedMute` 是跨会话偏好 |
+| **自定义 `IjkExo2MediaPlayer`** | 重写 `prepareAsyncInternal()` | 改重写 `createTrackSelector()` / `bindMediaSource(ExoPlayer)`，否则会破坏释放取消与预静音 |
+| **自定义 `GSYVideoView`** | 重写 `startPrepare()` | 改重写 `prepareSource(GSYVideoViewBridge, Map)`，保留绑定/焦点/预加载抑制 |
+| **自定义 `GSYVideoBaseManager`** | 直接调用 `playerManager.xxx()` | 显示绑定用 `setDisplayOutput(Surface, Object)`，无返回命令用 `executePlayerCommand(...)`，源事件用 `postSourceEvent(...)`，`HANDLER_PREPARE` 的 `msg.obj` 必须为 `GSYModel` |
+| **`ListGSYVideoPlayer` 自定义实体** | 传入 `List<CustomModel>` 后强转 | 重写 `copyPlaylistItem(GSYVideoModel)` 保留子类类型与字段 |
+| **Media3 导出与 GIF** | 4 参 `export`；依赖 `createGif` 删源图 | 严格离线导出改用 7 参 `Media3CacheExportUtils.export(..., false, callback)`；`createGif` 后需由调用方自行删除临时帧文件 |
+| **Compose `setCachePath`** | 运行中触发重开 | 仅在下一次 `setUp()` 生效；请在 `setUp()` 前调用 `controller.setCachePath(dir)` |
+| **3-ABI 与 RTMP** | 未设 `abiFilters` | 聚合包含 `x86` 的 `librtmp-jni.so` 而 `ex_so` 仅含 3 ABI，建议宿主显式配置 `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` |
+
+详细验证矩阵与遗留边界见[开发与验证记录](DEVELOPMENT.md)。
+
 ### v15.0.0 (2026-12-16)
 
 本次大版本将 IJK 升级到 **FFmpeg n6.1.7 和 OpenSSL 3.5.10**。从 `v14.1.0` 升级时，将所有 GSY 模块统一到 `15.0.0`。Java、Compose API、内核选择和最低 Android 版本保持不变。
@@ -14,7 +80,7 @@
 
 #### 升级前检查
 
-1. 默认整包包含 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`。分模块接入请选择 `ex_so` 或所需独立 ABI，移除应用中残留的旧版库。旧 `armeabi`、`x86` 和 RTMP 沿用原有实现。体积增量和选型见[依赖指南](DEPENDENCIES.md)。
+1. 默认整包包含 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`。分模块接入请选择 `ex_so` 或所需独立 ABI，移除应用中残留的旧版库。旧 `armeabi`、`x86` 和 RTMP 沿用原有实现。体积增量和选型见[依赖指南](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/DEPENDENCIES.md)。
 2. **HLS** 播放列表地址没有 `.m3u8` 或 `.m3u` 后缀时，请让服务器返回 `Content-Type: application/vnd.apple.mpegurl`。返回 `application/octet-stream` 可能导致 FFmpeg 6 无法自动识别。需要验证 HTTPS 服务端时，显式设置 FORMAT `tls_verify=1` 和可信 PEM 文件 `ca_file`，默认仍为 0。
 3. **MP4/MOV 旋转** 请保留 PLAYER 默认值 `find_stream_info=1`。关闭流探测后，带显示矩阵的视频可能返回 0°。
 4. **已知问题** [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) 跟踪旧版和本版都能复现的 SoundTouch 整数采样计算异常，可能影响软件倍速的拼接点。此问题与 #4275 的时间戳抖动修复相互独立。
@@ -23,7 +89,7 @@
 
 Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加载最终原生库，每种架构 19 项通过。覆盖拖动与结束、倍速、AudioTrack 重开、MP4 默认旋转、HTTP、HTTPS、HLS、RTSP 四阶段重定向和网络超时。Java、Cast、Compose 的 Debug 与 Release 单测共 52 次执行通过，48 项会话回归通过。签名 Release APK 通过 16 KiB ZIP 对齐检查。真机测试静音且未绑定渲染表面，未评估听感和实际画面，也未在 x86_64 或 16 KiB 页设备上运行。
 
-源码、文件哈希与验证范围见[三 ABI 清单](IJK_FFMPEG6_NATIVE.md)。如需定制，请按[构建指南](BUILD_SO.md)成套重编。查看[全部变更](https://github.com/CarGuo/GSYVideoPlayer/compare/v14.1.0...v15.0.0)。
+源码、文件哈希与验证范围见[三 ABI 清单](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/IJK_FFMPEG6_NATIVE.md)。如需定制，请按[构建指南](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/BUILD_SO.md)成套重编。查看[全部变更](https://github.com/CarGuo/GSYVideoPlayer/compare/v14.1.0...v15.0.0)。
 
 ### v14.1.0 (2026-11-11)
 
@@ -880,7 +946,7 @@ player.setEffectFilter(new BarrelBlurEffect());
 
 ### 2.0.5(2017-08-26)
 * 增加双击暂停开始。
-* 增加了SurfaceView的支持:GSYVideoType.setRenderType(GSYVideoType.SUFRACE)。
+* 增加了SurfaceView的支持:GSYVideoType.setRenderType(GSYVideoType.SURFACE)。
 * 优化了触摸问题、内存问题、dismisstime问题。
 
 ### 2.0.4(2017-08-08)

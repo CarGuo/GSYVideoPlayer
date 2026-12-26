@@ -24,7 +24,7 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
  * Created by guoshuyu on 2018/5/16.
  * 自定义player管理器，装载自定义exo player，实现无缝切换效果
  */
-public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
+public class GSYExoSubTitlePlayerManager extends BasePlayerManager.WithVolume {
 
     private Context context;
 
@@ -48,9 +48,6 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
         this.context = context.getApplicationContext();
         mediaPlayer = new GSYExoSubTitlePlayer(context);
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        if (dummySurface == null) {
-            dummySurface = PlaceholderSurface.newInstanceV17(context, false);
-        }
         //使用自己的cache模式
         GSYExoSubTitleModel gsyModel = (GSYExoSubTitleModel) msg.obj;
         try {
@@ -58,6 +55,7 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
             if (gsyModel.getSubTitle() != null) {
                 mediaPlayer.setSubTitile(gsyModel.getSubTitle());
             }
+            mediaPlayer.setOverrideExtension(gsyModel.getOverrideExtension());
             mediaPlayer.setPreview(gsyModel.getMapHeadData() != null && gsyModel.getMapHeadData().size() > 0);
             if (gsyModel.isCache() && cacheManager != null) {
                 //通过管理器处理
@@ -66,7 +64,6 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
                 //通过自己的内部缓存机制
                 mediaPlayer.setCache(gsyModel.isCache());
                 mediaPlayer.setCacheDir(gsyModel.getCachePath());
-                mediaPlayer.setOverrideExtension(gsyModel.getOverrideExtension());
                 mediaPlayer.setDataSource(context, Uri.parse(gsyModel.getUrl()), gsyModel.getMapHeadData());
             }
             if (gsyModel.getSpeed() != 1 && gsyModel.getSpeed() > 0) {
@@ -75,8 +72,9 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
             if (gsyModel.getTextOutput() != null) {
                 mediaPlayer.setTextOutput(gsyModel.getTextOutput());
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception failure) {
+            // 初始化失败由会话层统一释放和通知，不能继续发 initSuccess。
+            throw new IllegalStateException("Exo subtitle initialization failed", failure);
         }
         initSuccess(gsyModel);
     }
@@ -87,6 +85,13 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
             return;
         }
         if (msg.obj == null) {
+            if (dummySurface == null && context != null) {
+                try {
+                    dummySurface = PlaceholderSurface.newInstanceV17(context, false);
+                } catch (RuntimeException unavailable) {
+                    dummySurface = null;
+                }
+            }
             mediaPlayer.setSurface(dummySurface);
         } else {
             Surface holder = (Surface) msg.obj;
@@ -105,25 +110,6 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
             }
         }
     }
-
-    @Override
-    public void setNeedMute(final boolean needMute) {
-        if (mediaPlayer != null) {
-            if (needMute) {
-                mediaPlayer.setVolume(0, 0);
-            } else {
-                mediaPlayer.setVolume(1, 1);
-            }
-        }
-    }
-
-    @Override
-    public void setVolume(float left, float right) {
-        if (mediaPlayer != null) {
-            mediaPlayer.setVolume(left, right);
-        }
-    }
-
 
     @Override
     public void releaseSurface() {
@@ -167,7 +153,7 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
 
     @Override
     public void setSpeedPlaying(float speed, boolean soundTouch) {
-
+        setSpeed(speed, soundTouch);
     }
 
 
@@ -206,6 +192,11 @@ public class GSYExoSubTitlePlayerManager extends BasePlayerManager {
             return mediaPlayer.getVideoHeight();
         }
         return 0;
+    }
+
+    @Override
+    public boolean isActuallyPlaying() {
+        return mediaPlayer != null && mediaPlayer.isActuallyPlaying();
     }
 
     @Override

@@ -29,7 +29,6 @@ import androidx.media3.common.Timeline;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
-import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
@@ -50,7 +49,6 @@ import androidx.media3.extractor.metadata.id3.TextInformationFrame;
 import androidx.media3.extractor.metadata.id3.UrlLinkFrame;
 
 import java.text.NumberFormat;
-import java.util.List;
 import java.util.Locale;
 
 
@@ -101,9 +99,9 @@ public final class EventLogger implements Player.Listener, MetadataOutput,
     }
 
     @Override
-    public void onPlayWhenReadyChanged(boolean playWhenReady, int state) {
-        Log.d(TAG, "state [" + getSessionTimeString() + ", " + playWhenReady + ", "
-                + getStateString(state) + "]");
+    public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        Log.d(TAG, "playWhenReady [" + getSessionTimeString() + ", " + playWhenReady + ", reason="
+                + reason + "]");
     }
 
     @Override

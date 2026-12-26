@@ -1,6 +1,8 @@
 package com.shuyu.aliplay;
 
 import android.content.Context;
+import com.shuyu.gsyvideoplayer.model.GSYModel;
+import com.shuyu.gsyvideoplayer.player.BasePlayerManager.WithVolume;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Handler;
@@ -13,7 +15,7 @@ import androidx.annotation.Size;
 import com.aliyun.player.AliPlayer;
 import com.aliyun.player.AliPlayerFactory;
 import com.aliyun.player.IPlayer;
-import com.aliyun.player.bean.ErrorInfo;
+import com.aliyun.player.nativeclass.PlayerConfig;
 import com.aliyun.player.bean.InfoBean;
 import com.aliyun.player.bean.InfoCode;
 import com.aliyun.player.source.UrlSource;
@@ -33,7 +35,7 @@ import tv.danmaku.ijk.media.player.misc.ITrackInfo;
  * Created by https://github.com/iuhni on 2022/05/16.
  * @link https://github.com/CarGuo/GSYVideoPlayer/issues/3575
  */
-public class AliMediaPlayer extends AbstractMediaPlayer {
+public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Controlled {
 
     private String TAG = AliMediaPlayer.class.getSimpleName();
 
@@ -65,22 +67,20 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
 
     @Override
     public void setSurface(Surface surface) {
-        mSurface = surface;
-        if (mInternalPlayer != null) {
-            if (surface != null && !surface.isValid()) {
-                mSurface = null;
-            }
-            mInternalPlayer.setSurface(surface);
-        }
+        mSurface = surface != null && surface.isValid() ? surface : null;
+        if (mInternalPlayer != null) mInternalPlayer.setSurface(mSurface);
     }
 
     @Override
     public void setDataSource(Context context, Uri uri, Map<String, String> headers) throws IOException, IllegalArgumentException, SecurityException, IllegalStateException {
-        if (headers != null) {
-            mHeaders.clear();
-            mHeaders.putAll(headers);
-        }
-        setDataSource(context, uri);
+        // Post-15.0.0: preserve the map shared with the source factory, never reuse old headers.
+        Map<String, String> snapshot = headers == null ? null : new HashMap<>(headers);
+        mHeaders.clear();
+        if (snapshot != null) mHeaders.putAll(snapshot);
+        mDataSource = uri.toString();
+        UrlSource urlSource = new UrlSource();
+        urlSource.setUri(uri.toString());//播放地址，可以是第三方点播地址，或阿里云直播服务中的拉流地址。
+        mMediaSource = urlSource;
     }
 
     @Override
@@ -90,10 +90,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
 
     @Override
     public void setDataSource(Context context, Uri uri) throws IOException, IllegalArgumentException, SecurityException, IllegalStateException {
-        mDataSource = uri.toString();
-        UrlSource urlSource = new UrlSource();
-        urlSource.setUri(uri.toString());//播放地址，可以是第三方点播地址，或阿里云直播服务中的拉流地址。
-        mMediaSource = urlSource;
+        setDataSource(context, uri, null);
     }
 
 
@@ -110,7 +107,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
 
     @Override
     public void prepareAsync() throws IllegalStateException {
-        if (mInternalPlayer != null)
+        if (mInternalPlayer != null || pendingPrepare != null)
             throw new IllegalStateException("can't prepare a prepared player");
         prepareAsyncInternal();
 
@@ -126,6 +123,8 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
 
     @Override
     public void stop() throws IllegalStateException {
+        cancelPreparation();
+        isWaitOnSeekComplete = false;
         if (mInternalPlayer == null)
             return;
         mInternalPlayer.stop();
@@ -170,16 +169,29 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
     @Override
     public void seekTo(long msec) throws IllegalStateException {
         if (mInternalPlayer == null) {
-            return;
+            // 16.0.0: 让 Manager 结算当前定位，不能静默留下无法完成的等待。
+            throw new IllegalStateException("AliPlayer is not initialized");
         }
 
-        if (msec < 0 || msec > getDuration()) {
+        if (msec < 0) {
+            notifyOnSeekComplete();
             return;
+        }
+        long duration = getDuration();
+        if (duration > 0 && msec > duration) {
+            msec = duration;
         }
 
         isWaitOnSeekComplete = true;
+        long previous = mCurrentPosition;
         mCurrentPosition = msec;
-        mInternalPlayer.seekTo(msec);
+        try {
+            mInternalPlayer.seekTo(msec);
+        } catch (RuntimeException failure) {
+            isWaitOnSeekComplete = false;
+            mCurrentPosition = previous;
+            throw new IllegalStateException("AliPlayer rejected seek", failure);
+        }
     }
 
     @Override
@@ -209,11 +221,16 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
     @Override
     public void reset() {
 
-        if (mInternalPlayer != null) {
-            stop();
-            mInternalPlayer.release();
-            mInternalPlayer = null;
-        }
+        cancelPreparation();
+        AliPlayer previous = mInternalPlayer;
+        mInternalPlayer = null;
+        if (previous != null) previous.release();
+        mMediaSource = null;
+        mHeaders.clear();
+        mCurrentPosition = mVideoBufferedPosition = 0;
+        netSpeedLong = -1;
+        isPreparing = true;
+        isWaitOnSeekComplete = false;
         mSurface = null;
         mDataSource = null;
         mVideoWidth = 0;
@@ -223,18 +240,27 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
 
     @Override
     public void release() {
-        if (mInternalPlayer != null) {
-            reset();
-        }
+        reset();
     }
 
+    private WithVolume volumeManager;
+
+    @Override
+    public void setVolumeManager(WithVolume manager) {
+        volumeManager = manager;
+    }
 
     @Override
     public void setVolume(float leftVolume, float rightVolume) {
-        if (mInternalPlayer != null)
-            mInternalPlayer.setVolume((leftVolume + rightVolume) / 2);
+        if (volumeManager != null) volumeManager.onPlayerVolume(this, leftVolume, rightVolume);
+        else setOutputVolume(leftVolume, rightVolume);
     }
 
+    @Override
+    public void setOutputVolume(float leftVolume, float rightVolume) {
+        requestedVolume = (leftVolume + rightVolume) / 2;
+        if (mInternalPlayer != null) mInternalPlayer.setVolume(requestedVolume);
+    }
 
     protected int audioSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE;
 
@@ -278,6 +304,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
     @Override
     public void setLooping(boolean looping) {
         isLooping = looping;
+        if (mInternalPlayer != null) mInternalPlayer.setLoop(looping);
     }
 
     @Override
@@ -298,84 +325,69 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
     }
 
 
-    protected void prepareAsyncInternal() {
-        new Handler(Looper.myLooper()).post(
-            new Runnable() {
-                @Override
-                public void run() {
-                    boolean preferExtensionDecoders = true;
-                    boolean useExtensionRenderers = true;//是否开启扩展
-                    //创建播放器
-                    mInternalPlayer = AliPlayerFactory.createAliPlayer(mAppContext);
-                    //Android播放器SDK提供了H.264、H.265的硬解码能力，同时提供了enableHardwareDecoder提供开关。默认开，并且在硬解初始化失败时，自动切换为软解，保证视频的正常播放。示例如下：
-//                        //开启硬解。默认开启
-//                        mInternalPlayer.enableHardwareDecoder(GSYVideoType.isMediaCodec());
+    // Post-15.0.0: queued creation and all SDK callbacks are scoped to one player.
+    private Handler prepareHandler;
+    private Runnable pendingPrepare;
+    private float requestedVolume = 1f;
+    private float requestedSpeed = 1f;
+    private Throwable prepareFailure;
+    private int lastErrorCode;
 
-                    if (mSurface != null) {
-                        mInternalPlayer.setSurface(mSurface);
-                    }
-                    //埋点日志上报功能默认开启，当traceId设置为DisableAnalytics时，则关闭埋点日志上报。当traceId设置为其他参数时，则开启埋点日志上报。
-                    //建议传递traceId，便于跟踪日志。traceId为设备或用户的唯一标识符，通常为imei或idfa。
-                    if (deviceId != null && deviceId.length() > 0) {
-                        mInternalPlayer.setTraceId(deviceId);
-                    }
+    public Throwable getPrepareFailure() { return prepareFailure; }
+    public int getLastErrorCode() { return lastErrorCode; }
 
-                    // headers[0]="Host:xxx.com";//比如需要设置Host到header中。
-                    // config.setCustomHeaders(headers);
-                    if (mHeaders != null && mHeaders.size() > 0 && mInternalPlayer.getConfig() != null) {
-                        String[] itemsArray = new String[mHeaders.size()];
-                        int i = 0;
-                        for (Map.Entry<String, String> entry : mHeaders.entrySet()) {
-                            itemsArray[i] = entry.getKey() + ":" + entry.getValue();
-                            i++;
-                        }
-                        mInternalPlayer.getConfig().setCustomHeaders(itemsArray);
-                    }
-                    //设置准备回调
-                    mInternalPlayer.setOnPreparedListener(onPreparedListener);
-                    //第一帧显示
-                    mInternalPlayer.setOnRenderingStartListener(onRenderingStartListener);
-
-                    //播放器出错监听
-                    mInternalPlayer.setOnErrorListener(onErrorListener);
-//                    //播放器加载回调
-                    mInternalPlayer.setOnLoadingStatusListener(onLoadingStatusListener);
-//                    mAliyunRenderView.setOnTrackReadyListenenr(new VideoPlayerOnTrackReadyListenner(this));
-//                    //播放器状态
-                    mInternalPlayer.setOnStateChangedListener(onStateChangedListener);
-//                    //播放结束
-                    mInternalPlayer.setOnCompletionListener(onCompletionListener);
-//                    //播放信息监听
-                    mInternalPlayer.setOnInfoListener(onInfoListener);
-//                    //trackChange监听
-//                    mAliyunRenderView.setOnTrackChangedListener(new VideoPlayerTrackChangedListener(this));
-//                    //字幕显示和隐藏
-//                    mAliyunRenderView.setOnSubtitleDisplayListener(new VideoPlayerSubtitleDeisplayListener(this));
-//                    //seek结束事件
-                    mInternalPlayer.setOnSeekCompleteListener(onSeekCompleteListener);
-//                    //截图监听事件
-//                    mAliyunRenderView.setOnSnapShotListener(new VideoPlayerOnSnapShotListener(this));
-//                    //sei监听事件
-//                    mAliyunRenderView.setOnSeiDataListener(new VideoPlayerOnSeiDataListener(this));
-//                    mAliyunRenderView.setOnVerifyTimeExpireCallback(new VideoPlayerOnVerifyStsCallback(this));
-
-                    //设置视频宽高变化监听
-                    mInternalPlayer.setOnVideoSizeChangedListener(onVideoSizeChangedListener);
-
-                    mInternalPlayer.setLoop(isLooping);
-
-
-                    mInternalPlayer.setDataSource(mMediaSource);
-                    mInternalPlayer.prepare();
-//                    mInternalPlayer.setPlayWhenReady(false);
-                }
-            }
-        );
+    private void cancelPreparation() {
+        if (pendingPrepare != null) prepareHandler.removeCallbacks(pendingPrepare);
+        pendingPrepare = null;
+        prepareHandler = null;
     }
 
-    /**
-     * 是否带上header
-     */
+    protected void prepareAsyncInternal() {
+        Looper looper = Looper.myLooper();
+        prepareHandler = new Handler(looper == null ? Looper.getMainLooper() : looper);
+        pendingPrepare = new Runnable() {
+            @Override public void run() {
+                if (pendingPrepare != this) return;
+                cancelPreparation();
+                prepareFailure = null;
+                lastErrorCode = 0;
+                try {
+                    if (mMediaSource == null) throw new IllegalStateException("Missing media source");
+                    AliPlayer player = AliPlayerFactory.createAliPlayer(mAppContext);
+                    mInternalPlayer = player;
+                    if (mSurface != null && mSurface.isValid()) player.setSurface(mSurface);
+                    if (deviceId != null && !deviceId.isEmpty()) player.setTraceId(deviceId);
+                    if (!mHeaders.isEmpty()) {
+                        PlayerConfig config = player.getConfig();
+                        if (config != null) {
+                            String[] headers = new String[mHeaders.size()];
+                            int i = 0;
+                            for (Map.Entry<String, String> entry : mHeaders.entrySet()) {
+                                headers[i++] = entry.getKey() + ":" + entry.getValue();
+                            }
+                            config.setCustomHeaders(headers);
+                            player.setConfig(config);
+                        }
+                    }
+                    attachListeners(player);
+                    player.setLoop(isLooping);
+                    player.setVolume(requestedVolume);
+                    player.setSpeed(requestedSpeed);
+                    player.setDataSource(mMediaSource);
+                    player.prepare();
+                } catch (RuntimeException | LinkageError failure) {
+                    prepareFailure = failure;
+                    release();
+                    notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
+                }
+            }
+        };
+        if (!prepareHandler.post(pendingPrepare)) {
+            cancelPreparation();
+            throw new IllegalStateException("Player looper has stopped");
+        }
+    }
+
     protected boolean isPreview = false;
 
     /**
@@ -397,13 +409,15 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
      * @param speed 倍速播放，默认为1
      */
     public void setSpeed(@Size(min = 0) float speed) {
+        if (!GSYModel.isValidSpeed(speed)) return;
+        requestedSpeed = speed;
         if (mInternalPlayer != null) {
             mInternalPlayer.setSpeed(speed);
         }
     }
 
     public float getSpeed() {
-        return mInternalPlayer.getSpeed();
+        return mInternalPlayer == null ? requestedSpeed : mInternalPlayer.getSpeed();
     }
 
     public int getBufferedPercentage() {
@@ -421,37 +435,53 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
 
     protected boolean isPreparing = true;
 
-    private IPlayer.OnPreparedListener onPreparedListener = new IPlayer.OnPreparedListener() {
-        @Override
-        public void onPrepared() {
-            if (isPreparing) {
-                notifyOnPrepared();
+    private void attachListeners(final AliPlayer player) {
+        player.setOnPreparedListener(() -> {
+            if (mInternalPlayer == player && isPreparing) {
                 isPreparing = false;
+                notifyOnPrepared();
             }
-        }
-    };
-
-    private IPlayer.OnRenderingStartListener onRenderingStartListener = new IPlayer.OnRenderingStartListener() {
-        @Override
-        public void onRenderingStart() {
-            //Log.e(TAG, "onRenderingStartListener ");
-        }
-    };
-    private IPlayer.OnErrorListener onErrorListener = new IPlayer.OnErrorListener() {
-        @Override
-        public void onError(ErrorInfo errorInfo) {
-            notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
-            //Log.e(TAG, "onErrorListener " + errorInfo.getCode().toString() + errorInfo.getMsg() + errorInfo.getExtra());
-        }
-    };
-
-    private IPlayer.OnInfoListener onInfoListener = new IPlayer.OnInfoListener() {
-        @Override
-        public void onInfo(InfoBean infoBean) {
-            sourceVideoPlayerInfo(infoBean);
-            //Log.e(TAG, "onInfoListener " + infoBean.getCode().toString() + infoBean.getExtraValue() + infoBean.getExtraMsg());
-        }
-    };
+        });
+        player.setOnRenderingStartListener(() -> {
+            if (mInternalPlayer == player) notifyOnInfo(IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+        });
+        player.setOnErrorListener(error -> {
+            if (mInternalPlayer != player) return;
+            isWaitOnSeekComplete = false;
+            lastErrorCode = error == null || error.getCode() == null
+                    ? IMediaPlayer.MEDIA_ERROR_UNKNOWN : error.getCode().getValue();
+            notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, lastErrorCode);
+        });
+        player.setOnInfoListener(info -> {
+            if (mInternalPlayer == player) sourceVideoPlayerInfo(info);
+        });
+        player.setOnLoadingStatusListener(new IPlayer.OnLoadingStatusListener() {
+            @Override public void onLoadingBegin() {
+                if (mInternalPlayer == player) notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_START, 0);
+            }
+            @Override public void onLoadingProgress(int percent, float netSpeed) {}
+            @Override public void onLoadingEnd() {
+                if (mInternalPlayer == player) notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_END, 0);
+            }
+        });
+        player.setOnStateChangedListener(state -> {
+            if (mInternalPlayer == player) mPlayState = state;
+        });
+        player.setOnCompletionListener(() -> {
+            if (mInternalPlayer == player) notifyOnCompletion();
+        });
+        player.setOnVideoSizeChangedListener((width, height) -> {
+            if (mInternalPlayer != player) return;
+            mVideoWidth = width;
+            mVideoHeight = height;
+            notifyOnVideoSizeChanged(width, height, 1, 1);
+        });
+        player.setOnSeekCompleteListener(() -> {
+            if (mInternalPlayer != player || !isWaitOnSeekComplete) return;
+            isWaitOnSeekComplete = false;
+            notifyOnSeekComplete();
+        });
+    }
 
     private long netSpeedLong = -1;
 
@@ -480,61 +510,5 @@ public class AliMediaPlayer extends AbstractMediaPlayer {
     }
 
 
-    private IPlayer.OnLoadingStatusListener onLoadingStatusListener = new IPlayer.OnLoadingStatusListener() {
-        @Override
-        public void onLoadingBegin() {
-            //Log.e(TAG, "onLoadingStatusListener onLoadingBegin ");
-            notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_START, 0);
-        }
-
-        @Override
-        public void onLoadingProgress(int percent, float netSpeed) {
-            //Log.e(TAG, "onLoadingStatusListener onLoadingProgress percent = " + percent + " netSpeed = " + netSpeed);
-        }
-
-        @Override
-        public void onLoadingEnd() {
-            //Log.e(TAG, "onLoadingStatusListener onLoadingEnd ");
-            notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_END, 0);
-        }
-    };
-
-    //视频播放状态
     private int mPlayState = IPlayer.unknow;
-
-    private IPlayer.OnStateChangedListener onStateChangedListener = new IPlayer.OnStateChangedListener() {
-        @Override
-        public void onStateChanged(int i) {
-            mPlayState = i;
-            //Log.e(TAG, "onStateChangedListener onStateChanged " + i);
-        }
-    };
-
-
-    private IPlayer.OnCompletionListener onCompletionListener = new IPlayer.OnCompletionListener() {
-        @Override
-        public void onCompletion() {
-            notifyOnCompletion();
-            //Log.e(TAG, "onCompletionListener onCompletion ");
-        }
-    };
-
-    private IPlayer.OnVideoSizeChangedListener onVideoSizeChangedListener = new IPlayer.OnVideoSizeChangedListener() {
-        @Override
-        public void onVideoSizeChanged(int width, int height) {
-            mVideoWidth = width;
-            mVideoHeight = height;
-            notifyOnVideoSizeChanged(width, height, 1, 1);
-
-            //Log.e(TAG, "onVideoSizeChangedListener " + width + " " + height);
-        }
-    };
-
-    private IPlayer.OnSeekCompleteListener onSeekCompleteListener = new IPlayer.OnSeekCompleteListener() {
-        @Override
-        public void onSeekComplete() {
-            isWaitOnSeekComplete = false;
-            //Log.e(TAG, "onSeekCompleteListener onSeekComplete ");
-        }
-    };
 }

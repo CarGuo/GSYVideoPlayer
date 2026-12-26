@@ -26,6 +26,7 @@ import android.widget.RelativeLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
 import com.shuyu.gsyvideoplayer.R;
 import com.shuyu.gsyvideoplayer.listener.GSYStateUiListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoProgressListener;
@@ -140,6 +141,11 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
 
     //seek touch
     protected boolean mHadSeekTouch = false;
+
+    private Object seekBinding;
+    private CharSequence startAction;
+    private CharSequence fullscreenAction;
+    private CharSequence lockAction;
 
     protected boolean mPostProgress = false;
     protected boolean mPostDismiss = false;
@@ -290,6 +296,40 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         if (getActivityContext() != null) {
             mSeekEndOffset = CommonUtil.dip2px(getActivityContext(), 50);
         }
+        updateControlDescriptions();
+    }
+
+    // 16.0.0: update the action, not the icon name. Keep labels supplied by custom hosts.
+    private CharSequence updateAction(View view, CharSequence previous, int initial, int next) {
+        if (view == null) return null;
+        CharSequence current = view.getContentDescription();
+        if (!TextUtils.isEmpty(current) && !TextUtils.equals(current, previous)
+            && !TextUtils.equals(current, getResources().getText(initial))) return previous;
+        CharSequence action = getResources().getText(next);
+        if (!TextUtils.equals(current, action)) view.setContentDescription(action);
+        return action;
+    }
+
+    private void updateControlDescriptions() {
+        int action = R.string.gsy_player_play;
+        if (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START) {
+            action = R.string.gsy_player_pause;
+        } else if (mCurrentState == CURRENT_STATE_AUTO_COMPLETE) {
+            action = R.string.gsy_player_replay;
+        } else if (mCurrentState == CURRENT_STATE_ERROR) {
+            action = R.string.gsy_player_retry;
+        }
+        startAction = updateAction(mStartButton, startAction, R.string.gsy_player_play, action);
+        fullscreenAction = updateAction(mFullscreenButton, fullscreenAction, R.string.gsy_player_fullscreen,
+            mIfCurrentIsFullscreen ? R.string.gsy_player_exit_fullscreen : R.string.gsy_player_fullscreen);
+        lockAction = updateAction(mLockScreen, lockAction, R.string.gsy_player_lock,
+            mLockCurScreen ? R.string.gsy_player_unlock : R.string.gsy_player_lock);
+    }
+
+    @Override
+    public void setIfCurrentIsFullscreen(boolean ifCurrentIsFullscreen) {
+        super.setIfCurrentIsFullscreen(ifCurrentIsFullscreen);
+        updateControlDescriptions();
     }
 
     @Override
@@ -301,20 +341,25 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         cancelDismissControlViewTimer();
         releaseSubtitleLoader();
 
-        // 释放音频焦点管理器资源
-        releaseAudioFocusManager();
+        cancelNetworkRetry();
+        // 临时 detach 不能撤销仍在播放的会话的焦点。
+        if (!isCurrentMediaListener()) releaseAudioFocusManager();
     }
 
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (mAudioFocusManager == null) initAudioFocusManager();
         resumeReleasedSubtitleLoader();
+        if (mCurrentState == CURRENT_STATE_PLAYING && isCurrentMediaListener()) startProgressTimer();
     }
 
     @Override
     public void release() {
-        super.release();
+        cancelProgressTimer();
+        cancelDismissControlViewTimer();
         releaseSubtitleController();
+        super.release();
     }
 
     protected void releaseSubtitleController() {
@@ -376,13 +421,12 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                     Debuger.printfLog(GSYVideoControlView.this.hashCode() + "------------------------------ dismiss CURRENT_STATE_NORMAL");
                     cancelProgressTimer();
                     clearSubtitleOnStop();
+                    releaseRenderViewForTransfer();
                     getGSYVideoManager().releaseMediaPlayer();
                     releasePauseCover();
                     mBufferPoint = 0;
                     mSaveChangeViewTIme = 0;
-                    if (mAudioFocusManager != null) {
-                        mAudioFocusManager.abandonAudioFocus();
-                    }
+                    stopPlaybackResources();
                 }
                 releaseNetWorkState();
                 break;
@@ -400,6 +444,10 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 startProgressTimer();
                 break;
             case CURRENT_STATE_ERROR:
+                cancelProgressTimer();
+                cancelDismissControlViewTimer();
+                stopPlaybackResources();
+                releaseRenderView();
                 clearSubtitleOnStop();
                 if (isCurrentMediaListener()) {
                     getGSYVideoManager().releaseMediaPlayer();
@@ -421,6 +469,8 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 break;
         }
         resolveUIState(state);
+        updateControlDescriptions();
+        if (mSubtitleController != null) mSubtitleController.refreshPlaybackClock();
         if (mGsyStateUiListener != null) {
             mGsyStateUiListener.onStateChanged(state);
         }
@@ -431,6 +481,18 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             mSubtitleController.clearEmbeddedText();
             mSubtitleController.clear();
         }
+    }
+
+    @Override
+    public void seekTo(long position) {
+        super.seekTo(position);
+        if (position >= 0 && isCurrentMediaListener()) refreshSubtitleAfterSeek(position);
+    }
+
+    @Override
+    public void setSpeed(float speed, boolean soundTouch, boolean workRightNow) {
+        super.setSpeed(speed, soundTouch, workRightNow);
+        if (mSubtitleController != null) mSubtitleController.refreshPlaybackClock();
     }
 
     protected void refreshSubtitleAfterSeek(long positionMs) {
@@ -463,11 +525,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 onClickUiToggle(null);
                 return;
             }
-            if (mVideoAllCallBack != null) {
-                Debuger.printfLog("onClickStartError");
-                mVideoAllCallBack.onClickStartError(mOriginUrl, mTitle, this);
-            }
-            prepareVideo();
+            clickStartIcon();
         } else if (i == R.id.thumb) {
             if (!mThumbPlay) {
                 return;
@@ -535,6 +593,22 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         float x = event.getX();
         float y = event.getY();
 
+        if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            // 16.0.0: Android also calls onStopTrackingTouch on cancel. Never seek on cancellation.
+            if (id == R.id.progress) {
+                mHadSeekTouch = false;
+                seekBinding = null;
+            } else if (id == R.id.surface_container) {
+                mTouchingProgressBar = false;
+                dismissProgressDialog();
+                dismissVolumeDialog();
+                dismissBrightnessDialog();
+                gestureDetector.onTouchEvent(event);
+                startDismissControlViewTimer();
+                startProgressTimer();
+                return false;
+            }
+        }
         if (mIfCurrentIsFullscreen && mLockCurScreen && mNeedLockFull) {
             onClickUiToggle(event);
             startDismissControlViewTimer();
@@ -598,9 +672,8 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                     }
                     break;
                 case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
                     startDismissControlViewTimer();
-
-                    Debuger.printfLog(GSYVideoControlView.this.hashCode() + "------------------------------ progress ACTION_UP");
                     startProgressTimer();
                     ViewParent vpup = getParent();
                     while (vpup != null) {
@@ -641,6 +714,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     @Override
     public boolean setUp(String url, boolean cacheWithPlay, File cachePath, String title) {
         if (super.setUp(url, cacheWithPlay, cachePath, title)) {
+            mSetUpLazy = false;
             if (title != null && mTitleTextView != null) {
                 mTitleTextView.setText(title);
             }
@@ -659,10 +733,15 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     @Override
     public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
         showDragProgressTextOnSeekBar(fromUser, progress);
+        // 16.0.0: keyboard and accessibility changes have no touch start/stop pair.
+        if (fromUser && !mHadSeekTouch && seekBar == mProgressBar) {
+            commitSeekBar(progress);
+        }
     }
 
     @Override
     public void onStartTrackingTouch(SeekBar seekBar) {
+        seekBinding = mPlaybackBinding;
         mHadSeekTouch = true;
     }
 
@@ -671,7 +750,17 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
      */
     @Override
     public void onStopTrackingTouch(SeekBar seekBar) {
-        if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+        boolean committed = mHadSeekTouch && seekBinding == mPlaybackBinding;
+        mHadSeekTouch = false;
+        seekBinding = null;
+        if (committed) commitSeekBar(seekBar.getProgress());
+    }
+
+    private void commitSeekBar(int progress) {
+        if ((mIfCurrentIsFullscreen && mLockCurScreen && mNeedLockFull)
+            || getGSYVideoManager() == null || !isCurrentMediaListener()) return;
+        Object binding = mPlaybackBinding;
+        if (mVideoAllCallBack != null) {
             if (isIfCurrentIsFullscreen()) {
                 Debuger.printfLog("onClickSeekbarFullscreen");
                 mVideoAllCallBack.onClickSeekbarFullscreen(mOriginUrl, mTitle, this);
@@ -680,17 +769,18 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 mVideoAllCallBack.onClickSeekbar(mOriginUrl, mTitle, this);
             }
         }
-        if (getGSYVideoManager() != null && mHadPlay) {
+        // The host callback may have transferred the player to a different view.
+        if (binding == mPlaybackBinding && mHadPlay && getGSYVideoManager() != null && isCurrentMediaListener()) {
             try {
-                long time = seekBar.getProgress() * getDuration() / 100;
+                long duration = getDuration();
+                if (duration <= 0) return;
+                long time = progress * duration / 100;
                 mCurrentPosition = time;
-                getGSYVideoManager().seekTo(time);
-                refreshSubtitleAfterSeek(time);
+                seekTo(time);
             } catch (Exception e) {
                 Debuger.printfWarning(e.toString());
             }
         }
-        mHadSeekTouch = false;
     }
 
     @Override
@@ -706,9 +796,11 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
 
     @Override
     public void onBufferingUpdate(final int percent) {
+        final Object binding = mPlaybackBinding;
         post(new Runnable() {
             @Override
             public void run() {
+                if (binding != mPlaybackBinding || !isCurrentMediaListener()) return;
                 if (mCurrentState != CURRENT_STATE_NORMAL && mCurrentState != CURRENT_STATE_PREPAREING) {
                     if (percent != 0) {
                         setTextAndProgress(percent);
@@ -732,13 +824,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
      */
     @Override
     protected void prepareVideo() {
-        if (mSetUpLazy) {
-            super.setUp(mOriginUrl,
-                mCache,
-                mCachePath,
-                mMapHeadData,
-                mTitle);
-        }
+        if (mSetUpLazy && !super.setUp(mOriginUrl, mCache, mCachePath, mMapHeadData, mTitle)) return;
         super.prepareVideo();
     }
 
@@ -854,8 +940,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
 //                if(mSeekTimePosition == 0) {
 //                    mSeekTimePosition = 1;
 //                }
-                getGSYVideoManager().seekTo(mSeekTimePosition);
-                refreshSubtitleAfterSeek(mSeekTimePosition);
+                seekTo(mSeekTimePosition);
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -950,7 +1035,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 return;
             }
             startButtonLogic();
-        } else if (mCurrentState == CURRENT_STATE_PLAYING) {
+        } else if (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START) {
             try {
                 onVideoPause();
             } catch (Exception e) {
@@ -967,6 +1052,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 }
             }
         } else if (mCurrentState == CURRENT_STATE_PAUSE) {
+            Object binding = mPlaybackBinding;
             if (mVideoAllCallBack != null && isCurrentMediaListener()) {
                 if (mIfCurrentIsFullscreen) {
                     Debuger.printfLog("onClickResumeFullscreen");
@@ -977,17 +1063,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 }
             }
 
-            if (!mHadPlay && !mStartAfterPrepared) {
-                startAfterPrepared();
-            }
-
-            try {
-                getGSYVideoManager().start();
-                mAudioFocusManager.requestAudioFocus();
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-            setStateAndUi(CURRENT_STATE_PLAYING);
+            if (binding == mPlaybackBinding && isCurrentMediaListener()) onVideoResume(false);
         } else if (mCurrentState == CURRENT_STATE_AUTO_COMPLETE) {
             startButtonLogic();
         }
@@ -1005,6 +1081,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             mLockCurScreen = true;
             hideAllWidget();
         }
+        updateControlDescriptions();
     }
 
     protected void startProgressTimer() {
@@ -1159,6 +1236,8 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             addView(mSubtitleView, layoutParams);
         }
         mSubtitleController = new GSYSubtitleController(context, mSubtitleView);
+        mSubtitleController.setPlaybackClock(this::getCurrentPositionWhenPlaying, this::getSpeed,
+            () -> mCurrentState == CURRENT_STATE_PLAYING && isCurrentMediaListener());
     }
 
     public void setSubtitleSources(List<GSYSubtitleSource> sources) {
@@ -1261,9 +1340,28 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     }
 
 
+    private boolean isSegmentedSource() {
+        String path = android.net.Uri.parse(mOriginUrl).getLastPathSegment();
+        String extension = TextUtils.isEmpty(mOverrideExtension) ? path : mOverrideExtension;
+        String suffix = extension == null ? "" : extension.toLowerCase(java.util.Locale.ROOT);
+        return suffix.equals("m3u8") || suffix.endsWith(".m3u8") || suffix.equals("mpd")
+            || suffix.endsWith(".mpd") || suffix.equals("ism") || suffix.endsWith(".ism")
+            || suffix.equals("isml") || suffix.endsWith(".isml") || suffix.equals("manifest");
+    }
+
     protected boolean isShowNetConfirm() {
-        return !mOriginUrl.startsWith("file") && !mOriginUrl.startsWith("android.resource") && !CommonUtil.isWifiConnected(getContext())
-            && mNeedShowWifiTip && !getGSYVideoManager().cachePreview(mContext.getApplicationContext(), mCachePath, mOriginUrl);
+        if (!mNeedShowWifiTip || TextUtils.isEmpty(mOriginUrl) || mOriginUrl.startsWith("/")
+            || mOriginUrl.startsWith("file:") || mOriginUrl.startsWith("content:")
+            || mOriginUrl.startsWith("assets:") || mOriginUrl.startsWith("android.resource:")) return false;
+        if (CommonUtil.isWifiConnected(getContext())) return false;
+        // 16.0.0: 忽略当前请求不会读取的旧缓存，清单命中也不证明全部分片可用。
+        if (!mCache || isSegmentedSource()) return true;
+        GSYVideoViewBridge manager = getGSYVideoManager();
+        if (manager instanceof GSYVideoBaseManager) {
+            return !((GSYVideoBaseManager) manager).cachePreview(
+                mContext.getApplicationContext(), mCachePath, mOriginUrl, copyHeaders(mMapHeadData));
+        }
+        return !manager.cachePreview(mContext.getApplicationContext(), mCachePath, mOriginUrl);
     }
 
     Runnable progressTask = new Runnable() {
@@ -1344,17 +1442,25 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
      * 在点击播放的时候才进行真正setup
      */
     public boolean setUpLazy(String url, boolean cacheWithPlay, File cachePath, Map<String, String> mapHeadData, String title) {
+        clearStagedHeaders();
+        if (!canSetUp()) return false;
+        invalidateBinding();
+        Object committed = mPlaybackBinding;
+        resetRenderConfig();
         mOriginUrl = url;
         mCache = cacheWithPlay;
         mCachePath = cachePath;
         mSetUpLazy = true;
         mTitle = title;
-        mMapHeadData = mapHeadData;
-        if (isCurrentMediaListener() &&
-            (System.currentTimeMillis() - mSaveChangeViewTIme) < CHANGE_DELAY_TIME)
-            return false;
+        mMapHeadData = copyHeaders(mapHeadData);
         mUrl = "waiting";
-        mCurrentState = CURRENT_STATE_NORMAL;
+        if (mCurrentState != CURRENT_STATE_NORMAL && isCurrentMediaListener()) {
+            setStateAndUi(CURRENT_STATE_NORMAL);
+        } else {
+            mCurrentState = CURRENT_STATE_NORMAL;
+        }
+        if (committed != mPlaybackBinding) return false;
+        sourceAccepted();
         return true;
     }
 

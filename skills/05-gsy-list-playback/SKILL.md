@@ -80,3 +80,11 @@ Demo：[ViewPager2Activity](../../app/src/main/java/com/example/gsyvideoplayer/V
 - **相同 URL 不重播**：忘了 `setPlayTag/setPlayPosition`，`setUp` 内部去重返回 false。
 - **切换过快出黑帧**：`setUp` 后立即 `startPlayLogic` 前先隐藏 `thumb`；或用 `KeepLastFrameVideo` 保留上一帧（详见 [doc/KEEP_LAST_FRAME.md](../../doc/KEEP_LAST_FRAME.md)）。
 - **同屏多个 item 各自播放**：单例 `GSYVideoManager` 只能有一个 listener；同屏并行需要参考 [CustomManager](../../app/src/main/java/com/example/gsyvideoplayer/video/manager/CustomManager.java)。
+
+
+## 16.0.0 列表注意事项
+
+- 创建或绑定邻近列表项的 `GSYVideoOptionBuilder` 不再篡改当前正在播放项的速度。
+- `releaseAllVideos()` 会保留管理器级 `needMute` 静音偏好。
+- 继承 `ListGSYVideoPlayer` 使用自定义 `GSYVideoModel` 子类时，需重写 `copyPlaylistItem(GSYVideoModel)`。
+- 多实例 Demo 的 `CustomManager` 提供 `hasCustomManager(key)`，避免未播放行在 `sMap` 泄漏实例。

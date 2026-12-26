@@ -127,16 +127,33 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
      */
     @Override
     protected boolean setUp(List<GSYVideoModel> url, boolean cacheWithPlay, int position, File cachePath, Map<String, String> mapHeadData, boolean changeState) {
-        GSYVideoModel gsyVideoModel = url.get(position);
-        if (gsyVideoModel instanceof GSYADVideoModel) {
-            GSYADVideoModel gsyadVideoModel = (GSYADVideoModel) gsyVideoModel;
-            if (gsyadVideoModel.isSkip() && position < (url.size() - 1)) {
-                return setUp(url, cacheWithPlay, position + 1, cachePath, mapHeadData, changeState);
-            }
-            isAdModel = (gsyadVideoModel.getType() == GSYADVideoModel.TYPE_AD);
+        clearStagedHeaders();
+        if (url == null || position < 0 || position >= url.size()) return false;
+        while (position < url.size() - 1 && url.get(position) instanceof GSYADVideoModel
+            && ((GSYADVideoModel) url.get(position)).isSkip()) {
+            position++;
         }
+        if (!super.setUp(url, cacheWithPlay, position, cachePath, mapHeadData, changeState)) return false;
+        GSYVideoModel item = mUriList.get(mPlayPosition);
+        isAdModel = item instanceof GSYADVideoModel && ((GSYADVideoModel) item).getType() == GSYADVideoModel.TYPE_AD;
         changeAdUIState();
-        return super.setUp(url, cacheWithPlay, position, cachePath, mapHeadData, changeState);
+        return true;
+    }
+
+    @Override
+    void resetPlaylist() {
+        super.resetPlaylist();
+        if (isAdModel) {
+            isAdModel = false;
+            changeAdUIState();
+        }
+    }
+
+    @Override
+    protected GSYVideoModel copyPlaylistItem(GSYVideoModel item) {
+        if (!(item instanceof GSYADVideoModel)) return super.copyPlaylistItem(item);
+        GSYADVideoModel ad = (GSYADVideoModel) item;
+        return new GSYADVideoModel(ad.getUrl(), ad.getTitle(), ad.getType(), ad.isSkip());
     }
 
     @Override
@@ -229,7 +246,8 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
         if (mADTime != null && currentTime > 0) {
             long totalSeconds = totalTime / 1000;
             long currentSeconds = currentTime / 1000;
-            mADTime.setText("" + (totalSeconds - currentSeconds));
+            mADTime.setText(getResources().getString(
+                R.string.gsy_player_ad_seconds, Math.max(0L, totalSeconds - currentSeconds)));
         }
     }
 
@@ -285,7 +303,8 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
      * @return
      */
     public boolean setAdUp(ArrayList<GSYADVideoModel> url, boolean cacheWithPlay, int position) {
-        return setUp((ArrayList<GSYVideoModel>) url.clone(), cacheWithPlay, position);
+        if (url == null) return false;
+        return setUp(new ArrayList<GSYVideoModel>(url), cacheWithPlay, position);
     }
 
     /**
@@ -298,7 +317,8 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
      * @return
      */
     public boolean setAdUp(ArrayList<GSYADVideoModel> url, boolean cacheWithPlay, int position, File cachePath) {
-        return setUp((ArrayList<GSYVideoModel>) url.clone(), cacheWithPlay, position, cachePath);
+        if (url == null) return false;
+        return setUp(new ArrayList<GSYVideoModel>(url), cacheWithPlay, position, cachePath);
     }
 
     /**
@@ -312,7 +332,8 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
      * @return
      */
     public boolean setAdUp(ArrayList<GSYADVideoModel> url, boolean cacheWithPlay, int position, File cachePath, Map<String, String> mapHeadData) {
-        return setUp((ArrayList<GSYVideoModel>) url.clone(), cacheWithPlay, position, cachePath, mapHeadData);
+        if (url == null) return false;
+        return setUp(new ArrayList<GSYVideoModel>(url), cacheWithPlay, position, cachePath, mapHeadData);
     }
 
     public static class GSYADVideoModel extends GSYVideoModel {

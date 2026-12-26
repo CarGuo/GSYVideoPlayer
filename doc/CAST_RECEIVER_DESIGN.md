@@ -1,4 +1,7 @@
-# CAST_RECEIVER_DESIGN — 桌面投屏接收器设计
+# CAST_RECEIVER_DESIGN — 桌面投屏接收器设计（历史归档）
+
+> [!NOTE]
+> **本文档描述的桌面端 `:gsy-cast-receiver` 模块已于 v0.14 废弃，仓库中不存在该模块。** 当前投屏与单机自投自收验收已统一采用 `gsyvideoplayer-cast`（jUPnP 3.0.3 DLNA/UPnP）及 Demo 内置的 `DevReceiverService(:dlna)` Loopback 接收端。请参考 [CAST_FEATURE_PLAN.md](./CAST_FEATURE_PLAN.md) 与 [CAST_TEST_PLAYBOOK.md](./CAST_TEST_PLAYBOOK.md)。
 
 > 立项日期：2026-07-01
 > 分支：`feature/cast-capability`

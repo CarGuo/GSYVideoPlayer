@@ -1,12 +1,7 @@
 package com.example.gsyvideoplayer.exosubtitle;
 
-import android.app.Activity;
 import android.content.Context;
-import android.graphics.Point;
 import android.util.AttributeSet;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.WindowManager;
 
 import androidx.media3.common.Player;
 import androidx.media3.common.text.Cue;
@@ -14,12 +9,11 @@ import androidx.media3.common.text.CueGroup;
 
 import com.shuyu.gsyvideoplayer.subtitle.GSYSubtitleMime;
 import com.shuyu.gsyvideoplayer.subtitle.GSYSubtitleSource;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.video.NormalGSYVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
-import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
+import com.shuyu.gsyvideoplayer.video.base.GSYVideoViewBridge;
 
-import java.util.HashMap;
+import java.util.Map;
 
 public class GSYExoSubTitleVideoView extends NormalGSYVideoPlayer implements Player.Listener {
 
@@ -49,38 +43,18 @@ public class GSYExoSubTitleVideoView extends NormalGSYVideoPlayer implements Pla
 
 
     @Override
-    protected void startPrepare() {
-        if (getGSYVideoManager().listener() != null) {
-            getGSYVideoManager().listener().onCompletion();
-        }
-        if (mVideoAllCallBack != null) {
-            Debuger.printfLog("onStartPrepared");
-            mVideoAllCallBack.onStartPrepared(mOriginUrl, mTitle, this);
-        }
-        getGSYVideoManager().setListener(this);
-        getGSYVideoManager().setPlayTag(mPlayTag);
-        getGSYVideoManager().setPlayPosition(mPlayPosition);
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        try {
-            if (mContext instanceof Activity) {
-                ((Activity) mContext).getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        mBackUpPlayingBufferState = -1;
-
+    protected void prepareSource(GSYVideoViewBridge manager, Map<String, String> headers) {
         if (mSubTitle != null) {
             setSubtitleSource(new GSYSubtitleSource.Builder(mSubTitle)
                 .setId("legacy-exo-subtitle")
                 .setMimeType(GSYSubtitleMime.infer(mSubTitle, null))
                 .setLabel("外挂字幕")
                 .setDefault(true)
-                .setHeaders(mMapHeadData)
+                .setHeaders(headers)
                 .build());
         }
-        getGSYVideoManager().prepare(mUrl, null, this, (mMapHeadData == null) ? new HashMap<String, String>() : mMapHeadData, mLooping, mSpeed, mCache, mCachePath, mOverrideExtension);
-        setStateAndUi(CURRENT_STATE_PREPAREING);
+        ((GSYExoSubTitleVideoManager) manager).prepare(mUrl, null, this, headers, mLooping, mSpeed,
+            mCache, mCachePath, mOverrideExtension);
     }
 
 
@@ -124,54 +98,6 @@ public class GSYExoSubTitleVideoView extends NormalGSYVideoPlayer implements Pla
                 .setLabel("外挂字幕")
                 .setDefault(true)
                 .build());
-        }
-    }
-
-
-    /**********以下重载 GSYVideoPlayer 的 全屏 SubtitleView 相关实现***********/
-
-
-    @Override
-    public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
-        GSYBaseVideoPlayer gsyBaseVideoPlayer = super.startWindowFullscreen(context, actionBar, statusBar);
-        registerTextOutput(gsyBaseVideoPlayer);
-        return gsyBaseVideoPlayer;
-    }
-
-    @Override
-    public GSYBaseVideoPlayer showSmallVideo(Point size, boolean actionBar, boolean statusBar) {
-        GSYBaseVideoPlayer gsyBaseVideoPlayer = super.showSmallVideo(size, actionBar, statusBar);
-        registerTextOutput(gsyBaseVideoPlayer);
-        return gsyBaseVideoPlayer;
-    }
-
-    @Override
-    public void hideSmallVideo() {
-        GSYVideoPlayer smallWindowPlayer = getSmallWindowPlayer();
-        super.hideSmallVideo();
-        unregisterTextOutput(smallWindowPlayer);
-    }
-
-    @Override
-    protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
-        super.resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
-        unregisterTextOutput(gsyVideoPlayer);
-
-    }
-
-    private void registerTextOutput(GSYBaseVideoPlayer gsyBaseVideoPlayer) {
-        if (gsyBaseVideoPlayer instanceof GSYExoSubTitleVideoView
-            && GSYExoSubTitleVideoManager.instance().getPlayer() instanceof GSYExoSubTitlePlayerManager) {
-            ((GSYExoSubTitlePlayerManager) GSYExoSubTitleVideoManager.instance().getPlayer())
-                .addTextOutputPlaying((GSYExoSubTitleVideoView) gsyBaseVideoPlayer);
-        }
-    }
-
-    private void unregisterTextOutput(GSYVideoPlayer gsyVideoPlayer) {
-        if (gsyVideoPlayer instanceof GSYExoSubTitleVideoView
-            && GSYExoSubTitleVideoManager.instance().getPlayer() instanceof GSYExoSubTitlePlayerManager) {
-            ((GSYExoSubTitlePlayerManager) GSYExoSubTitleVideoManager.instance().getPlayer())
-                .removeTextOutput((GSYExoSubTitleVideoView) gsyVideoPlayer);
         }
     }
 

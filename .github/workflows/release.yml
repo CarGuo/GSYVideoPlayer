@@ -6,21 +6,54 @@ on:
       - 'v*'
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
   release:
+    needs: checks
     name: Github Release
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-java@v3
+      - uses: actions/checkout@v4
+      - name: Verify tag matches PROJ_VERSION
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          proj_version="$(grep '^PROJ_VERSION=' gradle.properties | cut -d= -f2- | tr -d '[:space:]')"
+          if [ "$tag_version" != "$proj_version" ]; then
+            echo "ERROR: tag $GITHUB_REF_NAME ($tag_version) does not match PROJ_VERSION ($proj_version) in gradle.properties" >&2
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: 21
-      - name: Build APK
-        uses: gradle/gradle-build-action@v2
-        with:
-          arguments: app:assembleRelease
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build signed APK
+        env:
+          GSY_SIGNING_KEY_BASE64: ${{ secrets.GSY_SIGNING_KEY_BASE64 }}
+          GSY_STORE_PASSWORD: ${{ secrets.GSY_STORE_PASSWORD }}
+          GSY_KEY_ALIAS: ${{ secrets.GSY_KEY_ALIAS }}
+          GSY_KEY_PASSWORD: ${{ secrets.GSY_KEY_PASSWORD }}
+        run: |
+          missing=""
+          [ -n "$GSY_STORE_PASSWORD" ] || missing="$missing GSY_STORE_PASSWORD"
+          [ -n "$GSY_KEY_ALIAS" ] || missing="$missing GSY_KEY_ALIAS"
+          [ -n "$GSY_KEY_PASSWORD" ] || missing="$missing GSY_KEY_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "ERROR: Missing required signing secrets:$missing" >&2
+            exit 1
+          fi
+          if [ -n "$GSY_SIGNING_KEY_BASE64" ]; then
+            export GSY_SIGNING_FILE="$RUNNER_TEMP/release-signing.jks"
+            printf '%s' "$GSY_SIGNING_KEY_BASE64" | base64 --decode --ignore-garbage > "$GSY_SIGNING_FILE"
+          else
+            export GSY_SIGNING_FILE="release.jks"
+          fi
+          ./gradlew :app:assembleRelease
+      - name: Cleanup temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release-signing.jks"
       - name: Create Release
         uses: ncipollo/release-action@v1
         with:
@@ -30,6 +63,7 @@ jobs:
           makeLatest: true
 
   publish:
+    needs: checks
     name: Publish To Github Packages
     runs-on: ubuntu-latest
     permissions:
@@ -37,11 +71,19 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - name: Verify tag matches PROJ_VERSION
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          proj_version="$(grep '^PROJ_VERSION=' gradle.properties | cut -d= -f2- | tr -d '[:space:]')"
+          if [ "$tag_version" != "$proj_version" ]; then
+            echo "ERROR: tag $GITHUB_REF_NAME ($tag_version) does not match PROJ_VERSION ($proj_version) in gradle.properties" >&2
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: 'zulu'
           java-version: 21
-      - uses: gradle/gradle-build-action@v2
+      - uses: gradle/actions/setup-gradle@v4
       - name: Publish Package
         run: ./gradlew publishReleasePublicationToGsyvideoplayerRepository -PPUBLISH_TARGET=github
         env:

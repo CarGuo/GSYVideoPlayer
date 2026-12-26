@@ -2,9 +2,11 @@ package com.example.gsyvideoplayer.video;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.RelativeLayout;
 import android.widget.SeekBar;
@@ -25,15 +27,16 @@ import com.shuyu.gsyvideoplayer.preview.GSYVideoPreviewVttParser;
 import com.shuyu.gsyvideoplayer.video.NormalGSYVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
 
-import java.io.BufferedReader;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.Charset;
+import java.io.IOException;
 import java.security.MessageDigest;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.Call;
+import okhttp3.Callback;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 /**
  * 进度图小图预览实现，使用 WebVTT 指向独立缩略图或 sprite 坐标。
@@ -42,27 +45,27 @@ import java.util.concurrent.Executors;
 
 public class PreViewGSYVideoPlayer extends NormalGSYVideoPlayer {
 
-    private static final ExecutorService PREVIEW_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final int MAX_VTT_BYTES = 4 * 1024 * 1024;
+
+    private static final class Client {
+        static final OkHttpClient HTTP = new OkHttpClient.Builder()
+                .callTimeout(15, TimeUnit.SECONDS).build();
+    }
 
     private RelativeLayout mPreviewLayout;
+    private final Rect mSeekBounds = new Rect();
 
     private ImageView mPreView;
 
-    //是否因为用户点击
-    private boolean mIsFromUser;
+    private boolean mTrackingPreview;
 
     //是否打开滑动预览
     private boolean mOpenPreView = true;
 
-    private int mPreProgress = -2;
-
-    private String mPreviewVttUrl;
-
-    private GSYVideoPreviewProvider mPreviewProvider;
-
-    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
-
-    private int mPreviewLoadId;
+    private PreviewTrack mTrack;
+    private boolean mTrackRetained;
+    private GSYVideoPreviewFrame mRequestedFrame;
 
     /**
      * 1.5.0开始加入，如果需要不同布局区分功能，需要重载
@@ -99,76 +102,87 @@ public class PreViewGSYVideoPlayer extends NormalGSYVideoPlayer {
 
     @Override
     protected void prepareVideo() {
+        retainTrack();
         super.prepareVideo();
     }
 
     @Override
     public void onProgressChanged(SeekBar seekBar, final int progress, boolean fromUser) {
         super.onProgressChanged(seekBar, progress, fromUser);
-        if (fromUser && canShowPreView()) {
-            int width = seekBar.getWidth();
-            long time = progress * getDuration() / 100;
-            int offset = (int) (width - (getResources().getDimension(R.dimen.seek_bar_image) / 2)) / 100 * progress;
-            showPreView(time);
-            RelativeLayout.LayoutParams layoutParams = (RelativeLayout.LayoutParams) mPreviewLayout.getLayoutParams();
-            layoutParams.leftMargin = offset;
-            //设置帧预览图的显示位置
-            mPreviewLayout.setLayoutParams(layoutParams);
-            if (mHadPlay) {
-                mPreProgress = progress;
-            }
+        // 16.0.0: keyboard and accessibility seeks have no matching touch-up to clear a preview.
+        if (fromUser && mTrackingPreview && canShowPreView()) {
+            double ratio = (double) progress / Math.max(1, seekBar.getMax());
+            showPreView((long) (ratio * getDuration()));
+            positionPreview(seekBar, ratio);
         }
+    }
+
+    // 16.0.0: map the padded track into the preview's parent. Translate the centered
+    // overlay so dragging never requests a fresh measure/layout for every frame.
+    private void positionPreview(SeekBar seekBar, double ratio) {
+        ViewGroup parent = (ViewGroup) mPreviewLayout.getParent();
+        seekBar.getDrawingRect(mSeekBounds);
+        parent.offsetDescendantRectToMyCoords(seekBar, mSeekBounds);
+        if (seekBar.getLayoutDirection() == LAYOUT_DIRECTION_RTL) ratio = 1 - ratio;
+        int trackWidth = Math.max(0, mSeekBounds.width() - seekBar.getPaddingLeft() - seekBar.getPaddingRight());
+        int thumb = mSeekBounds.left + seekBar.getPaddingLeft() + (int) Math.round(trackWidth * ratio);
+        // The first drag callback can arrive before the previously GONE preview has been measured.
+        int width = mPreviewLayout.getLayoutParams().width;
+        int travel = Math.max(0, parent.getWidth() - width);
+        int left = Math.max(0, Math.min(thumb - width / 2, travel));
+        mPreviewLayout.setTranslationX(left - travel / 2);
     }
 
     @Override
     public void onStartTrackingTouch(SeekBar seekBar) {
         super.onStartTrackingTouch(seekBar);
         if (canShowPreView()) {
-            mIsFromUser = true;
+            mTrackingPreview = true;
             mPreviewLayout.setVisibility(VISIBLE);
-            mPreProgress = -2;
         }
     }
 
     @Override
     public void onStopTrackingTouch(SeekBar seekBar) {
-        if (canShowPreView()) {
-            if (mPreProgress >= 0) {
-                seekBar.setProgress(mPreProgress);
-            }
-            super.onStopTrackingTouch(seekBar);
-            mIsFromUser = false;
-            mPreviewLayout.setVisibility(GONE);
-        } else {
-            super.onStopTrackingTouch(seekBar);
+        // 16.0.0: only the base player can commit a drag. A new source may already own the bar.
+        endPreview();
+        super.onStopTrackingTouch(seekBar);
+    }
+
+    @Override
+    protected void invalidateBinding() {
+        super.invalidateBinding();
+        if (mTrackingPreview) endPreview();
+    }
+
+    private void clearImage() {
+        if (mRequestedFrame != null) {
+            Glide.with(getContext().getApplicationContext()).clear(mPreView);
+            mRequestedFrame = null;
         }
+    }
+
+    private void endPreview() {
+        mTrackingPreview = false;
+        mPreviewLayout.setVisibility(GONE);
+        clearImage();
     }
 
     @Override
     protected void setTextAndProgress(int secProgress) {
-        if (mIsFromUser) {
+        if (mTrackingPreview) {
             return;
         }
         super.setTextAndProgress(secProgress);
     }
 
     @Override
-    public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
-        GSYBaseVideoPlayer gsyBaseVideoPlayer = super.startWindowFullscreen(context, actionBar, statusBar);
-        PreViewGSYVideoPlayer customGSYVideoPlayer = (PreViewGSYVideoPlayer) gsyBaseVideoPlayer;
-        customGSYVideoPlayer.mOpenPreView = mOpenPreView;
-        customGSYVideoPlayer.mPreviewVttUrl = mPreviewVttUrl;
-        customGSYVideoPlayer.mPreviewProvider = mPreviewProvider;
-        if (customGSYVideoPlayer.mPreviewProvider == null && customGSYVideoPlayer.mPreviewVttUrl != null) {
-            customGSYVideoPlayer.loadPreviewVtt(customGSYVideoPlayer.mPreviewVttUrl);
-        }
-        return gsyBaseVideoPlayer;
-    }
-
-
-    @Override
-    public void onPrepared() {
-        super.onPrepared();
+    protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
+        super.cloneParams(from, to);
+        PreViewGSYVideoPlayer source = (PreViewGSYVideoPlayer) from;
+        PreViewGSYVideoPlayer target = (PreViewGSYVideoPlayer) to;
+        target.mOpenPreView = source.mOpenPreView;
+        target.setTrack(source.mTrack);
     }
 
     public boolean isOpenPreView() {
@@ -180,49 +194,80 @@ public class PreViewGSYVideoPlayer extends NormalGSYVideoPlayer {
      */
     public void setOpenPreView(boolean openPreView) {
         this.mOpenPreView = openPreView;
+        if (!openPreView) endPreview();
     }
 
     public String getPreviewVttUrl() {
-        return mPreviewVttUrl;
+        return mTrack == null ? null : mTrack.url;
     }
 
     public void setPreviewVttUrl(String previewVttUrl) {
-        mPreviewVttUrl = previewVttUrl;
-        mPreviewProvider = null;
-        final int loadId = ++mPreviewLoadId;
-        if (previewVttUrl == null || previewVttUrl.length() == 0) {
-            return;
-        }
-        loadPreviewVtt(previewVttUrl, loadId);
+        setTrack(previewVttUrl == null || previewVttUrl.isEmpty()
+                ? null : new PreviewTrack(previewVttUrl, null));
     }
 
     public GSYVideoPreviewProvider getPreviewProvider() {
-        return mPreviewProvider;
+        return mTrack == null ? null : mTrack.provider;
     }
 
-    public void setPreviewProvider(GSYVideoPreviewProvider previewProvider) {
-        mPreviewLoadId++;
-        mPreviewProvider = previewProvider;
+    public void setPreviewProvider(GSYVideoPreviewProvider provider) {
+        if (provider != null && provider == getPreviewProvider()) return;
+        setTrack(provider == null ? null : new PreviewTrack(null, provider));
     }
 
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        mPreviewLoadId++;
-        if (mPreviewProvider != null) {
-            mPreviewProvider.release();
+    private void setTrack(PreviewTrack track) {
+        if (mTrack == track) return;
+        endPreview();
+        releaseTrack();
+        mTrack = track;
+        retainTrack();
+    }
+
+    private void retainTrack() {
+        if (mTrack != null && !mTrackRetained) {
+            mTrackRetained = true;
+            mTrack.retain();
         }
+    }
+
+    private void releaseTrack() {
+        if (mTrackRetained) {
+            mTrackRetained = false;
+            mTrack.release();
+        }
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        retainTrack();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        endPreview();
+        releaseTrack();
+        super.onDetachedFromWindow();
+    }
+
+    @Override public void release() {
+        endPreview();
+        releaseTrack();
+        super.release();
     }
 
     private boolean canShowPreView() {
-        return mOpenPreView && mPreviewProvider != null && !mPreviewProvider.getFrames().isEmpty();
+        GSYVideoPreviewProvider provider = getPreviewProvider();
+        return mOpenPreView && provider != null && !provider.getFrames().isEmpty();
     }
 
     private void showPreView(long time) {
-        GSYVideoPreviewFrame frame = mPreviewProvider.getPreviewFrame(time);
+        GSYVideoPreviewFrame frame = getPreviewProvider().getPreviewFrame(time);
+        if (frame == mRequestedFrame) return;
         if (frame == null) {
+            clearImage();
             return;
         }
+        // Glide replaces the preceding request for this ImageView, including sprite crops.
+        mRequestedFrame = frame;
         int width = CommonUtil.dip2px(getContext(), 150);
         int height = CommonUtil.dip2px(getContext(), 100);
         if (frame.hasCrop()) {
@@ -243,69 +288,68 @@ public class PreViewGSYVideoPlayer extends NormalGSYVideoPlayer {
         }
     }
 
-    private void loadPreviewVtt(final String previewVttUrl) {
-        loadPreviewVtt(previewVttUrl, ++mPreviewLoadId);
-    }
+    // Post-15.0.0 / U06: window clones share the same request and immutable track.
+    // The last owner cancels I/O. A delayed callback can only complete its own call.
+    private static final class PreviewTrack implements Callback {
+        final String url;
+        GSYVideoPreviewProvider provider;
+        private int owners;
+        private Call active;
 
-    private void loadPreviewVtt(final String previewVttUrl, final int loadId) {
-        PREVIEW_EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    final String vttContent = readUrl(previewVttUrl);
-                    final GSYVideoPreviewProvider provider = GSYVideoPreviewVttParser.parse(vttContent, previewVttUrl);
-                    mMainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (loadId == mPreviewLoadId && previewVttUrl.equals(mPreviewVttUrl)) {
-                                mPreviewProvider = provider;
-                                Debuger.printfLog("Preview VTT loaded, frame count: " + provider.getFrames().size());
-                            }
-                        }
-                    });
-                } catch (final Exception e) {
-                    mMainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (loadId == mPreviewLoadId && previewVttUrl.equals(mPreviewVttUrl)) {
-                                mPreviewProvider = null;
-                                Debuger.printfError("Preview VTT load failed: " + e.getMessage());
-                            }
-                        }
-                    });
+        PreviewTrack(String url, GSYVideoPreviewProvider provider) {
+            this.url = url;
+            this.provider = provider;
+        }
+
+        void retain() {
+            owners++;
+            if (url == null || active != null || provider != null) return;
+            try {
+                Request request = new Request.Builder().url(url).build();
+                active = Client.HTTP.newCall(request);
+                active.enqueue(this);
+            } catch (IllegalArgumentException invalidUrl) {
+                Debuger.printfWarning("Invalid preview VTT URL");
+            }
+        }
+
+        void release() {
+            if (--owners != 0) return;
+            if (active != null) active.cancel();
+            active = null;
+            if (provider != null) provider.release();
+            provider = null;
+        }
+
+        @Override public void onFailure(@NonNull Call call, @NonNull IOException error) {
+            complete(call, null);
+        }
+
+        @Override public void onResponse(@NonNull Call call, @NonNull Response response) {
+            GSYVideoPreviewProvider result = null;
+            try (Response ignored = response) {
+                ResponseBody body = response.body();
+                if (response.isSuccessful() && body != null && !call.isCanceled()
+                        && !body.source().request(MAX_VTT_BYTES + 1L)) {
+                    String text = body.string();
+                    if (!call.isCanceled()) result = GSYVideoPreviewVttParser.parse(text, url);
                 }
+            } catch (IOException | RuntimeException failed) {
+                // Never log URLs, headers or network exception messages.
             }
-        });
-    }
+            complete(call, result);
+        }
 
-    private String readUrl(String urlString) throws Exception {
-        HttpURLConnection connection = null;
-        InputStream inputStream = null;
-        BufferedReader reader = null;
-        try {
-            URL url = new URL(urlString);
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(15000);
-            connection.setRequestMethod("GET");
-            connection.connect();
-            inputStream = connection.getInputStream();
-            reader = new BufferedReader(new InputStreamReader(inputStream, Charset.forName("UTF-8")));
-            StringBuilder builder = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                builder.append(line).append('\n');
-            }
-            return builder.toString();
-        } finally {
-            if (reader != null) {
-                reader.close();
-            } else if (inputStream != null) {
-                inputStream.close();
-            }
-            if (connection != null) {
-                connection.disconnect();
-            }
+        private void complete(Call call, GSYVideoPreviewProvider result) {
+            MAIN.post(() -> {
+                if (active != call) {
+                    if (result != null) result.release();
+                    return;
+                }
+                active = null;
+                provider = result;
+                if (result == null) Debuger.printfWarning("Preview VTT unavailable");
+            });
         }
     }
 

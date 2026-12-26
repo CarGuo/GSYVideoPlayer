@@ -12,29 +12,34 @@
         android:layout_height="230dp" />
 
     <LinearLayout
+        style="?android:attr/buttonBarStyle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingLeft="16dp"
+        android:paddingStart="16dp"
         android:paddingTop="12dp"
-        android:paddingRight="16dp"
+        android:paddingEnd="16dp"
         android:paddingBottom="12dp">
 
         <Button
+            style="?android:attr/buttonBarButtonStyle"
             android:id="@+id/replay_button"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginRight="12dp"
+            android:layout_marginEnd="12dp"
             android:layout_weight="1"
-            android:text="重新测试" />
+            android:text="@string/demo_retry"
+            android:textColor="#E8F0F2" />
 
         <Button
+            style="?android:attr/buttonBarButtonStyle"
             android:id="@+id/clear_log_button"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="清空日志" />
+            android:text="@string/demo_clear_log"
+            android:textColor="#E8F0F2" />
     </LinearLayout>
 
     <ScrollView
@@ -50,9 +55,9 @@
             android:layout_height="wrap_content"
             android:fontFamily="monospace"
             android:lineSpacingExtra="4dp"
-            android:paddingLeft="16dp"
+            android:paddingStart="16dp"
             android:paddingTop="12dp"
-            android:paddingRight="16dp"
+            android:paddingEnd="16dp"
             android:paddingBottom="24dp"
             android:textColor="#E8F0F2"
             android:textSize="13sp" />

@@ -15,6 +15,7 @@ import androidx.core.view.ViewCompat;
 
 import com.example.gsyvideoplayer.R;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
+import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
 import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 
@@ -28,7 +29,7 @@ public class SwitchDetailActivity extends AppCompatActivity {
 
     SwitchVideo detailPlayer;
 
-    private final boolean isPlay = true;
+    private boolean ownsPlayback;
     private boolean isPause;
 
     private OrientationUtils orientationUtils;
@@ -59,7 +60,12 @@ public class SwitchDetailActivity extends AppCompatActivity {
 
         SwitchUtil.optionPlayer(detailPlayer, getIntent().getStringExtra(URL), true, "这是title");
 
-        SwitchUtil.clonePlayState(detailPlayer);
+        GSYMediaPlayerListener source = detailPlayer.getGSYVideoManager().lastListener();
+        if (!(source instanceof SwitchVideo) || !((SwitchVideo) source).moveToDetail(detailPlayer)) {
+            finish();
+            return;
+        }
+        ownsPlayback = true;
 
         detailPlayer.setIsTouchWiget(true);
 
@@ -94,8 +100,6 @@ public class SwitchDetailActivity extends AppCompatActivity {
             }
         });
 
-        detailPlayer.setSurfaceToPlay();
-
 
         // 这里指定了被共享的视图元素
         ViewCompat.setTransitionName(detailPlayer, OPTION_VIEW);
@@ -116,28 +120,27 @@ public class SwitchDetailActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        detailPlayer.getCurrentPlayer().onVideoPause();
+        if (ownsCurrentPlayback()) detailPlayer.getCurrentPlayer().onVideoPause();
         super.onPause();
         isPause = true;
     }
 
     @Override
     protected void onResume() {
-        detailPlayer.getCurrentPlayer().onVideoResume(false);
+        if (ownsCurrentPlayback()) detailPlayer.getCurrentPlayer().onVideoResume(false);
         super.onResume();
         isPause = false;
     }
 
+    private boolean ownsCurrentPlayback() {
+        return ownsPlayback && detailPlayer.getGSYVideoManager().listener() == detailPlayer.getCurrentPlayer();
+    }
+
     @Override
     protected void onDestroy() {
+        if (ownsCurrentPlayback()) GSYVideoManager.releaseAllVideos();
+        if (orientationUtils != null) orientationUtils.releaseListener();
         super.onDestroy();
-        detailPlayer.getGSYVideoManager().setListener(detailPlayer.getGSYVideoManager().lastListener());
-        detailPlayer.getGSYVideoManager().setLastListener(null);
-        GSYVideoManager.releaseAllVideos();
-        if (orientationUtils != null)
-            orientationUtils.releaseListener();
-
-        SwitchUtil.release();
     }
 
 
@@ -148,7 +151,7 @@ public class SwitchDetailActivity extends AppCompatActivity {
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         //如果旋转了就全屏
-        if (isPlay && !isPause) {
+        if (ownsCurrentPlayback() && !isPause) {
             detailPlayer.onConfigurationChanged(this, newConfig, orientationUtils, true, true);
         }
     }

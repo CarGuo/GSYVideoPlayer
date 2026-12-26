@@ -12,16 +12,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
-import kotlin.math.abs
 
 // =====================================================================================
 // R3 P1-1 ｜ GSYGestureModifier
@@ -90,7 +88,6 @@ fun Modifier.gsyGestureControl(
     onGestureCommit: (GSYGestureUpdate) -> Unit = {},
 ): Modifier = composed {
     val context = LocalContext.current
-    val view = LocalView.current
     val activity = remember(context) { context.findActivityOrNull() }
     val audioManager = remember(context) {
         context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -101,9 +98,13 @@ fun Modifier.gsyGestureControl(
 
     // 当前手势会话状态（仅在一次 down → up 间有效）
     var sessionType by remember { mutableStateOf(GSYGestureType.None) }
-    var startX by remember { mutableFloatStateOf(0f) }
+    val onUpdate by rememberUpdatedState(onGestureUpdate)
+    val onCommit by rememberUpdatedState(onGestureCommit)
+    var volumeDelta by remember { mutableFloatStateOf(0f) }
+    var maxVolume by remember { mutableIntStateOf(0) }
+    var minVolume by remember { mutableIntStateOf(0) }
+    var appliedVolume by remember { mutableIntStateOf(0) }
     var startVolume by remember { mutableIntStateOf(0) }
-    var startBrightness by remember { mutableFloatStateOf(0f) }
     var startPosition by remember { mutableLongStateOf(0L) }
     var lastSeekTarget by remember { mutableLongStateOf(0L) }
     var lastUpdate by remember { mutableStateOf(GSYGestureUpdate(GSYGestureType.None, 0f)) }
@@ -122,7 +123,7 @@ fun Modifier.gsyGestureControl(
         if (isLocked()) return false
         if (size.width <= 0) return false
         val isLeftHalf = startXLocal < size.width / 2f
-        return if (isLeftHalf) enableBrightness else enableVolume
+        return if (isLeftHalf) enableBrightness else enableVolume && audioManager?.isVolumeFixed == false
     }
 
     this
@@ -140,20 +141,19 @@ fun Modifier.gsyGestureControl(
                     lastSeekTarget = startPosition
                 },
                 onDragEnd = {
-                    if (sessionType == GSYGestureType.Progress) {
+                    if (!isLocked() && sessionType == GSYGestureType.Progress) {
                         controller.seekTo(lastSeekTarget)
-                        onGestureCommit(lastUpdate.copy(type = GSYGestureType.Progress))
+                        onCommit(lastUpdate.copy(type = GSYGestureType.Progress))
                     }
                     sessionType = GSYGestureType.None
                 },
                 onDragCancel = { sessionType = GSYGestureType.None },
                 onHorizontalDrag = { change, dragAmount ->
-                    if (sessionType != GSYGestureType.Progress) return@detectHorizontalDragGestures
+                    if (isLocked() || sessionType != GSYGestureType.Progress) return@detectHorizontalDragGestures
                     change.consume()
                     val duration = controller.snapshot.value.duration.coerceAtLeast(0L)
                     if (duration <= 0L || size.width <= 0) return@detectHorizontalDragGestures
                     // 与原 ControlView 一致：水平拖到底 = 当前位置 ± duration
-                    val totalDeltaX = change.position.x - change.previousPosition.x + (lastSeekTarget - startPosition).toFloat()
                     // 简单线性映射：1 屏宽 = 整片 duration（与 GSYVideoControlView.touchSurfaceMove 同思路）
                     val deltaMs = (dragAmount / size.width.toFloat() * duration).toLong()
                     lastSeekTarget = (lastSeekTarget + deltaMs).coerceIn(0L, duration)
@@ -165,14 +165,14 @@ fun Modifier.gsyGestureControl(
                         durationMs = duration,
                     )
                     lastUpdate = update
-                    onGestureUpdate(update)
+                    onUpdate(update)
                 },
             )
         }
         .pointerInput(controller, enableVolume, enableBrightness) {
             detectVerticalDragGestures(
                 onDragStart = { offset ->
-                    startX = offset.x
+                    val startX = offset.x
                     if (!verticalEnabled(startX)) {
                         sessionType = GSYGestureType.None
                         return@detectVerticalDragGestures
@@ -181,12 +181,16 @@ fun Modifier.gsyGestureControl(
                     if (isLeftHalf) {
                         // 亮度
                         sessionType = GSYGestureType.Brightness
-                        startBrightness = activity?.window?.attributes?.screenBrightness
-                            ?.takeIf { it >= 0f } ?: 0.5f
                     } else {
                         // 音量
                         sessionType = GSYGestureType.Volume
                         startVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
+                        appliedVolume = startVolume
+                        maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+                        minVolume = if (android.os.Build.VERSION.SDK_INT >= 28) {
+                            audioManager?.getStreamMinVolume(AudioManager.STREAM_MUSIC) ?: 0
+                        } else 0
+                        volumeDelta = 0f
                     }
                 },
                 onDragEnd = {
@@ -197,25 +201,32 @@ fun Modifier.gsyGestureControl(
                 },
                 onDragCancel = { sessionType = GSYGestureType.None },
                 onVerticalDrag = { change, dragAmount ->
-                    if (sessionType == GSYGestureType.None) return@detectVerticalDragGestures
+                    if (isLocked() || sessionType == GSYGestureType.None) return@detectVerticalDragGestures
                     change.consume()
                     val height = size.height.coerceAtLeast(1)
                     when (sessionType) {
                         GSYGestureType.Volume -> {
                             val am = audioManager ?: return@detectVerticalDragGestures
-                            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                            // 与 GSYVideoControlView.touchSurfaceMove 同算法：每像素映射 (3 * max / height) 步。
-                            val stepFloat = (-dragAmount * 3f * max / height)
-                            val newVol = (am.getStreamVolume(AudioManager.STREAM_MUSIC) + stepFloat.toInt())
-                                .coerceIn(0, max)
-                            am.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0)
-                            val progress = newVol.toFloat() / max.toFloat()
+                            if (maxVolume <= 0) return@detectVerticalDragGestures
+                            volumeDelta += dragAmount
+                            val newVol = volumeAfterDrag(startVolume, maxVolume, volumeDelta, height)
+                                .coerceAtLeast(minVolume)
+                            if (newVol == appliedVolume) return@detectVerticalDragGestures
+                            try {
+                                am.setStreamVolume(AudioManager.STREAM_MUSIC, newVol, 0)
+                            } catch (_: SecurityException) {
+                                // Device policy may disallow a volume change (including DND transitions).
+                                sessionType = GSYGestureType.None
+                                return@detectVerticalDragGestures
+                            }
+                            appliedVolume = newVol
+                            val progress = newVol.toFloat() / maxVolume
                             val update = GSYGestureUpdate(
                                 type = GSYGestureType.Volume,
                                 progress = progress,
                             )
                             lastUpdate = update
-                            onGestureUpdate(update)
+                            onUpdate(update)
                         }
                         GSYGestureType.Brightness -> {
                             val act = activity ?: return@detectVerticalDragGestures
@@ -233,7 +244,7 @@ fun Modifier.gsyGestureControl(
                                 progress = target,
                             )
                             lastUpdate = update
-                            onGestureUpdate(update)
+                            onUpdate(update)
                         }
                         else -> Unit
                     }
@@ -253,4 +264,10 @@ private fun Context.findActivityOrNull(): Activity? {
         ctx = ctx.baseContext
     }
     return null
+}
+
+// Post-15.0.0 / U07: round only after accumulating sub-step movement.
+internal fun volumeAfterDrag(start: Int, maximum: Int, deltaY: Float, height: Int): Int {
+    val steps = (-deltaY * 3f * maximum / height.coerceAtLeast(1)).toInt()
+    return (start + steps).coerceIn(0, maximum)
 }

@@ -1,115 +1,106 @@
 package com.danikula.videocache;
 
-import static com.danikula.videocache.Preconditions.checkNotNull;
-
 import android.os.Handler;
 import android.os.Looper;
-import android.os.Message;
 
 import com.danikula.videocache.file.FileCache;
+import com.danikula.videocache.sourcestorage.SourceInfoStorageFactory;
 
-import java.io.File;
 import java.io.IOException;
 import java.net.Socket;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Client for {@link HttpProxyCacheServer}
- *
- * @author Alexey Danilov (danikula@gmail.com).
- */
+/** Reservations and listener membership are serialized by the server's clientsLock. */
 final class HttpProxyCacheServerClients {
-
-    private final AtomicInteger clientsCount = new AtomicInteger(0);
-    private final String url;
-    private final List<CacheListener> listeners = new CopyOnWriteArrayList<>();
-    private final CacheListener uiCacheListener;
+    private final ProxyRequest request;
     private final Config config;
-    private volatile HttpProxyCache proxyCache;
+    private final List<CacheListener> listeners = new CopyOnWriteArrayList<>();
+    private volatile Handler main;
+    private int reservations;
+    private int subscriptions;
+    private boolean closed;
+    private volatile HttpProxyCache proxy;
 
-    public HttpProxyCacheServerClients(String url, Config config) {
-        this.url = checkNotNull(url);
-        this.config = checkNotNull(config);
-        this.uiCacheListener = new UiListenerHandler(url, listeners);
+    HttpProxyCacheServerClients(ProxyRequest request, Config config) {
+        this.request = request;
+        this.config = config;
     }
 
-    public void processRequest(GetRequest request, Socket socket) throws ProxyCacheException, IOException {
-        startProcessRequest();
-        try {
-            clientsCount.incrementAndGet();
-            proxyCache.processRequest(request, socket);
-        } finally {
-            finishProcessRequest();
+    void reserve() {
+        // 16.0.0: a bounded reader may finish before the writer fails in the
+        // background. Rotate only when no reader still owns this writer.
+        if (reservations == 0 && proxy != null && proxy.failed()) closeProxy();
+        reservations++;
+    }
+
+    synchronized HttpProxyCache begin() throws ProxyCacheException {
+        if (closed) throw new ProxyCacheException("Closed proxy request");
+        if (proxy == null) {
+            // Request-specific headers and origins live only as long as the subscription.
+            HttpUrlSource source = new HttpUrlSource(request.url, SourceInfoStorageFactory.newEmptySourceInfoStorage(),
+                request, config.v, config.trustAllCerts);
+            FileCache cache = new FileCache(config.generateCacheFile(request), config.diskUsage);
+            HttpProxyCache writer = new HttpProxyCache(source, cache);
+            writer.registerCacheListener((file, url, percent) -> {
+                for (CacheListener entry : listeners) {
+                    main.post(() -> {
+                        // 16.0.0: the same subscription may already have a new writer.
+                        if (proxy == writer && listeners.contains(entry)) entry.onCacheAvailable(file, url, percent);
+                    });
+                }
+            });
+            proxy = writer;
+        }
+        return proxy;
+    }
+
+    void processRequest(GetRequest getRequest, Socket socket) throws ProxyCacheException, IOException {
+        begin().processRequest(getRequest, socket);
+    }
+
+    void finish() {
+        reservations--;
+        if (idle() || (reservations == 0 && proxy != null && proxy.failed())) closeProxy();
+    }
+
+    boolean idle() {
+        return reservations == 0 && subscriptions == 0 && listeners.isEmpty();
+    }
+
+    void subscribe(CacheListener listener) {
+        subscriptions++;
+        if (listener != null) registerCacheListener(listener);
+    }
+
+    void unsubscribe(CacheListener listener) {
+        subscriptions--;
+        if (listener != null) listeners.remove(listener);
+        if (idle()) closeProxy();
+    }
+
+    void registerCacheListener(CacheListener listener) {
+        if (main == null) main = new Handler(Looper.getMainLooper());
+        listeners.add(listener);
+    }
+
+    void unregisterCacheListener(CacheListener listener) {
+        listeners.remove(listener);
+        if (idle()) closeProxy();
+    }
+
+    private synchronized void closeProxy() {
+        if (proxy != null) {
+            proxy.registerCacheListener(null);
+            proxy.shutdown();
+            proxy = null;
         }
     }
 
-    private synchronized void startProcessRequest() throws ProxyCacheException {
-        proxyCache = proxyCache == null ? newHttpProxyCache() : proxyCache;
-    }
-
-    private synchronized void finishProcessRequest() {
-        if (clientsCount.decrementAndGet() <= 0) {
-            proxyCache.shutdown();
-            proxyCache = null;
-        }
-    }
-
-    public void registerCacheListener(CacheListener cacheListener) {
-        listeners.add(cacheListener);
-    }
-
-    public void unregisterCacheListener(CacheListener cacheListener) {
-        listeners.remove(cacheListener);
-    }
-
-    public void shutdown() {
+    synchronized void shutdown() {
+        closed = true;
         listeners.clear();
-        if (proxyCache != null) {
-            proxyCache.registerCacheListener(null);
-            proxyCache.shutdown();
-            proxyCache = null;
-        }
-        clientsCount.set(0);
-    }
-
-    public int getClientsCount() {
-        return clientsCount.get();
-    }
-
-    private HttpProxyCache newHttpProxyCache() throws ProxyCacheException {
-        HttpUrlSource source = new HttpUrlSource(url, config.sourceInfoStorage, config.headerInjector, config.v, config.trustAllCerts);
-        FileCache cache = new FileCache(config.generateCacheFile(url), config.diskUsage);
-        HttpProxyCache httpProxyCache = new HttpProxyCache(source, cache);
-        httpProxyCache.registerCacheListener(uiCacheListener);
-        return httpProxyCache;
-    }
-
-    private static final class UiListenerHandler extends Handler implements CacheListener {
-
-        private final String url;
-        private final List<CacheListener> listeners;
-
-        public UiListenerHandler(String url, List<CacheListener> listeners) {
-            super(Looper.getMainLooper());
-            this.url = url;
-            this.listeners = listeners;
-        }
-
-        @Override
-        public void onCacheAvailable(File file, String url, int percentsAvailable) {
-            Message message = obtainMessage();
-            message.arg1 = percentsAvailable;
-            message.obj = file;
-            sendMessage(message);
-        }
-
-        @Override
-        public void handleMessage(Message msg) {
-            for (CacheListener cacheListener : listeners) {
-                cacheListener.onCacheAvailable((File) msg.obj, url, msg.arg1);
-            }
-        }
+        if (main != null) main.removeCallbacksAndMessages(null);
+        closeProxy();
     }
 }

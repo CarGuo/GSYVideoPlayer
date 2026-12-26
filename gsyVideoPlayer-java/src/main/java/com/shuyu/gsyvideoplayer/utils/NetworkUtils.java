@@ -35,16 +35,13 @@ public class NetworkUtils {
 
     /**
      * 打开网络设置界面
-     * <p>3.0以下打开设置界面</p>
      *
      * @param context 上下文
      */
     public static void openWirelessSettings(Context context) {
-        if (android.os.Build.VERSION.SDK_INT > 10) {
-            context.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
-        } else {
-            context.startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS));
-        }
+        Intent settings = new Intent(android.provider.Settings.ACTION_SETTINGS);
+        if (CommonUtil.scanForActivity(context) == null) settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(settings);
     }
 
     /**

@@ -39,7 +39,7 @@ public interface IPlayerManager {
     void setNeedMute(boolean needMute);
 
     /**
-     * 单独设置 setVolume ，和 setNeedMute 互斥 float 0.0 - 1.0
+     * 设置左右声道目标音量 0.0 - 1.0。内置后端会叠加静音和焦点衰减。
      */
     void setVolume(float left, float right);
 
@@ -87,6 +87,11 @@ public interface IPlayerManager {
     int getVideoHeight();
 
     boolean isPlaying();
+
+    /** Post-15.0.0. Backends with separate intent and playback states override this for snapshots. */
+    default boolean isActuallyPlaying() {
+        return isPlaying();
+    }
 
     void seekTo(long time);
 

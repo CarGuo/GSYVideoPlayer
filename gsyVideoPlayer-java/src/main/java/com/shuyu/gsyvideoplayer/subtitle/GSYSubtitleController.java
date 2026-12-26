@@ -2,18 +2,22 @@ package com.shuyu.gsyvideoplayer.subtitle;
 
 import android.content.Context;
 import android.text.TextUtils;
+import android.os.Handler;
+import android.os.Looper;
 
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 public class GSYSubtitleController {
 
     private final Context context;
     private final GSYSubtitleView subtitleView;
-    private GSYSubtitleLoader loader = new GSYSubtitleLoader();
+    private PendingLoad pending;
     private final List<GSYSubtitleSource> sources = new ArrayList<>();
 
     private GSYSubtitleStyle style = GSYSubtitleStyle.defaultStyle();
@@ -25,6 +29,31 @@ public class GSYSubtitleController {
     private long offsetMs;
     private int loadVersion;
     private String embeddedText = "";
+
+    public interface Position { long get(); }
+    public interface Speed { float get(); }
+    public interface Playing { boolean get(); }
+    private Position position;
+    private Speed speed;
+    private Playing playing;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable boundary = this::refreshPlaybackClock;
+    private boolean detached;
+
+    /** Post-15.0.0 / U05: schedule subtitle boundaries independently of the 1s UI tick. */
+    public void setPlaybackClock(Position position, Speed speed, Playing playing) {
+        this.position = position;
+        this.speed = speed;
+        this.playing = playing;
+        refreshPlaybackClock();
+    }
+
+    public void refreshPlaybackClock() {
+        main.removeCallbacks(boundary);
+        if (!detached && enabled && provider != null && position != null && playing != null && playing.get()) {
+            update(position.get());
+        }
+    }
 
     public GSYSubtitleController(Context context, GSYSubtitleView subtitleView) {
         this.context = context.getApplicationContext();
@@ -90,9 +119,8 @@ public class GSYSubtitleController {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
-        if (!enabled) {
-            clear();
-        }
+        if (!enabled) clear();
+        else refreshPlaybackClock();
     }
 
     public boolean isEnabled() {
@@ -105,6 +133,7 @@ public class GSYSubtitleController {
 
     public void setOffsetMs(long offsetMs) {
         this.offsetMs = offsetMs;
+        refreshPlaybackClock();
     }
 
     public long getOffsetMs() {
@@ -126,12 +155,21 @@ public class GSYSubtitleController {
     }
 
     public void update(long positionMs) {
-        if (!enabled || subtitleView == null) {
+        main.removeCallbacks(boundary);
+        if (detached || !enabled || subtitleView == null) {
             return;
         }
         if (provider != null && selectedSource != null) {
             long sourcePosition = positionMs + offsetMs + selectedSource.getOffsetMs();
             subtitleView.showText(provider.findText(sourcePosition));
+            if (speed != null && playing != null && playing.get()) {
+                long next = provider.nextBoundary(sourcePosition);
+                float rate = speed.get();
+                if (next != Long.MAX_VALUE && rate > 0) {
+                    long delay = (long) Math.ceil((next - (double) sourcePosition) / rate);
+                    main.postDelayed(boundary, Math.max(16L, delay));
+                }
+            }
         } else if (!hasExternalSubtitle() && !TextUtils.isEmpty(embeddedText)) {
             subtitleView.showText(embeddedText);
         }
@@ -152,6 +190,7 @@ public class GSYSubtitleController {
     }
 
     public void clear() {
+        main.removeCallbacks(boundary);
         if (subtitleView != null) {
             subtitleView.showText("");
         }
@@ -169,8 +208,9 @@ public class GSYSubtitleController {
         loadVersion++;
         loadingExternalSubtitle = false;
         reloadAfterLoaderRelease = false;
-        if (loader != null) {
-            loader.cancelCurrent();
+        if (pending != null) {
+            pending.detach(this);
+            pending = null;
         }
     }
 
@@ -181,16 +221,17 @@ public class GSYSubtitleController {
     }
 
     public void releaseLoader() {
-        if (loader != null) {
-            reloadAfterLoaderRelease = loadingExternalSubtitle && selectedSource != null && provider == null;
-            loadVersion++;
-            loadingExternalSubtitle = false;
-            loader.release();
-            loader = null;
+        detached = true;
+        main.removeCallbacks(boundary);
+        if (pending != null) {
+            cancelLoad();
+            reloadAfterLoaderRelease = selectedSource != null && provider == null;
         }
     }
 
     public void resumeReleasedLoader() {
+        detached = false;
+        refreshPlaybackClock();
         if (reloadAfterLoaderRelease && selectedSource != null && provider == null) {
             GSYSubtitleSource source = selectedSource;
             reloadAfterLoaderRelease = false;
@@ -199,8 +240,8 @@ public class GSYSubtitleController {
     }
 
     public GSYSubtitleSnapshot snapshot() {
-        return new GSYSubtitleSnapshot(new ArrayList<>(sources), selectedSource == null ? null : selectedSource.getId(),
-            enabled, offsetMs, style, embeddedText);
+        return new GSYSubtitleSnapshot(new ArrayList<>(sources), selectedSource,
+            enabled, offsetMs, style, embeddedText, provider, pending);
     }
 
     public void restore(GSYSubtitleSnapshot snapshot) {
@@ -212,10 +253,12 @@ public class GSYSubtitleController {
         setOffsetMs(snapshot.getOffsetMs());
         setSources(snapshot.getSources(), false);
         embeddedText = snapshot.getEmbeddedText();
-        if (!TextUtils.isEmpty(snapshot.getSelectedId())) {
-            selectSubtitle(snapshot.getSelectedId());
-        } else if (!sources.isEmpty()) {
-            selectInitialSource();
+        if (snapshot.selected != null && snapshot.provider != null) {
+            selectedSource = snapshot.selected;
+            provider = snapshot.provider;
+            refreshPlaybackClock();
+        } else if (snapshot.selected != null) {
+            loadSource(snapshot.selected, snapshot.pending);
         } else if (!TextUtils.isEmpty(embeddedText) && enabled && subtitleView != null) {
             subtitleView.showText(embeddedText);
         }
@@ -236,60 +279,103 @@ public class GSYSubtitleController {
         loadSource(first);
     }
 
-    private void loadSource(final GSYSubtitleSource source) {
-        final int version = ++loadVersion;
+    private void loadSource(GSYSubtitleSource source) {
+        loadSource(source, null);
+    }
+
+    private void loadSource(GSYSubtitleSource source, PendingLoad shared) {
+        cancelLoad();
         selectedSource = source;
         provider = null;
         loadingExternalSubtitle = true;
-        reloadAfterLoaderRelease = false;
         clear();
-        ensureLoader().load(context, source, new GSYSubtitleLoader.Callback() {
-            @Override
-            public void onLoaded(GSYSubtitleSource loadedSource, GSYSubtitleProvider loadedProvider) {
-                if (version != loadVersion || selectedSource != source) {
-                    return;
-                }
-                loadingExternalSubtitle = false;
-                if (loadedProvider == null || loadedProvider.size() == 0) {
-                    Debuger.printfWarning("GSY subtitle load returned empty cues: " + loadedSource.getUrl());
-                    provider = null;
-                    showEmbeddedTextOrClear();
-                    return;
-                }
-                provider = loadedProvider;
-            }
-
-            @Override
-            public void onFailed(GSYSubtitleSource failedSource, Exception error) {
-                if (version != loadVersion || selectedSource != source) {
-                    return;
-                }
-                loadingExternalSubtitle = false;
-                provider = null;
-                showEmbeddedTextOrClear();
-            }
-        });
+        pending = shared == null || shared.cancelled ? new PendingLoad() : shared;
+        pending.attach(this);
     }
 
-    private GSYSubtitleLoader ensureLoader() {
-        if (loader == null) {
-            loader = new GSYSubtitleLoader();
+    // Post-15.0.0 / U05: share an in-flight read only with windows cloned from
+    // this selection. Never use a process-wide URL key (headers may differ).
+    private static final class PendingLoad implements GSYSubtitleLoader.Callback {
+        final GSYSubtitleLoader loader = new GSYSubtitleLoader();
+        final Map<GSYSubtitleController, Integer> windows = new LinkedHashMap<>();
+        boolean cancelled;
+        boolean finished;
+        GSYSubtitleProvider result;
+
+        void attach(GSYSubtitleController window) {
+            if (finished) {
+                window.publish(this, window.loadVersion);
+                return;
+            }
+            windows.put(window, window.loadVersion);
+            if (windows.size() == 1) loader.load(window.context, window.selectedSource, this);
         }
-        return loader;
+
+        void detach(GSYSubtitleController window) {
+            windows.remove(window);
+            if (!finished && windows.isEmpty()) {
+                cancelled = true;
+                loader.release();
+            }
+        }
+
+        @Override public void onLoaded(GSYSubtitleSource source, GSYSubtitleProvider provider) {
+            if (provider == null || provider.size() == 0) {
+                Debuger.printfWarning("GSY subtitle load returned empty cues");
+            } else {
+                result = provider;
+            }
+            finish();
+        }
+
+        @Override public void onFailed(GSYSubtitleSource source, Exception error) {
+            finish();
+        }
+
+        private void finish() {
+            if (finished || cancelled) return;
+            finished = true;
+            loader.release();
+            // Text watchers can change the selected source while publishing a cue.
+            Map<GSYSubtitleController, Integer> targets = new LinkedHashMap<>(windows);
+            windows.clear();
+            for (Map.Entry<GSYSubtitleController, Integer> entry : targets.entrySet()) {
+                entry.getKey().publish(this, entry.getValue());
+            }
+        }
+    }
+
+    private void publish(PendingLoad load, int version) {
+        if (pending != load || loadVersion != version) return;
+        pending = null;
+        loadingExternalSubtitle = false;
+        provider = load.result;
+        if (provider == null) showEmbeddedTextOrClear();
+        else refreshPlaybackClock();
     }
 
     public static class GSYSubtitleSnapshot {
         private final List<GSYSubtitleSource> sources;
-        private final String selectedId;
+        private final GSYSubtitleSource selected;
+        private final GSYSubtitleProvider provider;
+        private final PendingLoad pending;
         private final boolean enabled;
         private final long offsetMs;
         private final GSYSubtitleStyle style;
         private final String embeddedText;
 
-        GSYSubtitleSnapshot(List<GSYSubtitleSource> sources, String selectedId, boolean enabled,
-                            long offsetMs, GSYSubtitleStyle style, String embeddedText) {
-            this.sources = sources;
-            this.selectedId = selectedId;
+        GSYSubtitleSnapshot(List<GSYSubtitleSource> sources, GSYSubtitleSource selected, boolean enabled,
+                            long offsetMs, GSYSubtitleStyle style, String embeddedText, GSYSubtitleProvider provider) {
+            this(sources, selected, enabled, offsetMs, style, embeddedText, provider, null);
+        }
+
+        private GSYSubtitleSnapshot(List<GSYSubtitleSource> sources, GSYSubtitleSource selected, boolean enabled,
+                                    long offsetMs, GSYSubtitleStyle style, String embeddedText,
+                                    GSYSubtitleProvider provider, PendingLoad pending) {
+            this.pending = pending;
+            this.sources = Collections.unmodifiableList(sources);
+            this.selected = selected;
+            this.provider = provider;
             this.enabled = enabled;
             this.offsetMs = offsetMs;
             this.style = style;
@@ -301,7 +387,7 @@ public class GSYSubtitleController {
         }
 
         public String getSelectedId() {
-            return selectedId;
+            return selected == null ? null : selected.getId();
         }
 
         public boolean isEnabled() {

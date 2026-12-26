@@ -9,11 +9,11 @@ import android.view.ViewGroup;
 import android.view.Window;
 
 import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
+import com.shuyu.gsyvideoplayer.player.IPlayerInitSuccessListener;
 import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 
-import static com.shuyu.gsyvideoplayer.utils.CommonUtil.hideNavKey;
-
+import java.lang.ref.WeakReference;
 
 /**
  * 视频管理，单例
@@ -30,6 +30,9 @@ public class GSYVideoManager extends GSYVideoBaseManager {
 
     @SuppressLint("StaticFieldLeak")
     private static GSYVideoManager videoManager;
+
+    // 16.0.0: 候选只跟随创建它的管理器。显式设置（包括 null）或接管时结束继承。
+    private WeakReference<GSYVideoManager> initSource;
 
 
     private GSYVideoManager() {
@@ -50,9 +53,12 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      * 同步创建一个临时管理器
      */
     public static synchronized GSYVideoManager tmpInstance(GSYMediaPlayerListener listener) {
+        GSYVideoManager videoManager = instance();
         GSYVideoManager gsyVideoManager = new GSYVideoManager();
         gsyVideoManager.bufferPoint = videoManager.bufferPoint;
-        gsyVideoManager.optionModelList = videoManager.optionModelList;
+        gsyVideoManager.optionModelList = PlaybackSession.copyOptions(videoManager.optionModelList);
+        gsyVideoManager.copyConfigurationFrom(videoManager);
+        gsyVideoManager.initSource = new WeakReference<>(videoManager);
         gsyVideoManager.playTag = videoManager.playTag;
         gsyVideoManager.currentVideoWidth = videoManager.currentVideoWidth;
         gsyVideoManager.currentVideoHeight = videoManager.currentVideoHeight;
@@ -66,10 +72,45 @@ public class GSYVideoManager extends GSYVideoBaseManager {
         return gsyVideoManager;
     }
 
+    @Override
+    public IPlayerInitSuccessListener getPlayerPreparedSuccessListener() {
+        synchronized (GSYVideoManager.class) {
+            if (initSource == null) return super.getPlayerPreparedSuccessListener();
+            GSYVideoManager source = initSource.get();
+            return source == null ? null : source.mPlayerInitSuccessListener;
+        }
+    }
+
+    @Override
+    public void setPlayerInitSuccessListener(IPlayerInitSuccessListener listener) {
+        synchronized (GSYVideoManager.class) {
+            initSource = null;
+            super.setPlayerInitSuccessListener(listener);
+        }
+    }
+
+    @Override
+    IPlayerInitSuccessListener initListenerForEngine() {
+        synchronized (GSYVideoManager.class) {
+            if (initSource == null) return super.initListenerForEngine();
+            if (getPlayerPreparedSuccessListener() == null) return null;
+        }
+        // 候选内核可能异步初始化。不能让它长期持有已撤销的业务回调或原页面。
+        WeakReference<GSYVideoManager> owner = new WeakReference<>(this);
+        return (player, model) -> {
+            GSYVideoManager candidate = owner.get();
+            IPlayerInitSuccessListener listener = candidate == null ? null : candidate.getPlayerPreparedSuccessListener();
+            if (listener != null) listener.onPlayerInitSuccess(player, model);
+        };
+    }
+
     /**
      * 替换管理器
      */
     public static synchronized void changeManager(GSYVideoManager gsyVideoManager) {
+        if (gsyVideoManager != null && gsyVideoManager.initSource != null) {
+            gsyVideoManager.setPlayerInitSuccessListener(gsyVideoManager.getPlayerPreparedSuccessListener());
+        }
         videoManager = gsyVideoManager;
     }
 
@@ -85,10 +126,8 @@ public class GSYVideoManager extends GSYVideoBaseManager {
         View oldF = vp.findViewById(FULLSCREEN_ID);
         if (oldF != null) {
             backFrom = true;
-            hideNavKey(context);
-            if (GSYVideoManager.instance().lastListener() != null) {
-                GSYVideoManager.instance().lastListener().onBackFullscreen();
-            }
+            GSYMediaPlayerListener target = instance().lastListener();
+            if (target != null) target.onBackFullscreen();
         }
         return backFrom;
     }
@@ -97,10 +136,7 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      * 页面销毁了记得调用是否所有的video
      */
     public static void releaseAllVideos() {
-        if (GSYVideoManager.instance().listener() != null) {
-            GSYVideoManager.instance().listener().onCompletion();
-        }
-        GSYVideoManager.instance().releaseMediaPlayer();
+        instance().releaseCurrentPlayback();
     }
 
 
@@ -108,18 +144,16 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      * 暂停播放
      */
     public static void onPause() {
-        if (GSYVideoManager.instance().listener() != null) {
-            GSYVideoManager.instance().listener().onVideoPause();
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoPause();
     }
 
     /**
      * 恢复播放
      */
     public static void onResume() {
-        if (GSYVideoManager.instance().listener() != null) {
-            GSYVideoManager.instance().listener().onVideoResume();
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoResume();
     }
 
 
@@ -129,9 +163,8 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      * @param seek 是否产生seek动作,直播设置为false
      */
     public static void onResume(boolean seek) {
-        if (GSYVideoManager.instance().listener() != null) {
-            GSYVideoManager.instance().listener().onVideoResume(seek);
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoResume(seek);
     }
 
     /**

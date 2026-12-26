@@ -25,7 +25,7 @@ public class ListADVideoPlayer extends GSYADVideoPlayer {
     protected void startPrepare() {
         GSYMediaPlayerListener listener = getGSYVideoManager().listener();
         super.startPrepare();
-        if (listener != null) {
+        if (listener != null && listener != this && isCurrentMediaListener()) {
             listener.onAutoCompletion();
         }
     }

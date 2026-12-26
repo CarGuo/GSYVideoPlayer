@@ -26,9 +26,11 @@ import android.widget.Toast;
 
 
 import com.shuyu.gsyvideoplayer.R;
+import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotSaveListener;
 import com.shuyu.gsyvideoplayer.render.GSYRenderView;
+import com.shuyu.gsyvideoplayer.render.view.FrameCapture;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.NetworkUtils;
@@ -139,12 +141,15 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      */
     @Override
     public void startPlayLogic() {
+        Object binding = mPlaybackBinding;
+        GSYMediaPlayerListener owner = getGSYVideoManager().listener();
         if (mVideoAllCallBack != null) {
             Debuger.printfLog("onClickStartThumb");
             mVideoAllCallBack.onClickStartThumb(mOriginUrl, mTitle, StandardGSYVideoPlayer.this);
         }
+        if (!canContinueStart(binding, owner)) return;
         prepareVideo();
-        startDismissControlViewTimer();
+        if (isCurrentMediaListener()) startDismissControlViewTimer();
     }
 
     /**
@@ -157,13 +162,15 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             startPlayLogic();
             return;
         }
+        Object binding = mPlaybackBinding;
+        GSYMediaPlayerListener owner = getGSYVideoManager().listener();
         AlertDialog.Builder builder = new AlertDialog.Builder(getActivityContext());
         builder.setMessage(getResources().getString(R.string.tips_not_wifi));
         builder.setPositiveButton(getResources().getString(R.string.tips_not_wifi_confirm), new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialog, int which) {
                 dialog.dismiss();
-                startPlayLogic();
+                if (canContinueStart(binding, owner)) startPlayLogic();
             }
         });
         builder.setNegativeButton(getResources().getString(R.string.tips_not_wifi_cancel), new DialogInterface.OnClickListener() {
@@ -227,20 +234,17 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             mDialogSeekTime.setText(seekTime);
         }
         if (mDialogTotalTime != null) {
-            mDialogTotalTime.setText(" / " + totalTime);
+            mDialogTotalTime.setText(getResources().getString(R.string.gsy_player_total_time, totalTime));
         }
         if (totalTimeDuration > 0)
             if (mDialogProgressBar != null) {
                 mDialogProgressBar.setProgress((int)(seekTimePosition * 100 / totalTimeDuration));
             }
-        if (deltaX > 0) {
-            if (mDialogIcon != null) {
-                mDialogIcon.setBackgroundResource(R.drawable.video_forward_icon);
-            }
-        } else {
-            if (mDialogIcon != null) {
-                mDialogIcon.setBackgroundResource(R.drawable.video_backward_icon);
-            }
+        if (mDialogIcon != null) {
+            mDialogIcon.setBackgroundResource(deltaX > 0
+                ? R.drawable.video_forward_icon : R.drawable.video_backward_icon);
+            mDialogIcon.setContentDescription(getResources().getText(deltaX > 0
+                ? R.string.gsy_player_forward : R.string.gsy_player_backward));
         }
 
     }
@@ -330,7 +334,8 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             mBrightnessDialog.show();
         }
         if (mBrightnessDialogTv != null)
-            mBrightnessDialogTv.setText((int) (percent * 100) + "%");
+            mBrightnessDialogTv.setText(getResources().getString(
+                R.string.gsy_player_brightness_percent, (int) (percent * 100)));
     }
 
 
@@ -877,8 +882,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      * @param high 是否需要高清的
      */
     public void taskShotPic(GSYVideoShotListener gsyVideoShotListener, boolean high) {
-        if (getCurrentPlayer().getRenderProxy() != null) {
-            getCurrentPlayer().getRenderProxy().taskShotPic(gsyVideoShotListener, high);
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> taskShotPic(gsyVideoShotListener, high));
+            return;
+        }
+        GSYRenderView render = getCurrentPlayer().getRenderProxy();
+        if (render != null) {
+            render.taskShotPic(gsyVideoShotListener, high);
         } else if (gsyVideoShotListener != null) {
             gsyVideoShotListener.getBitmap(null);
         }
@@ -897,8 +907,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      * @param high 是否需要高清的
      */
     public void saveFrame(final File file, final boolean high, final GSYVideoShotSaveListener gsyVideoShotSaveListener) {
-        if (getCurrentPlayer().getRenderProxy() != null) {
-            getCurrentPlayer().getRenderProxy().saveFrame(file, high, gsyVideoShotSaveListener);
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> saveFrame(file, high, gsyVideoShotSaveListener));
+            return;
+        }
+        GSYRenderView render = getCurrentPlayer().getRenderProxy();
+        if (render != null) {
+            render.saveFrame(file, high, gsyVideoShotSaveListener);
         } else if (gsyVideoShotSaveListener != null) {
             gsyVideoShotSaveListener.result(false, file);
         }
@@ -937,43 +952,30 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         }
 
         final Bitmap.Config bitmapConfig = high ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
-        final Bitmap playerBitmap;
-        try {
-            playerBitmap = Bitmap.createBitmap(currentPlayer.getWidth(), currentPlayer.getHeight(), bitmapConfig);
-        } catch (Exception e) {
-            e.printStackTrace();
-            gsyVideoShotListener.getBitmap(null);
-            return;
-        }
-
         final GSYRenderView renderProxy = currentPlayer.getRenderProxy();
         final View renderView = renderProxy != null ? renderProxy.getShowView() : null;
-        if (renderView == null) {
-            if (!playerBitmap.isRecycled()) {
-                playerBitmap.recycle();
-            }
+        final int width = currentPlayer.getWidth(), height = currentPlayer.getHeight();
+        if (renderView == null || !FrameCapture.fitsBudget(width, height, high ? 8 : 4)) {
             gsyVideoShotListener.getBitmap(null);
             return;
         }
-
-        currentPlayer.taskShotPic(new GSYVideoShotListener() {
-            @Override
-            public void getBitmap(Bitmap bitmap) {
-                if (bitmap == null) {
-                    if (!playerBitmap.isRecycled()) {
-                        playerBitmap.recycle();
-                    }
-                    gsyVideoShotListener.getBitmap(null);
-                    return;
+        currentPlayer.taskShotPic(bitmap -> {
+            Bitmap result = null;
+            try {
+                if (bitmap != null && currentPlayer.getRenderProxy() == renderProxy
+                        && currentPlayer.getWidth() == width && currentPlayer.getHeight() == height) {
+                    result = Bitmap.createBitmap(width, height, bitmapConfig);
+                    Canvas canvas = new Canvas(result);
+                    canvas.drawBitmap(bitmap, null, resolveRenderRect(currentPlayer, renderView), null);
+                    drawPlayerOverlay(currentPlayer, renderView, result);
                 }
-                Canvas canvas = new Canvas(playerBitmap);
-                canvas.drawBitmap(bitmap, null, resolveRenderRect(currentPlayer, renderView), null);
-                if (!bitmap.isRecycled()) {
-                    bitmap.recycle();
-                }
-                drawPlayerOverlay(currentPlayer, renderView, playerBitmap);
-                gsyVideoShotListener.getBitmap(playerBitmap);
+            } catch (RuntimeException failed) {
+                if (result != null) result.recycle();
+                result = null;
+            } finally {
+                if (bitmap != null) bitmap.recycle();
             }
+            gsyVideoShotListener.getBitmap(result);
         }, high);
     }
 
@@ -993,10 +995,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         taskShotPicWithView(new GSYVideoShotListener() {
             @Override
             public void getBitmap(Bitmap bitmap) {
-                boolean success = bitmap != null && FileUtils.saveBitmapToFile(bitmap, file);
-                if (gsyVideoShotSaveListener != null) {
-                    gsyVideoShotSaveListener.result(success, file);
-                }
+                FileUtils.saveFrameAsync(bitmap, file, gsyVideoShotSaveListener);
             }
         }, high);
     }

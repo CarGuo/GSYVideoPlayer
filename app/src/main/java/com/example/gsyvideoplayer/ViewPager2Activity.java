@@ -96,8 +96,6 @@ public class ViewPager2Activity extends AppCompatActivity {
             VideoModel videoModel = new VideoModel();
             dataList.add(videoModel);
         }
-        if (viewPagerAdapter != null)
-            viewPagerAdapter.notifyDataSetChanged();
     }
 
 
@@ -105,6 +103,7 @@ public class ViewPager2Activity extends AppCompatActivity {
         binding.viewPager2.postDelayed(new Runnable() {
             @Override
             public void run() {
+                if (isFinishing() || isDestroyed() || binding.viewPager2.getCurrentItem() != position) return;
                 RecyclerView.ViewHolder viewHolder = ((RecyclerView) binding.
                     viewPager2.getChildAt(0)).findViewHolderForAdapterPosition(position);
                 if (viewHolder != null) {

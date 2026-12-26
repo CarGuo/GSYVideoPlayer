@@ -10,15 +10,16 @@ import android.view.Window;
 
 import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
 import com.shuyu.gsyvideoplayer.player.IPlayerManager;
+import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
 import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 
 import java.io.File;
 import java.util.Map;
 
-import static com.shuyu.gsyvideoplayer.utils.CommonUtil.hideNavKey;
 
 import androidx.media3.common.Player;
+import androidx.media3.common.text.CueGroup;
 
 public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
 
@@ -48,14 +49,25 @@ public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
 
     @Override
     protected IPlayerManager getPlayManager() {
-        playerManager = new GSYExoSubTitlePlayerManager();
-        return playerManager;
+        return new GSYExoSubTitlePlayerManager();
     }
 
     public void prepare(String url, String subTitle, Player.Listener textOutput, Map<String, String> mapHeadData, boolean loop, float speed, boolean cache, File cachePath, String overrideExtension) {
         Message msg = new Message();
         msg.what = HANDLER_PREPARE;
-        msg.obj = new GSYExoSubTitleModel(url, subTitle, textOutput, mapHeadData, loop, speed, cache, cachePath, overrideExtension);
+        GSYExoSubTitleModel source = new GSYExoSubTitleModel(url, subTitle, textOutput, mapHeadData,
+            loop, speed, cache, cachePath, overrideExtension);
+        if (textOutput instanceof GSYExoSubTitleVideoView) {
+            // 15.0.0 之后：每个请求只注册一个输出。转场沿用原请求，切源丢弃旧字幕。
+            source.setTextOutput(new Player.Listener() {
+                @Override public void onCues(CueGroup cues) {
+                    postSourceEvent(source, target -> {
+                        if (target instanceof Player.Listener) ((Player.Listener) target).onCues(cues);
+                    });
+                }
+            });
+        }
+        msg.obj = source;
         sendMessage(msg);
     }
 
@@ -64,20 +76,14 @@ public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
      * 上一集
      */
     public void previous() {
-        if (playerManager == null) {
-            return;
-        }
-        ((GSYExoSubTitleVideoManager) playerManager).previous();
+        executePlayerCommand(p -> ((GSYExoSubTitlePlayer) p.getMediaPlayer()).previous());
     }
 
     /**
      * 下一集
      */
     public void next() {
-        if (playerManager == null) {
-            return;
-        }
-        ((GSYExoSubTitleVideoManager) playerManager).next();
+        executePlayerCommand(p -> ((GSYExoSubTitlePlayer) p.getMediaPlayer()).next());
     }
 
     /**
@@ -92,10 +98,8 @@ public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
         View oldF = vp.findViewById(FULLSCREEN_ID);
         if (oldF != null) {
             backFrom = true;
-            hideNavKey(context);
-            if (GSYExoSubTitleVideoManager.instance().lastListener() != null) {
-                GSYExoSubTitleVideoManager.instance().lastListener().onBackFullscreen();
-            }
+            GSYMediaPlayerListener target = instance().lastListener();
+            if (target != null) target.onBackFullscreen();
         }
         return backFrom;
     }
@@ -104,10 +108,7 @@ public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
      * 页面销毁了记得调用是否所有的video
      */
     public static void releaseAllVideos() {
-        if (GSYExoSubTitleVideoManager.instance().listener() != null) {
-            GSYExoSubTitleVideoManager.instance().listener().onCompletion();
-        }
-        GSYExoSubTitleVideoManager.instance().releaseMediaPlayer();
+        instance().releaseCurrentPlayback();
     }
 
 
@@ -115,18 +116,16 @@ public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
      * 暂停播放
      */
     public static void onPause() {
-        if (GSYExoSubTitleVideoManager.instance().listener() != null) {
-            GSYExoSubTitleVideoManager.instance().listener().onVideoPause();
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoPause();
     }
 
     /**
      * 恢复播放
      */
     public static void onResume() {
-        if (GSYExoSubTitleVideoManager.instance().listener() != null) {
-            GSYExoSubTitleVideoManager.instance().listener().onVideoResume();
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoResume();
     }
 
 
@@ -136,9 +135,8 @@ public class GSYExoSubTitleVideoManager extends GSYVideoBaseManager {
      * @param seek 是否产生seek动作,直播设置为false
      */
     public static void onResume(boolean seek) {
-        if (GSYExoSubTitleVideoManager.instance().listener() != null) {
-            GSYExoSubTitleVideoManager.instance().listener().onVideoResume(seek);
-        }
+        GSYMediaPlayerListener target = instance().listener();
+        if (target != null) target.onVideoResume(seek);
     }
 
     /**

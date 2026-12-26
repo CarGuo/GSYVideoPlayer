@@ -3,256 +3,301 @@ package com.shuyu.gsyvideoplayer.utils;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.ThumbnailUtils;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 
 import com.shuyu.gsyvideoplayer.listener.GSYVideoGifSaveListener;
-import com.shuyu.gsyvideoplayer.listener.GSYVideoShotSaveListener;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 
-import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Timer;
-import java.util.TimerTask;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
-/**
- * gif截图
- * Created by guoshuyu on 2017/10/10.
- */
-
+/** Records a short GIF, or encodes caller-owned image files. */
 public class GifCreateHelper {
+    private static final long MAX_DURATION_MS = 60_000L;
+    private static final long MAX_STAGING_BYTES = 64L << 20;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(0, 1, 10, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(), task -> new Thread(task, "GSY-GifEncoder"));
+    private final StandardGSYVideoPlayer player;
+    private final GSYVideoGifSaveListener listener;
+    private final int delay;
+    private final int sampleSize;
+    private final int scale;
+    private final int frequency;
+    private Recording current;
+    private Recording capturing;
+    private volatile boolean released;
 
-    private boolean mSaveShotBitmapSuccess = true;
-
-    private StandardGSYVideoPlayer mPlayer;
-
-    private TaskLocal mTimerTask;
-
-    private Timer mTimer = new Timer();
-
-    private List<String> mPicList = new ArrayList<>();
-
-    private File mTmpPath;
-
-    private GSYVideoGifSaveListener mGSYVideoGifSaveListener;
-
-    //gif的帧之间延时
-    private int mDelay = 0;
-
-    //采样率
-    private int mSampleSize = 1;
-
-    //缩放比例
-    private int mScaleSize = 5;
-
-    //截图频率，毫秒
-    private int mFrequencyCount = 50;
-
-    public GifCreateHelper(StandardGSYVideoPlayer standardGSYVideoPlayer, GSYVideoGifSaveListener gsyVideoGifSaveListener) {
-        this(standardGSYVideoPlayer, gsyVideoGifSaveListener, 0, 1, 5, 50);
+    public GifCreateHelper(StandardGSYVideoPlayer player, GSYVideoGifSaveListener listener) {
+        this(player, listener, 0, 1, 5, 50);
     }
 
-    /**
-     * @param delay          每一帧之间的延时
-     * @param inSampleSize   采样率，越大图片越小，越大图片越模糊，需要处理的时长越短
-     * @param scaleSize      缩减尺寸比例，对生成的截图进行缩减，越大图片越模糊，需要处理的时长越短
-     * @param frequencyCount 截图频率，毫秒，用在定时获取帧图片，越大获取的越少
-     */
-    public GifCreateHelper(StandardGSYVideoPlayer standardGSYVideoPlayer, GSYVideoGifSaveListener gsyVideoGifSaveListener,
+    public GifCreateHelper(StandardGSYVideoPlayer player, GSYVideoGifSaveListener listener,
                            int delay, int inSampleSize, int scaleSize, int frequencyCount) {
-        mPlayer = standardGSYVideoPlayer;
-        mGSYVideoGifSaveListener = gsyVideoGifSaveListener;
-        mDelay = delay;
-        mSampleSize = inSampleSize;
-        mScaleSize = scaleSize;
-        mFrequencyCount = frequencyCount;
+        this.player = player;
+        this.listener = listener;
+        this.delay = delay;
+        sampleSize = Math.max(1, inSampleSize);
+        scale = Math.max(1, scaleSize);
+        frequency = Math.max(1, frequencyCount);
     }
 
-    /**
-     * 开始gif截图
-     *
-     * @param tmpPicPath 临时缓存图路径
-     */
+    private void onMain(Runnable task) {
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run();
+        else main.post(task);
+    }
+
     public void startGif(File tmpPicPath) {
-        mTmpPath = tmpPicPath;
-        cancelTask();
-        clearTmpFiles();
-        if (mTmpPath != null && !mTmpPath.exists()) {
-            mTmpPath.mkdirs();
-        }
-        mTimerTask = new TaskLocal();
-        //频率可以稍微控制下
-        mTimer.schedule(mTimerTask, 0, mFrequencyCount);
+        onMain(() -> {
+            if (released) return;
+            if (current != null) current.cancel();
+            current = new Recording(tmpPicPath);
+            main.post(current);
+        });
     }
 
-    /**
-     * 生成gif
-     *
-     * @param path gif图保存路径
-     */
-    public void stopGif(final File path) {
-        cancelTask();
-        mSaveShotBitmapSuccess = true;
-        final List<String> pics = new ArrayList<>(mPicList);
-        mPicList.clear();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                if (pics.size() > 2) {
-                    // inSampleSize  采样率，越大图片越小，越大图片越模糊，需要处理的时长越短
-                    // scaleSize 缩减尺寸比例，对生成的截图进行缩减，越大图片越模糊，需要处理的时长越短
-                    createGif(path, pics, mDelay, mSampleSize, mScaleSize, mGSYVideoGifSaveListener);
-                } else {
-                    clearTmpFiles(pics);
-                    mGSYVideoGifSaveListener.result(false, null);
-                }
+    public void stopGif(File path) {
+        onMain(() -> {
+            Recording recording = current;
+            current = null;
+            if (recording == null) {
+                if (!released && listener != null) listener.result(false, null);
+                return;
             }
-        }).start();
+            main.removeCallbacks(recording);
+            recording.stopped = true;
+            recording.target = path;
+            if (!recording.inFlight) recording.finish();
+        });
     }
 
-    /**
-     * 取消帧图片定时任务
-     */
+    /** Stop sampling, preserving the frames for a subsequent stopGif call. */
     public void cancelTask() {
-        if (mTimerTask != null) {
-            mTimerTask.cancel();
-            mTimerTask = null;
-        }
-    }
-
-    /**
-     * 彻底释放 GIF 录制相关资源
-     */
-    public void release() {
-        cancelTask();
-        if (mTimer != null) {
-            mTimer.cancel();
-            mTimer.purge();
-            mTimer = null;
-        }
-        clearTmpFiles();
-    }
-
-    /**
-     * 开始保存帧图片
-     */
-    private void startSaveBitmap() {
-        if (mTmpPath == null || mPlayer == null) {
-            mSaveShotBitmapSuccess = true;
-            return;
-        }
-        // 保存的文件路径，请确保文件夹目录已经创建
-        File file = new File(mTmpPath, "GSY-TMP-FRAME" + System.currentTimeMillis() + ".tmp");
-        mPlayer.saveFrame(file, new GSYVideoShotSaveListener() {
-            @Override
-            public void result(boolean success, final File file) {
-                mSaveShotBitmapSuccess = true;
-                if (success) {
-                    Debuger.printfError(" SUCCESS CREATE FILE " + file.getAbsolutePath());
-                    mPicList.add(file.getAbsolutePath());
-                } else if (file != null && file.exists()) {
-                    file.delete();
-                }
+        onMain(() -> {
+            if (current != null) {
+                main.removeCallbacks(current);
+                current.paused = true;
             }
         });
     }
 
-
-    /**
-     * 生成gif图
-     *
-     * @param file                    保存的文件路径，请确保文件夹目录已经创建
-     * @param pics                    需要转化的bitmap本地路径集合
-     * @param delay                   每一帧之间的延时
-     * @param inSampleSize            采样率，越大图片越小，越大图片越模糊，需要处理的时长越短
-     * @param scaleSize               缩减尺寸比例，对生成的截图进行缩减，越大图片越模糊，需要处理的时长越短
-     * @param gsyVideoGifSaveListener 结果回调
-     */
-    public void createGif(File file, List<String> pics, int delay, int inSampleSize, int scaleSize,
-                          final GSYVideoGifSaveListener gsyVideoGifSaveListener) {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        AnimatedGifEncoder localAnimatedGifEncoder = new AnimatedGifEncoder();
-        localAnimatedGifEncoder.start(baos);//start
-        localAnimatedGifEncoder.setRepeat(0);//设置生成gif的开始播放时间。0为立即开始播放
-        localAnimatedGifEncoder.setDelay(delay);
-        boolean hasValidFrame = false;
-        for (int i = 0; i < pics.size(); i++) {
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inSampleSize = inSampleSize;
-            options.inJustDecodeBounds = true; // 先获取原大小
-            BitmapFactory.decodeFile(pics.get(i), options);
-            if (options.outWidth <= 0 || options.outHeight <= 0) {
-                continue;
-            }
-            double w = (double) options.outWidth / scaleSize;
-            double h = (double) options.outHeight / scaleSize;
-            options.inJustDecodeBounds = false; // 获取新的大小
-            Bitmap bitmap = BitmapFactory.decodeFile(pics.get(i), options);
-            if (bitmap == null) {
-                continue;
-            }
-            Bitmap pic = ThumbnailUtils.extractThumbnail(bitmap, (int) w, (int) h);
-            if (pic == null) {
-                bitmap.recycle();
-                continue;
-            }
-            localAnimatedGifEncoder.addFrame(pic);
-            hasValidFrame = true;
-            bitmap.recycle();
-            pic.recycle();
-            gsyVideoGifSaveListener.process(i + 1, pics.size());
-        }
-        localAnimatedGifEncoder.finish();//finish
-        if (!hasValidFrame) {
-            clearTmpFiles(pics);
-            gsyVideoGifSaveListener.result(false, file);
-            return;
-        }
-        try {
-            FileOutputStream fos = new FileOutputStream(file.getPath());
-            baos.writeTo(fos);
-            baos.flush();
-            fos.flush();
-            baos.close();
-            fos.close();
-        } catch (IOException e) {
-            e.printStackTrace();
-            clearTmpFiles(pics);
-            gsyVideoGifSaveListener.result(false, file);
-            return;
-        }
-        clearTmpFiles(pics);
-        gsyVideoGifSaveListener.result(true, file);
+    public void release() {
+        onMain(() -> {
+            released = true;
+            if (current != null) current.cancel();
+            current = null;
+            // A final frame may still be in the GL/PixelCopy callback. Let the worker
+            // drain its close task and time out instead of rejecting that final task.
+        });
     }
 
-    private void clearTmpFiles() {
-        clearTmpFiles(mPicList);
-        mPicList.clear();
-    }
+    // Post-15.0.0 / R04, R06: the UI owns the recording identity and one pending shot.
+    // The worker owns exactly one private stream. A late frame always returns to its own recording.
+    private final class Recording implements Runnable {
+        final File directory;
+        final long started = SystemClock.uptimeMillis();
+        final AnimatedGifEncoder encoder = new AnimatedGifEncoder();
+        boolean inFlight, stopped, paused;
+        volatile boolean cancelled;
+        File target;
+        File staging;
+        GifStagingStream output;
+        int count;
+        long previousFrame;
+        boolean failed;
 
-    private void clearTmpFiles(List<String> pics) {
-        for (String pic : pics) {
-            if (pic != null) {
-                File file = new File(pic);
-                if (file.exists()) {
-                    file.delete();
+        Recording(File directory) {
+            this.directory = directory;
+        }
+
+        @Override public void run() {
+            if (current != this || stopped || paused || released || player == null) return;
+            long now = SystemClock.uptimeMillis();
+            if (now - started >= MAX_DURATION_MS) return;
+            // Enforce one outstanding bitmap across a rapid stop/start, including
+            // the final delayed callback of the preceding recording.
+            if (capturing != null) {
+                main.postDelayed(this, frequency);
+                return;
+            }
+            capturing = this;
+            inFlight = true;
+            player.taskShotPic(bitmap -> onMain(() -> {
+                if (cancelled || released || bitmap == null) {
+                    if (bitmap != null) bitmap.recycle();
+                    frameDone(now, false);
+                    return;
                 }
+                worker.execute(() -> {
+                    boolean full = false;
+                    try {
+                        if (!cancelled && !released) {
+                            if (output == null) {
+                                if (directory == null || (!directory.isDirectory() && !directory.mkdirs()
+                                        && !directory.isDirectory())) throw new IOException();
+                                staging = File.createTempFile(".gsy-gif-", ".part", directory);
+                                output = new GifStagingStream(staging, MAX_STAGING_BYTES);
+                                if (!encoder.start(output)) throw new IOException();
+                                encoder.setRepeat(0);
+                            }
+                            int frameDelay = delay > 0 ? delay : count == 0 ? frequency : (int) (now - previousFrame);
+                            encoder.setDelay(frameDelay);
+                            int downsample = Math.max(scale, sampleSize);
+                            full = !output.endFrame(addScaledFrame(encoder, bitmap, bitmap.getWidth() / downsample,
+                                    bitmap.getHeight() / downsample));
+                            if (!full) {
+                                count++;
+                                previousFrame = now;
+                            } else if (count == 0) {
+                                closeAndDiscard();
+                            }
+                        }
+                    } catch (IOException | RuntimeException failure) {
+                        failed = true;
+                        full = true;
+                        closeAndDiscard();
+                    } finally {
+                        bitmap.recycle();
+                        boolean limit = full;
+                        main.post(() -> frameDone(now, limit));
+                    }
+                });
+            }));
+        }
+
+        void frameDone(long captured, boolean full) {
+            inFlight = false;
+            if (capturing == this) capturing = null;
+            if (cancelled) return;
+            if (stopped) finish();
+            else if (!paused && !full && !released && current == this) {
+                main.postAtTime(this, captured + frequency);
+            }
+        }
+
+        void cancel() {
+            main.removeCallbacks(this);
+            cancelled = true;
+            if (inFlight || count != 0) worker.execute(this::closeAndDiscard);
+        }
+
+        void finish() {
+            if (count == 0) {
+                if (!released && listener != null) listener.result(false, null);
+                return;
+            }
+            worker.execute(() -> {
+                boolean saved = false;
+                try {
+                    if (output != null) output.beginTrailer();
+                    if (!released && !failed && count > 2 && encoder.finish()) {
+                        output.close();
+                        output = null;
+                        if (listener != null) listener.process(count, count);
+                        saved = FileUtils.writeAtomically(target, out -> {
+                            try (BufferedInputStream input = new BufferedInputStream(new FileInputStream(staging))) {
+                                byte[] buffer = new byte[16 * 1024];
+                                int length;
+                                while (!released && (length = input.read(buffer)) != -1) {
+                                    out.write(buffer, 0, length);
+                                }
+                                return !released;
+                            }
+                        });
+                    }
+                } catch (IOException | RuntimeException failure) {
+                    saved = false;
+                } finally {
+                    closeAndDiscard();
+                }
+                boolean result = saved;
+                main.post(() -> {
+                    if (!released && listener != null) listener.result(result, count > 2 ? target : null);
+                });
+            });
+        }
+
+        void closeAndDiscard() {
+            if (output != null) {
+                try {
+                    output.close();
+                } catch (IOException ignored) {
+                    // A failed stream is never published.
+                }
+                output = null;
+            }
+            if (staging != null) {
+                staging.delete();
+                staging = null;
             }
         }
     }
 
-    /**
-     * 保存帧图片定时任务
-     */
-    private class TaskLocal extends TimerTask {
-        @Override
-        public void run() {
-            if (mSaveShotBitmapSuccess) {
-                mSaveShotBitmapSuccess = false;
-                startSaveBitmap();
-            }
+    private static boolean addScaledFrame(AnimatedGifEncoder encoder, Bitmap bitmap, int width, int height) {
+        // GIF has a single logical canvas. A rotation must not cause the
+        // encoder to retain an additional full-size intermediate bitmap.
+        width = encoder.sizeSet ? encoder.width : Math.max(1, width);
+        height = encoder.sizeSet ? encoder.height : Math.max(1, height);
+        if (!fitsGif(width, height)) return false;
+        Bitmap frame = ThumbnailUtils.extractThumbnail(bitmap, width, height);
+        if (frame == null) return false;
+        try {
+            return encoder.addFrame(frame);
+        } finally {
+            if (frame != bitmap) frame.recycle();
         }
+    }
+
+    private static boolean fitsGif(int width, int height) {
+        // Unsigned 16-bit GIF dimensions and memory for decoded, scaled and quantized pixels.
+        return width <= 0xffff && height <= 0xffff
+                && (long) width * height <= Math.min(Integer.MAX_VALUE, Runtime.getRuntime().maxMemory()) / 32;
+    }
+
+    /** Synchronous worker API. Input files are borrowed, even if encoding or publication fails. */
+    public void createGif(File file, List<String> pics, int delay, int inSampleSize, int scaleSize,
+                          GSYVideoGifSaveListener callback) {
+        boolean saved = pics != null && scaleSize > 0 && inSampleSize > 0 && FileUtils.writeAtomically(file, stream -> {
+            File target = file.getCanonicalFile();
+            AnimatedGifEncoder encoder = new AnimatedGifEncoder();
+            if (!encoder.start(stream)) return false;
+            encoder.setRepeat(0);
+            encoder.setDelay(delay);
+            boolean hasFrame = false;
+            for (int i = 0; i < pics.size(); i++) {
+                String path = pics.get(i);
+                if (path == null) continue;
+                if (target.equals(new File(path).getCanonicalFile())) return false;
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(path, options);
+                if (options.outWidth <= 0 || options.outHeight <= 0) continue;
+                int factor = Math.max(scaleSize, inSampleSize);
+                int width = Math.max(1, options.outWidth / factor);
+                int height = Math.max(1, options.outHeight / factor);
+                if (!fitsGif(width, height)) return false;
+                options.inJustDecodeBounds = false;
+                options.inSampleSize = Math.max(inSampleSize, Integer.highestOneBit(scaleSize));
+                Bitmap bitmap = BitmapFactory.decodeFile(path, options);
+                if (bitmap == null) continue;
+                try {
+                    if (!addScaledFrame(encoder, bitmap, width, height)) return false;
+                    hasFrame = true;
+                } finally {
+                    bitmap.recycle();
+                }
+                if (callback != null) callback.process(i + 1, pics.size());
+            }
+            return hasFrame && encoder.finish();
+        });
+        if (callback != null) callback.result(saved, file);
     }
 }

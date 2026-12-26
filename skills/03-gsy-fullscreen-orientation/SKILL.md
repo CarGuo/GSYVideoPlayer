@@ -22,7 +22,7 @@ references:
 
 ## 概念
 
-- **视觉全屏**：`player.startWindowFullscreen(context, hideActionBar, hideStatusBar)`，会用反射克隆一个同类 player 塞进 `android.R.id.content` 顶部，返回原实例。
+- **视觉全屏**：`player.startWindowFullscreen(context, hideActionBar, hideStatusBar)`，会用反射克隆一个同类 player 塞进 `android.R.id.content` 顶部，返回反射克隆出的全屏 `GSYBaseVideoPlayer` 实例。
 - **屏幕方向**：`OrientationUtils` 监听 `OrientationEventListener` + `Settings.System.ACCELEROMETER_ROTATION`，负责旋转 Activity 方向。
 - **两者可解耦**：只想旋转不切副本 → `setNeedOrientationUtils(false)` + 自建 `OrientationUtils`；只想切副本不旋转 → 不构造 `OrientationUtils`，`player` 保持默认 `setRotateViewAuto(false)`。
 
@@ -41,7 +41,7 @@ references:
 | `releaseListener()` | `OrientationUtils` | `onDestroy` 释放监听 |
 | `startWindowFullscreen(Context, boolean, boolean)` | [GSYBaseVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java) | 进入 window 全屏，返回克隆体 |
 | `GSYVideoManager.backFromWindowFull(Context)` | [GSYVideoManager#L82-L94](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java) | 返回键统一处理 |
-| `GSYVideoManager.isFullState(Activity)` | [GSYVideoManager#L143-L151](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java) | 当前是否全屏 |
+| `GSYVideoManager.isFullState(Activity)` | [GSYVideoManager#L136-L145](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L136-L145) | 当前是否全屏 |
 
 ## `OrientationOption` 参数
 
@@ -76,7 +76,7 @@ XML [FoldDetailActivity](../../app/src/main/java/com/example/gsyvideoplayer/Fold
 
 ## 常见坑
 
-- **黑屏一瞬**：`startWindowFullscreen` 用反射构造新 player，若你的子类只暴露 `(Context)` 构造且未加 `(Context, Boolean)`，R8 混淆后必炸。ProGuard 里必须保留：`-keep class * extends GSYBaseVideoPlayer { public <init>(android.content.Context); public <init>(android.content.Context, java.lang.Boolean); }`
+- **黑屏一瞬**：`startWindowFullscreen` 用反射构造新 player，若你的子类只暴露 `(Context)` 构造且未加 `(Context, Boolean)`，R8 混淆后必炸。AAR 已内置 `-keepclassmembers,allowoptimization class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer { public <init>(android.content.Context); public <init>(android.content.Context, java.lang.Boolean); }`（无需再手动整类 keep）。
 - **旋转停不下来**：忘了 `orientationUtils.setIsPause(true)` 或 `releaseListener()`。
 - **系统关了自动旋转但还想手动横屏**：`setRotateWithSystem(false)`。
 - **竖屏视频被强制横屏**：`setAutoFullWithSize(true)` 让 SDK 自适应。

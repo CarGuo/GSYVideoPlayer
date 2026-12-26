@@ -1,6 +1,5 @@
 package com.example.gsyvideoplayer.exo;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -10,11 +9,9 @@ import android.view.Surface;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.widget.SeekBar;
 
 import com.shuyu.gsyvideoplayer.model.GSYVideoModel;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.NetworkUtils;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
@@ -40,7 +37,6 @@ import static com.example.gsyvideoplayer.exo.GSYExo2MediaPlayer.POSITION_DISCONT
 public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
 
     protected List<GSYVideoModel> mUriList = new ArrayList<>();
-    protected int mPlayPosition;
     protected boolean mExoCache = false;
 
     /**
@@ -106,17 +102,19 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
      * @return
      */
     protected boolean setUp(List<GSYVideoModel> url, int position, File cachePath, Map<String, String> mapHeadData, boolean changeState) {
-        mUriList = url;
-        mPlayPosition = position;
-        mMapHeadData = mapHeadData;
-        GSYVideoModel gsyVideoModel = url.get(position);
-
-        //不支持边播边缓存
-        boolean set = setUp(gsyVideoModel.getUrl(), false, cachePath, gsyVideoModel.getTitle(), changeState);
-        if (!TextUtils.isEmpty(gsyVideoModel.getTitle())) {
-            mTitleTextView.setText(gsyVideoModel.getTitle());
+        clearStagedHeaders();
+        if (url == null || position < 0 || position >= url.size() || !canSetUp()) return false;
+        List<GSYVideoModel> playlist = new ArrayList<>(url.size());
+        for (GSYVideoModel item : url) {
+            if (item == null || TextUtils.isEmpty(item.getUrl())) return false;
+            playlist.add(new GSYVideoModel(item.getUrl(), item.getTitle()));
         }
-        return set;
+        GSYVideoModel video = playlist.get(position);
+        if (!setUpWithHeaders(video.getUrl(), false, cachePath, mapHeadData, video.getTitle(), changeState)) return false;
+        mUriList = playlist;
+        mPlayPosition = position;
+        if (mTitleTextView != null) mTitleTextView.setText(video.getTitle());
+        return true;
     }
 
     @Override
@@ -133,7 +131,7 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
     @Override
     public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
         GSYBaseVideoPlayer gsyBaseVideoPlayer = super.startWindowFullscreen(context, actionBar, statusBar);
-        if (gsyBaseVideoPlayer != null) {
+        if (gsyBaseVideoPlayer != null && mPlayPosition >= 0 && mPlayPosition < mUriList.size()) {
             GSYExo2PlayerView GSYExo2PlayerView = (GSYExo2PlayerView) gsyBaseVideoPlayer;
             GSYVideoModel gsyVideoModel = mUriList.get(mPlayPosition);
             if (!TextUtils.isEmpty(gsyVideoModel.getTitle())) {
@@ -145,7 +143,7 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
 
     @Override
     protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
-        if (gsyVideoPlayer != null) {
+        if (gsyVideoPlayer != null && mPlayPosition >= 0 && mPlayPosition < mUriList.size()) {
             GSYVideoModel gsyVideoModel = mUriList.get(mPlayPosition);
             if (!TextUtils.isEmpty(gsyVideoModel.getTitle())) {
                 mTitleTextView.setText(gsyVideoModel.getTitle());
@@ -156,40 +154,12 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
 
 
     @Override
-    protected void startPrepare() {
-        if (getGSYVideoManager().listener() != null) {
-            getGSYVideoManager().listener().onCompletion();
-        }
-        if (mVideoAllCallBack != null) {
-            Debuger.printfLog("onStartPrepared");
-            mVideoAllCallBack.onStartPrepared(mOriginUrl, mTitle, this);
-        }
-        getGSYVideoManager().setListener(this);
-        getGSYVideoManager().setPlayTag(mPlayTag);
-        getGSYVideoManager().setPlayPosition(mPlayPosition);
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        try {
-            ((Activity) getActivityContext()).getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        mBackUpPlayingBufferState = -1;
-
-        //prepare通过list初始化
-        List<String> urls = new ArrayList<>();
-        for (GSYVideoModel gsyVideoModel : mUriList) {
-            urls.add(gsyVideoModel.getUrl());
-        }
-
-        if (urls.size() == 0) {
-            Debuger.printfError("********************** urls isEmpty . Do you know why ? **********************");
-        }
-
-        ((GSYExoVideoManager) getGSYVideoManager()).prepare(urls, (mMapHeadData == null) ? new HashMap<String, String>() : mMapHeadData, mPlayPosition, mLooping, mSpeed, mExoCache, mCachePath, mOverrideExtension);
-
-        setStateAndUi(CURRENT_STATE_PREPAREING);
+    protected void prepareSource(GSYVideoViewBridge manager, Map<String, String> headers) {
+        List<String> urls = new ArrayList<>(mUriList.size());
+        for (GSYVideoModel video : mUriList) urls.add(video.getUrl());
+        ((GSYExoVideoManager) manager).prepare(urls, headers, mPlayPosition, mLooping,
+            mSpeed, mExoCache, mCachePath, mOverrideExtension);
     }
-
 
     /**
      * 显示wifi确定框，如需要自定义继承重写即可
@@ -224,90 +194,12 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
 
     @Override
     public void onStopTrackingTouch(SeekBar seekBar) {
-        if (mVideoAllCallBack != null && isCurrentMediaListener()) {
-            if (isIfCurrentIsFullscreen()) {
-                Debuger.printfLog("onClickSeekbarFullscreen");
-                mVideoAllCallBack.onClickSeekbarFullscreen(mOriginUrl, mTitle, this);
-            } else {
-                Debuger.printfLog("onClickSeekbar");
-                mVideoAllCallBack.onClickSeekbar(mOriginUrl, mTitle, this);
-            }
+        if (isCurrentMediaListener() && mHadPlay && !isInPlayingState()) {
+            setStateAndUi(CURRENT_STATE_PLAYING);
+            addTextureView();
         }
-        if (getGSYVideoManager() != null && mHadPlay) {
-            /**增加这个可以实现拖动后重新播放*/
-            if (!isInPlayingState()) {
-                setStateAndUi(CURRENT_STATE_PLAYING);
-                addTextureView();
-            }
-            try {
-                long time = seekBar.getProgress() * getDuration() / 100;
-                getGSYVideoManager().seekTo(time);
-            } catch (Exception e) {
-                Debuger.printfWarning(e.toString());
-            }
-        }
-        mHadSeekTouch = false;
+        super.onStopTrackingTouch(seekBar);
     }
-
-    @Override
-    public void onAutoCompletion() {
-        setStateAndUi(CURRENT_STATE_AUTO_COMPLETE);
-
-        mSaveChangeViewTIme = 0;
-        mCurrentPosition = 0;
-
-        if (mTextureViewContainer.getChildCount() > 0) {
-            mTextureViewContainer.removeAllViews();
-        }
-
-        if (!mIfCurrentIsFullscreen) getGSYVideoManager().setLastListener(null);
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        if (mContext instanceof Activity) {
-            try {
-                ((Activity) mContext).getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-        releaseNetWorkState();
-
-        if (mVideoAllCallBack != null && isCurrentMediaListener()) {
-            Debuger.printfLog("onAutoComplete");
-            mVideoAllCallBack.onAutoComplete(mOriginUrl, mTitle, this);
-        }
-    }
-
-    @Override
-    public void onCompletion() {
-        //make me normal first
-        setStateAndUi(CURRENT_STATE_NORMAL);
-
-        mSaveChangeViewTIme = 0;
-        mCurrentPosition = 0;
-
-        if (mTextureViewContainer.getChildCount() > 0) {
-            mTextureViewContainer.removeAllViews();
-        }
-
-        if (!mIfCurrentIsFullscreen) {
-            getGSYVideoManager().setListener(null);
-            getGSYVideoManager().setLastListener(null);
-        }
-        getGSYVideoManager().setCurrentVideoHeight(0);
-        getGSYVideoManager().setCurrentVideoWidth(0);
-
-        // Audio focus is now handled by the base class GSYAudioFocusManager
-        if (mContext instanceof Activity) {
-            try {
-                ((Activity) mContext).getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-
-        releaseNetWorkState();
-    }
-
 
     /**********以下重载GSYVideoPlayer的GSYVideoViewBridge相关实现***********/
 
@@ -340,9 +232,11 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
     @Override
     public void onInfo(int what, int extra) {
         if (what == POSITION_DISCONTINUITY) {
-            int window = ((GSYExo2MediaPlayer) getGSYVideoManager().getPlayer().getMediaPlayer()).getCurrentWindowIndex();
-            mPlayPosition = window;
-            GSYVideoModel gsyVideoModel = mUriList.get(window);
+            if (extra < 0 || extra >= mUriList.size() || !isCurrentMediaListener()) return;
+            mPlayPosition = extra;
+            GSYVideoModel gsyVideoModel = mUriList.get(extra);
+            mTitle = gsyVideoModel.getTitle();
+            mOriginUrl = mUrl = gsyVideoModel.getUrl();
             if (!TextUtils.isEmpty(gsyVideoModel.getTitle())) {
                 mTitleTextView.setText(gsyVideoModel.getTitle());
             }
@@ -358,8 +252,19 @@ public class GSYExo2PlayerView extends StandardGSYVideoPlayer {
 
 
     @Override
+    public void onSurfaceSizeChanged(Surface surface, int width, int height) {
+        super.onSurfaceSizeChanged(surface, width, height);
+        if (!isCurrentMediaListener()) return;
+        if (surface != null && width > 0 && height > 0
+                && mTextureView != null && mTextureView.getShowView() instanceof SurfaceView) {
+            ((GSYExoVideoManager) getGSYVideoManager()).setDisplayNew((SurfaceView) mTextureView.getShowView());
+        }
+    }
+
+    @Override
     protected void setDisplay(Surface surface) {
-        if (surface != null && mTextureView.getShowView() instanceof SurfaceView) {
+        if (!isCurrentMediaListener()) return;
+        if (surface != null && mTextureView != null && mTextureView.getShowView() instanceof SurfaceView) {
             SurfaceView surfaceView = ((SurfaceView) mTextureView.getShowView());
             ((GSYExoVideoManager) getGSYVideoManager()).setDisplayNew(surfaceView);
         } else if (surface != null) {

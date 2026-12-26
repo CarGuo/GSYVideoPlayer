@@ -132,8 +132,6 @@ public class ListVideoUtil {
             smallVideoToNormal();
         }
 
-        this.url = url;
-
         gsyVideoPlayer.release();
 
         gsyVideoPlayer.setLooping(isLoop);
@@ -144,7 +142,11 @@ public class ListVideoUtil {
 
         gsyVideoPlayer.setNeedLockFull(needLockFull);
 
-        gsyVideoPlayer.setUp(url, true, cachePath, mapHeadData, mTitle);
+        // 16.0.0: 旧列表入口同样只消费一次请求头，拒绝切源时不启动旧地址。
+        Map<String, String> headers = mapHeadData;
+        mapHeadData = null;
+        if (!gsyVideoPlayer.setUp(url, true, cachePath, headers, mTitle)) return;
+        this.url = url;
 
         if(!TextUtils.isEmpty(mTitle)) {
             gsyVideoPlayer.getTitleTextView().setText(mTitle);
@@ -598,7 +600,7 @@ public class ListVideoUtil {
     }
 
     public void setMapHeadData(Map<String, String> mapHeadData) {
-        this.mapHeadData = mapHeadData;
+        this.mapHeadData = mapHeadData == null ? null : new java.util.HashMap<>(mapHeadData);
     }
 
     /**

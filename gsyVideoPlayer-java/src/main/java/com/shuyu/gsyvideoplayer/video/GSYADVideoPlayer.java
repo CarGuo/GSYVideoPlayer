@@ -110,6 +110,9 @@ public class GSYADVideoPlayer extends StandardGSYVideoPlayer {
     @Override
     protected void updateStartImage() {
         if (mStartButton != null) {
+            // 16.0.0: the ad overlay accepts a start click only when retrying.
+            mStartButton.setImportantForAccessibility(mCurrentState == CURRENT_STATE_ERROR
+                ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             if (mStartButton instanceof ImageView) {
                 ImageView imageView = (ImageView) mStartButton;
                 if (mCurrentState == CURRENT_STATE_PLAYING) {
@@ -186,7 +189,8 @@ public class GSYADVideoPlayer extends StandardGSYVideoPlayer {
         if (mADTime != null && currentTime > 0) {
             long totalSeconds = totalTime / 1000;
             long currentSeconds = currentTime / 1000;
-            mADTime.setText("" + (totalSeconds - currentSeconds));
+            mADTime.setText(getResources().getString(
+                R.string.gsy_player_ad_seconds, Math.max(0L, totalSeconds - currentSeconds)));
         }
     }
 

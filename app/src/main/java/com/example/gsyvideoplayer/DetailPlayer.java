@@ -8,7 +8,9 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.net.Uri;
-import android.os.Build;
+import android.app.PictureInPictureParams;
+import android.content.pm.PackageManager;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.ImageView;
@@ -19,19 +21,13 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.media3.common.C;
-import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
-import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.SeekParameters;
-import androidx.media3.exoplayer.source.TrackGroupArray;
-import androidx.media3.exoplayer.trackselection.MappingTrackSelector;
 import androidx.media3.exoplayer.trackselection.TrackSelector;
-import androidx.media3.extractor.mp4.Track;
 
 import com.example.gsyvideoplayer.databinding.ActivityDetailPlayerBinding;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
-import com.google.common.collect.ImmutableList;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder;
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
@@ -123,8 +119,9 @@ public class DetailPlayer extends AppCompatActivity {
 //        GSYVideoManager.instance().setPlayerInitSuccessListener(new IPlayerInitSuccessListener() {
 //            @Override
 //            public void onPlayerInitSuccess(IMediaPlayer player, GSYModel model) {
-//                if (player instanceof IjkMediaPlayer) {
-//                    IjkMediaPlayer ijkMediaPlayer = ((IjkMediaPlayer)player);
+//                IMediaPlayer engine = IPlayerInitSuccessListener.unwrap(player);
+//                if (engine instanceof IjkMediaPlayer) {
+//                    IjkMediaPlayer ijkMediaPlayer = (IjkMediaPlayer) engine;
 //                    ijkMediaPlayer.setOnTimedTextListener(new IMediaPlayer.OnTimedTextListener() {
 //                        @Override
 //                        public void onTimedText(IMediaPlayer mp, IjkTimedText text) {
@@ -176,7 +173,6 @@ public class DetailPlayer extends AppCompatActivity {
 
         Map<String, String> header = new HashMap<>();
         header.put("ee", "33");
-        header.put("allowCrossProtocolRedirects", "true");
         header.put("User-Agent", "GSY");
         GSYVideoOptionBuilder gsyVideoOption = new GSYVideoOptionBuilder();
         gsyVideoOption.setThumbImageView(imageView).setIsTouchWiget(true).setRotateViewAuto(false)
@@ -205,42 +201,9 @@ public class DetailPlayer extends AppCompatActivity {
 
 
                     //设置 seek 的临近帧。
-                    if (binding.detailPlayer.getGSYVideoManager().getPlayer() instanceof Exo2PlayerManager) {
-                        ((Exo2PlayerManager) binding.detailPlayer.getGSYVideoManager().getPlayer()).setSeekParameter(SeekParameters.NEXT_SYNC);
-                        Debuger.printfError("***** setSeekParameter **** ");
-                    }
-
-
-                    if (binding.detailPlayer.getGSYVideoManager().getPlayer() instanceof Exo2PlayerManager) {
-                        IjkExo2MediaPlayer player = ((IjkExo2MediaPlayer) binding.detailPlayer.getGSYVideoManager().getPlayer().getMediaPlayer());
-                        MappingTrackSelector.MappedTrackInfo mappedTrackInfo = player.getTrackSelector().getCurrentMappedTrackInfo();
-                        boolean hadVideo = false;
-                        if (mappedTrackInfo != null) {
-                            for (int i = 0; i < mappedTrackInfo.getRendererCount(); i++) {
-                                TrackGroupArray rendererTrackGroups = mappedTrackInfo.getTrackGroups(i);
-                                if (C.TRACK_TYPE_AUDIO == mappedTrackInfo.getRendererType(i)) { //判断是否是音轨
-                                    for (int j = 0; j < rendererTrackGroups.length; j++) {
-                                        TrackGroup trackGroup = rendererTrackGroups.get(j);
-                                        for (int k = 0; k < trackGroup.length; k++) {
-                                            Debuger.printfError("####### Audio " + trackGroup.getFormat(k).toString() + " #######");
-                                        }
-                                    }
-                                } else if (C.TRACK_TYPE_VIDEO == mappedTrackInfo.getRendererType(i)) {
-                                    for (int j = 0; j < rendererTrackGroups.length; j++) {
-                                        TrackGroup trackGroup = rendererTrackGroups.get(j);
-                                        for (int k = 0; k < trackGroup.length; k++) {
-                                            Debuger.printfError("####### Video " + trackGroup.getFormat(k).toString() + " #######");
-                                        }
-                                    }
-                                    hadVideo = true;
-                                } else {
-                                    for (int j = 0; j < rendererTrackGroups.length; j++) {
-                                        TrackGroup trackGroup = rendererTrackGroups.get(j);
-                                        Debuger.printfError("####### Other " + trackGroup.getFormat(0).toString() + " #######");
-                                    }
-                                }
-                            }
-                        }
+                    IPlayerManager backend = binding.detailPlayer.getGSYVideoManager().getPlayer();
+                    if (backend instanceof Exo2PlayerManager) {
+                        ((Exo2PlayerManager) backend).setSeekParameter(SeekParameters.NEXT_SYNC);
                     }
                 }
 
@@ -442,74 +405,81 @@ public class DetailPlayer extends AppCompatActivity {
             }
         });
 
-        binding.pip.setOnClickListener(new View.OnClickListener() {
-
-            @Override
-            public void onClick(View v) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    inPipMode = true;
-                    DetailPlayer.this.enterPictureInPictureMode();
-                }
+        // 16.0.0：画中画只由按钮触发。设备无此功能或系统拒绝时，保留正常的暂停行为。
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            binding.pip.setVisibility(View.GONE);
+        }
+        binding.pip.setOnClickListener(v -> {
+            PictureInPictureParams.Builder params = new PictureInPictureParams.Builder();
+            Rect source = new Rect();
+            if (getCurPlay().getGlobalVisibleRect(source)) params.setSourceRectHint(source);
+            try {
+                inPipMode = enterPictureInPictureMode(params.build());
+            } catch (IllegalStateException | SecurityException unavailable) {
+                inPipMode = false;
             }
+            if (!inPipMode) Toast.makeText(this, R.string.demo_pip_failed, Toast.LENGTH_SHORT).show();
         });
 
-        ///exo 切换音轨
-        binding.change.setOnClickListener(new View.OnClickListener() {
-            int index = 0;
+        binding.change.setOnClickListener(view -> handleTracks(true));
+        binding.showTrack.setOnClickListener(view -> handleTracks(false));
+    }
 
-            @Override
-            public void onClick(View view) {
-                if (binding.detailPlayer.getGSYVideoManager().getPlayer() instanceof Exo2PlayerManager) {
-                    IjkExo2MediaPlayer player = ((IjkExo2MediaPlayer) binding.detailPlayer.getGSYVideoManager().getPlayer().getMediaPlayer());
-                    TrackSelector trackSelector = player.getTrackSelector();
-                    MappingTrackSelector.MappedTrackInfo mappedTrackInfo = player.getTrackSelector().getCurrentMappedTrackInfo();
-
-                    if (mappedTrackInfo != null) {
-                        for (int i = 0; i < mappedTrackInfo.getRendererCount(); i++) {
-                            TrackGroupArray rendererTrackGroups = mappedTrackInfo.getTrackGroups(i);
-                            if (C.TRACK_TYPE_AUDIO == mappedTrackInfo.getRendererType(i)) { //判断是否是音轨
-                                if (index == 0) {
-                                    index = 1;
-                                } else {
-                                    index = 0;
-                                }
-                                if (rendererTrackGroups.length <= 1) {
-                                    return;
-                                }
-                                TrackGroup trackGroup = rendererTrackGroups.get(index);
-                                TrackSelectionParameters parameters = trackSelector.getParameters().buildUpon().setForceHighestSupportedBitrate(true).setOverrideForType(new TrackSelectionOverride(trackGroup, 0)).build();
-                                trackSelector.setParameters(parameters);
-                            }
-                        }
-                    }
-                } else {
-                    Toast.makeText(DetailPlayer.this, "当前不是 Exo 内核或者未播放", Toast.LENGTH_LONG).show();
+    private void handleTracks(boolean changeAudio) {
+        GSYVideoPlayer current = getCurPlay();
+        IPlayerManager backend = current.getGSYVideoManager().getPlayer();
+        Object media = backend instanceof Exo2PlayerManager ? backend.getMediaPlayer() : null;
+        if (current.getGSYVideoManager().listener() != current || !current.isInPlayingState()
+                || !(media instanceof IjkExo2MediaPlayer)) {
+            Toast.makeText(this, R.string.demo_tracks_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        IjkExo2MediaPlayer player = (IjkExo2MediaPlayer) media;
+        Tracks tracks = player.getCurrentTracks();
+        if (changeAudio) {
+            TrackSelector selector = player.getTrackSelector();
+            TrackSelectionOverride next = nextAudio(tracks);
+            if (selector == null || next == null) {
+                Toast.makeText(this, R.string.demo_no_other_track, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            selector.setParameters(selector.getParameters().buildUpon().setOverrideForType(next).build());
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        if (tracks != null) {
+            for (Tracks.Group group : tracks.getGroups()) {
+                if (group.getType() != C.TRACK_TYPE_AUDIO && group.getType() != C.TRACK_TYPE_VIDEO) continue;
+                for (int i = 0; i < group.length; i++) {
+                    labels.add(group.getTrackFormat(i).toString());
                 }
             }
-        });
-        binding.showTrack.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (binding.detailPlayer.getGSYVideoManager().getPlayer() instanceof Exo2PlayerManager) {
-                    if (binding.detailPlayer.isInPlayingState()) {
-                        IjkExo2MediaPlayer player = ((IjkExo2MediaPlayer) binding.detailPlayer.getGSYVideoManager().getPlayer().getMediaPlayer());
-                        List<String> list = new ArrayList<>();
-                        Tracks track = player.getCurrentTracks();
-                        for (int i = 0; i < track.getGroups().size(); i++) {
-                            Tracks.Group group = track.getGroups().get(i);
-                            if (C.TRACK_TYPE_AUDIO == group.getType() || C.TRACK_TYPE_VIDEO == group.getType()) {
-                                for (int j = 0; j < group.getMediaTrackGroup().length; j++) {
-                                    list.add("- " + group.getMediaTrackGroup().getFormat(j) + "\n");
-                                }
-                            }
-                            showOption(list.toArray(new String[0]));
-                        }
-                    }
-                } else {
-                    Toast.makeText(DetailPlayer.this, "当前不是 Exo 内核或者未播放", Toast.LENGTH_LONG).show();
+        }
+        if (labels.isEmpty()) {
+            Toast.makeText(this, R.string.demo_tracks_unavailable, Toast.LENGTH_SHORT).show();
+        } else {
+            showOption(labels.toArray(new String[0]));
+        }
+    }
+
+    // 16.0.0：按当前选择循环，不复用上个视频的序号。跳过解码器不支持的轨道。
+    static TrackSelectionOverride nextAudio(Tracks tracks) {
+        if (tracks == null) return null;
+        TrackSelectionOverride first = null;
+        boolean selected = false;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (group.isTrackSelected(i)) {
+                    selected = true;
+                } else if (group.isTrackSupported(i)) {
+                    TrackSelectionOverride choice = new TrackSelectionOverride(group.getMediaTrackGroup(), i);
+                    if (selected) return choice;
+                    if (first == null) first = choice;
                 }
             }
-        });
+        }
+        return first;
     }
 
     @Override
@@ -536,9 +506,7 @@ public class DetailPlayer extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
-            // Continue playback
-        } else {
+        if (!isInPictureInPictureMode()) {
             getCurPlay().onVideoPause();
             isPause = true;
         }
@@ -577,7 +545,7 @@ public class DetailPlayer extends AppCompatActivity {
 
     private void showOption(final String[] list) {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("显示可切换轨道");
+        builder.setTitle(R.string.demo_show_tracks);
         builder.setItems(list, new DialogInterface.OnClickListener() {
             @Override
             public void onClick(DialogInterface dialogInterface, int i) {

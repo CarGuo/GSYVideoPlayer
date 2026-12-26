@@ -5,6 +5,8 @@ import com.danikula.videocache.HttpProxyCacheDebuger;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
+import java.util.ArrayList;
+import java.io.FileFilter;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,7 +19,13 @@ import java.util.concurrent.Executors;
 public abstract class LruDiskUsage implements DiskUsage {
 
 
-    private final ExecutorService workerThread = Executors.newSingleThreadExecutor();
+    private static final ExecutorService workerThread = Executors.newSingleThreadExecutor();
+
+    private FileFilter filter = File::isFile;
+
+    public void setFileFilter(FileFilter filter) {
+        this.filter = filter;
+    }
 
     @Override
     public void touch(File file) throws IOException {
@@ -26,7 +34,10 @@ public abstract class LruDiskUsage implements DiskUsage {
 
     private void touchInBackground(File file) throws IOException {
         Files.setLastModifiedNow(file);
-        List<File> files = Files.getLruListFiles(file.getParentFile());
+        List<File> files = new ArrayList<>();
+        for (File candidate : Files.getLruListFiles(file.getParentFile())) {
+            if (filter.accept(candidate)) files.add(candidate);
+        }
         trim(files);
     }
 
@@ -39,13 +50,11 @@ public abstract class LruDiskUsage implements DiskUsage {
             boolean accepted = accept(file, totalSize, totalCount);
             if (!accepted) {
                 long fileSize = file.length();
-                boolean deleted = file.delete();
+                boolean deleted = FileCache.deleteIfIdle(file);
                 if (deleted) {
                     totalCount--;
                     totalSize -= fileSize;
-                    HttpProxyCacheDebuger.printfLog("Cache file " + file + " is deleted because it exceeds cache limit");
-                } else {
-                    HttpProxyCacheDebuger.printfError("Error deleting file " + file + " for trimming cache");
+                    HttpProxyCacheDebuger.printfLog("Trimmed cache entry");
                 }
             }
         }

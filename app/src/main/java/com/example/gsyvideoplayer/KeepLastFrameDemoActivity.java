@@ -42,7 +42,7 @@ public class KeepLastFrameDemoActivity extends GSYBaseActivityDetail<KeepLastFra
         binding.replay.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                binding.status.setText("重新开始播放");
+                binding.status.setText(R.string.demo_keep_restart);
                 binding.detailPlayer.startPlayLogic();
             }
         });
@@ -84,29 +84,29 @@ public class KeepLastFrameDemoActivity extends GSYBaseActivityDetail<KeepLastFra
     @Override
     public void onPrepared(String url, Object... objects) {
         super.onPrepared(url, objects);
-        binding.status.setText("播放中");
+        binding.status.setText(R.string.demo_keep_playing);
     }
 
     @Override
     public void onClickStartIcon(String url, Object... objects) {
-        binding.status.setText("开始播放");
+        binding.status.setText(R.string.demo_keep_start);
     }
 
     @Override
     public void onAutoComplete(String url, Object... objects) {
         boolean retained = isRetainedSurface(objects);
         if (keepLastFrameWhenComplete && retained) {
-            binding.status.setText("播放完成：保留最后一帧");
+            binding.status.setText(R.string.demo_keep_done);
         } else if (keepLastFrameWhenComplete) {
-            binding.status.setText("播放完成：已开启保留，但当前渲染层没有可保留画面");
+            binding.status.setText(R.string.demo_keep_unavailable);
         } else {
-            binding.status.setText("播放完成：默认封面态");
+            binding.status.setText(R.string.demo_keep_done_cover);
         }
     }
 
     @Override
     public void onPlayError(String url, Object... objects) {
-        binding.status.setText("播放失败");
+        binding.status.setText(R.string.demo_play_failed);
     }
 
     private void resolveNormalVideoUI() {
@@ -115,8 +115,8 @@ public class KeepLastFrameDemoActivity extends GSYBaseActivityDetail<KeepLastFra
     }
 
     private void updateModeText() {
-        binding.keepToggle.setText(keepLastFrameWhenComplete ? "保留最后一帧：开" : "保留最后一帧：关");
-        binding.status.setText(keepLastFrameWhenComplete ? "当前模式：完成后保留最后一帧" : "当前模式：完成后显示封面");
+        binding.keepToggle.setText(keepLastFrameWhenComplete ? R.string.demo_keep_enabled : R.string.demo_keep_disabled);
+        binding.status.setText(keepLastFrameWhenComplete ? R.string.demo_keep_status : R.string.demo_keep_cover);
     }
 
     private boolean isRetainedSurface(Object... objects) {

@@ -20,7 +20,7 @@ final class GSYIjkMediaCodecSelector implements IjkMediaPlayer.OnMediaCodecSelec
         return Api29.select(mime);
     }
 
-    @android.annotation.TargetApi(29)
+    @androidx.annotation.RequiresApi(29)
     private static final class Api29 {
         static String select(String mime) {
         try {

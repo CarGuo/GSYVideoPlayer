@@ -55,6 +55,9 @@ public class ViewPagerDemoActivity extends AppCompatActivity {
                                 recyclerItemNormalHolder.getPlayer().post(new Runnable() {
                                     @Override
                                     public void run() {
+                                        if (isFinishing() || isDestroyed() || binding.viewPager2.getCurrentItem() != position
+                                                || recyclerItemNormalHolder.getBindingAdapterPosition() != position
+                                                || !recyclerItemNormalHolder.getPlayer().isInPlayingState()) return;
                                         GSYVideoManager.instance().setDisplay(recyclerItemNormalHolder.getPlayer().getCurrentSurface());
                                     }
                                 });
@@ -102,7 +105,6 @@ public class ViewPagerDemoActivity extends AppCompatActivity {
             VideoModel videoModel = new VideoModel();
             dataList.add(videoModel);
         }
-        if (viewPagerAdapter != null) viewPagerAdapter.notifyDataSetChanged();
     }
 
 
@@ -110,6 +112,7 @@ public class ViewPagerDemoActivity extends AppCompatActivity {
         binding.viewPager2.postDelayed(new Runnable() {
             @Override
             public void run() {
+                if (isFinishing() || isDestroyed() || binding.viewPager2.getCurrentItem() != position) return;
                 RecyclerView.ViewHolder viewHolder = ((RecyclerView) binding.viewPager2.getChildAt(0)).findViewHolderForAdapterPosition(position);
                 if (viewHolder != null) {
                     RecyclerItemPlayNormalHolder recyclerItemNormalHolder = (RecyclerItemPlayNormalHolder) viewHolder;

@@ -1,7 +1,5 @@
 package com.example.gsyvideoplayer.listener;
 
-import android.annotation.TargetApi;
-import android.os.Build;
 import android.transition.Transition;
 
 /**
@@ -9,7 +7,6 @@ import android.transition.Transition;
  * Created by shuyu on 2016/8/15.
  */
 
-@TargetApi(Build.VERSION_CODES.KITKAT)
 public class OnTransitionListener implements Transition.TransitionListener {
 
 

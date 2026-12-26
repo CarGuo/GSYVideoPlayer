@@ -7,10 +7,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-import com.shuyu.gsyvideoplayer.GSYVideoManager
-import com.shuyu.gsyvideoplayer.compose.common.LifecycleEffect
+import com.shuyu.gsyvideoplayer.compose.common.PlayerLifecycleEffect
+import com.shuyu.gsyvideoplayer.compose.common.activeLifecyclePlayer
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer
-import androidx.lifecycle.Lifecycle
 
 /**
  * AndroidView 包装模式：
@@ -65,19 +64,17 @@ fun GSYVideoPlayerView(
     )
 
     if (autoPauseResume) {
-        LifecycleEffect { event ->
-            when (event) {
-                Lifecycle.Event.ON_PAUSE -> GSYVideoManager.onPause()
-                Lifecycle.Event.ON_RESUME -> GSYVideoManager.onResume()
-                else -> Unit
-            }
-        }
+        PlayerLifecycleEffect { playerHolder[0] }
     }
-
+    val releaseOnDispose by rememberUpdatedState(autoReleaseOnDispose)
     DisposableEffect(Unit) {
         onDispose {
-            if (autoReleaseOnDispose) {
-                playerHolder[0]?.release()
+            if (releaseOnDispose) {
+                playerHolder[0]?.let { root ->
+                    val active = root.activeLifecyclePlayer()
+                    if (active !== root) active.release()
+                    root.release()
+                }
                 playerHolder[0] = null
             }
         }

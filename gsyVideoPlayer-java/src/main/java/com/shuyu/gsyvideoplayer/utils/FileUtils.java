@@ -2,10 +2,19 @@ package com.shuyu.gsyvideoplayer.utils;
 
 import android.graphics.Bitmap;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+
+import com.shuyu.gsyvideoplayer.listener.GSYVideoShotSaveListener;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.OutputStream;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class FileUtils {
 
@@ -62,48 +71,66 @@ public class FileUtils {
         saveBitmapToFile(bitmap, file);
     }
 
-    public static boolean saveBitmapToFile(Bitmap bitmap, File file) {
-        if (bitmap == null) {
-            return false;
-        }
-        if (file == null) {
-            if (!bitmap.isRecycled()) {
-                bitmap.recycle();
-            }
-            return false;
-        }
-        boolean success = false;
+    // Post-15.0.0 / R04: the destination belongs to the caller until the final rename.
+    interface Writer {
+        boolean write(OutputStream out) throws IOException;
+    }
+
+    static boolean writeAtomically(File file, Writer writer) {
+        if (file == null) return false;
+        File staging = null;
         try {
-            File parentFile = file.getParentFile();
-            if (parentFile != null && !parentFile.exists() && !parentFile.mkdirs()) {
-                return false;
+            File directory = file.getAbsoluteFile().getParentFile();
+            if (directory == null || (!directory.isDirectory() && !directory.mkdirs()
+                    && !directory.isDirectory()) || file.isDirectory()) return false;
+            staging = File.createTempFile(".gsy-", ".part", directory);
+            try (FileOutputStream stream = new FileOutputStream(staging)) {
+                if (!writer.write(stream)) return false;
+                stream.flush();
+                stream.getFD().sync();
             }
-            OutputStream outputStream = null;
-            try {
-                outputStream = new FileOutputStream(file);
-                success = bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream);
-                outputStream.flush();
-                return success;
-            } finally {
-                if (outputStream != null) {
-                    outputStream.close();
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
+            // Same-directory rename replaces the old inode atomically on Android.
+            if (staging.length() == 0 || !staging.renameTo(file)) return false;
+            staging = null;
+            return true;
+        } catch (IOException | RuntimeException failure) {
             return false;
         } finally {
-            if (!bitmap.isRecycled()) {
-                bitmap.recycle();
-            }
-            if (!success && file.exists()) {
-                try {
-                    file.delete();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-            }
+            if (staging != null && staging.exists()) staging.delete();
         }
     }
 
+    public static boolean saveBitmapToFile(Bitmap bitmap, File file) {
+        if (bitmap == null || bitmap.isRecycled()) return false;
+        try {
+            return writeAtomically(file, out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 100, out));
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    // Post-15.0.0 / 16.0.0 / R05: at most one encoding plus one queued frame. Never run JPEG on UI/GL.
+    // corePoolSize=1 with allowCoreThreadTimeOut avoids rejecting the 2nd task before worker 1 starts.
+    private static final ThreadPoolExecutor SHOT_WRITER = new ThreadPoolExecutor(
+            1, 1, 20, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1),
+            task -> new Thread(task, "GSY-FrameWriter"));
+    static {
+        SHOT_WRITER.allowCoreThreadTimeOut(true);
+    }
+
+    public static void saveFrameAsync(Bitmap bitmap, File file, GSYVideoShotSaveListener listener) {
+        Handler main = new Handler(Looper.getMainLooper());
+        if (bitmap != null) {
+            try {
+                SHOT_WRITER.execute(() -> {
+                    boolean saved = saveBitmapToFile(bitmap, file);
+                    if (listener != null) main.post(() -> listener.result(saved, file));
+                });
+                return;
+            } catch (RejectedExecutionException busy) {
+                bitmap.recycle();
+            }
+        }
+        if (listener != null) main.post(() -> listener.result(false, file));
+    }
 }

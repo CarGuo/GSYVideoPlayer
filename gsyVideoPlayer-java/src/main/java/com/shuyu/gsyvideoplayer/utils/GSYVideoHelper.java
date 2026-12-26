@@ -431,7 +431,10 @@ public class GSYVideoHelper {
             throw new NullPointerException("mVideoOptionBuilder can't be null");
         }
 
+        // 16.0.0: Builder 拒绝本次请求时，不能重新启动上一个列表项。
+        long revision = mGsyVideoPlayer.getSourceRevision();
         mVideoOptionBuilder.build(mGsyVideoPlayer);
+        if (mGsyVideoPlayer.getSourceRevision() == revision) return;
 
         //增加title
         if (mGsyVideoPlayer.getTitleTextView() != null) {

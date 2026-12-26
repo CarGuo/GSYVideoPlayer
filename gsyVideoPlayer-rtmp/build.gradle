@@ -4,5 +4,5 @@ apply from: "$rootDir/gradle/publish.gradle"
 apply from: "$rootDir/gradle/maven-central-publish.gradle"
 
 android {
-    namespace 'io.antmedia.rtmp_client'
+    namespace = 'io.antmedia.rtmp_client'
 }

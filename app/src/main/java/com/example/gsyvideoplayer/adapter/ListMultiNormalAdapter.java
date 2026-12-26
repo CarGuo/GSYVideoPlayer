@@ -61,7 +61,7 @@ public class ListMultiNormalAdapter extends BaseAdapter {
         final ViewHolder holder;
         if (convertView == null) {
             holder = new ViewHolder();
-            convertView = inflater.inflate(R.layout.list_video_item_mutli, null);
+            convertView = inflater.inflate(R.layout.list_video_item_mutli, parent, false);
             holder.gsyVideoPlayer = (MultiSampleVideo) convertView.findViewById(R.id.video_item_player);
             convertView.setTag(holder);
         } else {

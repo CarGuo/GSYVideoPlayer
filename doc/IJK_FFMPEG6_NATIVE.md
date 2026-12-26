@@ -1,6 +1,6 @@
-# v15.0.0 IJK / FFmpeg 6 native bundle
+# v16.0.0 IJK / FFmpeg 6 native bundle
 
-The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4) and OpenSSL 3.5.10 (`938b2b47eb2a7c2d12fd0f23aa14b560249883ca`). The [pinned IJK build lane](https://github.com/CarGuo/ijkplayer/blob/5b95c0d76ea3ee571babf00fa019b529f062ddf3/doc/FFMPEG6.md) records toolchains, dependency pins and source instructions.
+The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://github.com/CarGuo/FFmpeg/commit/7b4aad19e204f16200e23756e6a3fa9d1b3097d4) and OpenSSL 3.5.10 (`938b2b47eb2a7c2d12fd0f23aa14b560249883ca`). Apply the [three GSY source patches](../third_party/gsy-ijk/README.md) on top of these revisions to build the 16.0.0 binaries. The [pinned IJK build lane](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/doc/FFMPEG6.md) records toolchains, dependency pins and source instructions.
 
 - `arm64-v8a` and `x86_64`: 16 KiB ELF page layout. The consuming APK/AAB must also be packaged for 16 KiB.
 - `armeabi-v7a`: retains its 4 KiB layout. Legacy `armeabi` and `x86`, RTMP, and other player backends are unchanged.
@@ -10,8 +10,12 @@ The three Android ABIs use [FFmpeg n6.1.7 with IJK integration patches](https://
 
 ## Source and upgrade notes
 
-- [FFmpeg #1](https://github.com/CarGuo/FFmpeg/pull/1) and [IJK #7](https://github.com/CarGuo/ijkplayer/pull/7) introduced the FFmpeg 6 builds used in [GSY #4278](https://github.com/CarGuo/GSYVideoPlayer/pull/4278). The previous v15.0.0 libraries come from [GSY #4279](https://github.com/CarGuo/GSYVideoPlayer/pull/4279), after [FFmpeg #2](https://github.com/CarGuo/FFmpeg/pull/2) restored initial RTSP redirects and [IJK #9](https://github.com/CarGuo/ijkplayer/pull/9) restored local symbol binding and static OpenSSL settings. Rebuild using the [pinned toolchains](BUILD_SO_EN.md).
-- The source includes [#4273](https://github.com/CarGuo/GSYVideoPlayer/pull/4273) for AudioTrack reopening and [#4275](https://github.com/CarGuo/GSYVideoPlayer/pull/4275) for small SoundTouch timestamp differences. No extra patch is needed. The portable integer-sample energy calculation described in [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) was corrected in [IJK #10](https://github.com/CarGuo/ijkplayer/pull/10). This bundle is rebuilt from IJK `5b95c0d76ea3ee571babf00fa019b529f062ddf3` with the same FFmpeg and OpenSSL source pins.
+- The 15.0.0 base is [GSY #4279](https://github.com/CarGuo/GSYVideoPlayer/pull/4279), including [initial RTSP redirects](https://github.com/CarGuo/FFmpeg/pull/2), [local symbol binding and static OpenSSL](https://github.com/CarGuo/ijkplayer/pull/9). See [build instructions](BUILD_SO_EN.md) for the patched 16.0.0 build.
+- The [IJK patch](../third_party/gsy-ijk/patches/ijk.patch) uses a validated playback head and queued audio to reduce unnecessary delays at the end of a loop. A terminal HTTP read error must reach the host without restarting a looping stream. A successful explicit seek can resume reading.
+- The [FFmpeg patch](../third_party/gsy-ijk/patches/ffmpeg.patch) distinguishes a clean end from a truncated response. With `ijkhttphook:`, automatic recovery needs a stable final URL, a strong ETag, consistent size and a valid range response at the interrupted byte. Ordinary seeks can still work on untagged media. A chunked response can be replayed after a clean end. A 206 with an unknown total can supply the requested range without granting automatic recovery. Compressed streams can be fully reread from zero. Use `ijkhttphook:` only with a repeatable source. The GSY manager allows one eligible callback retry per player and defers to explicit FFmpeg reconnect options. Connection failures and read interruptions have separate retry policies.
+- Direct HTTP keeps automatic retries disabled by default. When a host enables `reconnect=1` for a known-size, seekable resource, a nonzero resume guards an existing strong ETag against changed, missing or weak validators. Without an original strong ETag, direct HTTP retains its previous behavior and cannot establish entity identity.
+- The [SoundTouch patch](../third_party/gsy-ijk/patches/soundtouch.patch) addresses integer overflow in the correlation and energy calculations tracked in [#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280). This is separate from the earlier [AudioTrack reopen](https://github.com/CarGuo/GSYVideoPlayer/pull/4273) and [timestamp](https://github.com/CarGuo/GSYVideoPlayer/pull/4275) fixes.
+- [GSY #4281](https://github.com/CarGuo/GSYVideoPlayer/pull/4281) integrated the window energy fix from [IJK #10](https://github.com/CarGuo/ijkplayer/pull/10) at `5b95c0d76ea3ee571babf00fa019b529f062ddf3`. The 16.0.0 build applies the consolidated SoundTouch patch to the pinned base above. It uses a signed 64-bit delta when window energy decreases and recomputes the full window for odd channel counts.
 - Keep the default `find_stream_info=1` for MP4/MOV rotation. Give extensionless HLS playlists the correct [MIME type](DECODERS_EN.md#hls-playlists-without-a-filename-extension).
 - The [async protocol warning](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/ijkutils.c#L78-L79) still mentions FFmpeg 5.1. Identify FFmpeg by `av_version_info()` and verify the shipped files against the hashes below.
 
@@ -21,19 +25,23 @@ The standalone and `ex_so` copies have identical SHA-256 hashes.
 
 | ABI | File | SHA-256 |
 | --- | --- | --- |
-| `arm64-v8a` | `libijkffmpeg.so` | `31fa24a6ac7720f2297af6e973a9610a6f19a3852d54ff1cfea1138697185195` |
-| `arm64-v8a` | `libijkplayer.so` | `75b6eb96525a606f7063b477524860ac1077f38a1ef6ecdc66e002f74a62603e` |
-| `arm64-v8a` | `libijksdl.so` | `acb3f8e57c4c79d6b7cef0702bdd272260c81c0cd4d5afdbba8c6b62f57d688c` |
-| `armeabi-v7a` | `libijkffmpeg.so` | `a15e10f2d0c362ffb97b3881a04af28fa927807886169392202c3298af5546d1` |
-| `armeabi-v7a` | `libijkplayer.so` | `d54c0ee2d52696f1c945d49bacc3144cd3b28a6de480d34a8496eea424e66ba4` |
-| `armeabi-v7a` | `libijksdl.so` | `bde4068b2475ed3a1eceb91ff9fdfd686bc7985d82e8b922c0c0f2d9ac1cfb53` |
-| `x86_64` | `libijkffmpeg.so` | `ff76eb1c82e325d6a9f4f72e8cc291f41c55aa6e2551286824c826bd28c478b5` |
-| `x86_64` | `libijkplayer.so` | `b34596cb9f0d810cd92ac739a672c8743729f7b36b881f692e71c608d625468c` |
-| `x86_64` | `libijksdl.so` | `8c7145e987e4778c2b1b86221f8da6c64ea23c8cd55bbdb4c4c188642dea6db8` |
+| `arm64-v8a` | `libijkffmpeg.so` | `00b61f14a2e0032d7ceba593aadc5069e8f01633c91bee25b820f89ff37f53e6` |
+| `arm64-v8a` | `libijkplayer.so` | `098fcb0706d3742c6d216052999f3d25bc954eade07d30c7169c6d69aa5f0ae3` |
+| `arm64-v8a` | `libijksdl.so` | `b5532c44f9da7e3b96dd79c272109a11cf954287be77e5bcfb47f312d5d67b9b` |
+| `armeabi-v7a` | `libijkffmpeg.so` | `306559c2d30ce26f104c70f051f24e102141a5f21f5786f34d45ae1de2fd3dee` |
+| `armeabi-v7a` | `libijkplayer.so` | `0d9a0f99db4d43d7aec0de82c7bfd1333b8f0079acdf7300d377ada5e6c36ecd` |
+| `armeabi-v7a` | `libijksdl.so` | `713a1f01b25f810642aa0d185d32f56e6e1830b181cc0bc6e5ce37e049cfb4ea` |
+| `x86_64` | `libijkffmpeg.so` | `9b8fdc91bb35c4c1ccb6d05c0f8bb657a4eaac372263c38ce352c76077a22c1a` |
+| `x86_64` | `libijkplayer.so` | `44ef4d854fd99f25048de777a25e4aa3ba66036899ea577414f81e69f0d69bc5` |
+| `x86_64` | `libijksdl.so` | `3ea2a589cbd21862e2f3d916a3e7ae30f34210ff74c571bbfd51dbd8943713e1` |
 
-## Previous v15.0.0 verification on 2026-12-16
+## 16.0.0 verification
 
-The GSY demo used a separate debug application ID and test-only fixtures on a Redmi M2104K10AC running Android 13 (API 33, 4 KiB pages). Each run checked process bitness and exercised `GSYVideoBaseManager` with the pre-#4280 native files from GSY #4279. Both ABIs also passed independent CA loading with the actual FFmpeg library.
+The three ABI sets have the same dynamic exports and dependencies as the 15.0.0 set. Strong imports resolved against their dependencies and Android API 21 (64-bit) or API 16 (ARMv7) stubs. An arm64 PLP110 with 4 KiB pages passed ten AVIO read and seek checks, including fixed-length and chunked transfers with and without validators and both types of unknown-length response. The device loaded the new FFmpeg library and its trusted test CA. HTTPS read the full fixture, rejected truncation and sent no HTTP requests with the wrong CA or hostname. See [device tests](../tests/r8-consumer/DEVICE.md) and [validation scope](DEVELOPMENT_EN.md). The previous 16 KiB cloud runs used earlier binaries.
+
+## Historical verification of 15.0.0 on 2026-12-16
+
+The GSY demo used a separate debug application ID and test-only fixtures on a Redmi M2104K10AC running Android 13 (API 33, 4 KiB pages). Each run checked process bitness and exercised `GSYVideoBaseManager` with the [15.0.0 binaries](https://github.com/CarGuo/GSYVideoPlayer/blob/v15.0.0/doc/IJK_FFMPEG6_NATIVE.md). Both ABIs also passed independent CA loading with the actual FFmpeg library.
 
 | Device check | arm64-v8a | armeabi-v7a |
 | --- | ---: | ---: |

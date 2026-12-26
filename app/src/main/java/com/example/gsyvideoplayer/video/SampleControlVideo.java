@@ -149,7 +149,7 @@ public class SampleControlVideo extends StandardGSYVideoPlayer {
                 Matrix transform = new Matrix();
                 transform.setScale(-1, 1, mTextureView.getWidth() / 2, 0);
                 mTextureView.setTransform(transform);
-                mChangeTransform.setText("左右镜像");
+                mChangeTransform.setText(R.string.demo_mirror_lr);
                 mTextureView.invalidate();
             }
             break;
@@ -157,7 +157,7 @@ public class SampleControlVideo extends StandardGSYVideoPlayer {
                 Matrix transform = new Matrix();
                 transform.setScale(1, -1, 0, mTextureView.getHeight() / 2);
                 mTextureView.setTransform(transform);
-                mChangeTransform.setText("上下镜像");
+                mChangeTransform.setText(R.string.demo_mirror_ud);
                 mTextureView.invalidate();
             }
             break;
@@ -165,7 +165,7 @@ public class SampleControlVideo extends StandardGSYVideoPlayer {
                 Matrix transform = new Matrix();
                 transform.setScale(1, 1, mTextureView.getWidth() / 2, 0);
                 mTextureView.setTransform(transform);
-                mChangeTransform.setText("旋转镜像");
+                mChangeTransform.setText(R.string.demo_mirror_rotate);
                 mTextureView.invalidate();
             }
             break;
@@ -241,19 +241,19 @@ public class SampleControlVideo extends StandardGSYVideoPlayer {
             return;
         }
         if (mType == 1) {
-            mMoreScale.setText("16:9");
+            mMoreScale.setText(R.string.demo_ratio_wide);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_16_9);
         } else if (mType == 2) {
-            mMoreScale.setText("4:3");
+            mMoreScale.setText(R.string.demo_ratio_standard);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_4_3);
         } else if (mType == 3) {
-            mMoreScale.setText("全屏");
+            mMoreScale.setText(R.string.demo_ratio_full);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_FULL);
         } else if (mType == 4) {
-            mMoreScale.setText("拉伸全屏");
+            mMoreScale.setText(R.string.demo_ratio_stretch);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_MATCH_FULL);
         } else if (mType == 0) {
-            mMoreScale.setText("默认比例");
+            mMoreScale.setText(R.string.demo_ratio_default);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_DEFAULT);
         }
         changeTextureViewShowType();

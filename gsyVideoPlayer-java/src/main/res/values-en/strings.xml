@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tips_not_wifi">Playing this video will use mobile data. Continue?</string>
+    <string name="tips_not_wifi_confirm">Continue</string>
+    <string name="no_net">No network connection</string>
+    <string name="tips_not_wifi_cancel">Stop</string>
+    <string name="no_url">Invalid video URL</string>
+    <string name="jump_ad">Skip</string>
+
+    <string name="gsy_player_play">Play</string>
+    <string name="gsy_player_pause">Pause</string>
+    <string name="gsy_player_replay">Replay</string>
+    <string name="gsy_player_retry">Retry playback</string>
+    <string name="gsy_player_fullscreen">Enter fullscreen</string>
+    <string name="gsy_player_exit_fullscreen">Exit fullscreen</string>
+    <string name="gsy_player_lock">Lock screen</string>
+    <string name="gsy_player_unlock">Unlock screen</string>
+    <string name="gsy_player_back">Back</string>
+    <string name="gsy_player_close_small">Close mini player</string>
+    <string name="gsy_player_seek">Playback position</string>
+    <string name="gsy_player_forward">Seek forward</string>
+    <string name="gsy_player_backward">Seek backward</string>
+    <string name="gsy_player_volume">Volume</string>
+    <string name="gsy_player_brightness">Brightness</string>
+    <string name="gsy_player_brightness_percent">%1$d%%</string>
+    <string name="gsy_player_total_time">\u0020/\u0020%1$s</string>
+    <string name="gsy_player_ad_seconds">%1$d</string>
+    <string name="gsy_player_loading">Loading video</string>
+</resources>

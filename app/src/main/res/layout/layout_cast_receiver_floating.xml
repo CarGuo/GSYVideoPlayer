@@ -22,6 +22,6 @@
         android:paddingBottom="2dp"
         android:text="@string/cast_receiver_floating_badge"
         android:textColor="#FFFFFFFF"
-        android:textSize="10sp" />
+        android:textSize="12sp" />
 
 </FrameLayout>

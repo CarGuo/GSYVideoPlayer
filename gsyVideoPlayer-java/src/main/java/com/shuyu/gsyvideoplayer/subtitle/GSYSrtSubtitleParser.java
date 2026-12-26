@@ -52,6 +52,9 @@ public class GSYSrtSubtitleParser implements GSYSubtitleParser {
             builder.append(lines[i].trim());
         }
         if (builder.length() > 0) {
+            if (cues.size() >= GSYSubtitleLoader.MAX_CUES) {
+                throw new IllegalArgumentException("Subtitle cue limit exceeded");
+            }
             cues.add(new GSYSubtitleCue(start, end, builder.toString()));
         }
     }

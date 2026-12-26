@@ -55,9 +55,9 @@ public MyVideoPlayer(Context c, Boolean fullFlag) { super(c, fullFlag); }
 public MyVideoPlayer(Context c, AttributeSet a) { super(c, a); }
 ```
 
-R8 侧已在 [proguard-rules.pro](../../app/proguard-rules.pro) 保留：
+R8 侧已在 [consumer-rules.pro](../../gsyVideoPlayer-java/consumer-rules.pro) 保留：
 ```
--keep class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer {
+-keepclassmembers,allowoptimization class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer {
     public <init>(android.content.Context);
     public <init>(android.content.Context, java.lang.Boolean);
 }
@@ -98,11 +98,18 @@ R8 侧已在 [proguard-rules.pro](../../app/proguard-rules.pro) 保留：
 
 ## 多状态视图（loading / error / paywall）
 
-在 `changeUiToError()` 与 `changeUiToPreparingShow()` 里 `setVisibility` 自定义 View；也可以在 `onVideoAllCallBack.onPlayError` 中显式 `showErrorLayer()`。
+在 `changeUiToError()` 与 `changeUiToPreparingShow()` 里 `setVisibility` 自定义 View；也可以在 `VideoAllCallBack.onPlayError` 中显式 `showErrorLayer()`。
 
 ## 常见坑
 
 - 忘写 `Boolean` 构造器 → 全屏切换 `IllegalArgumentException` 或直接 crash（反射失败）。
-- 自定义 `layout` 缺 id → 默认功能沉默失效，问题不易定位。建议基于 `layout_standard_video_player.xml` 复制修改。
+- 自定义 `layout` 缺 id → 默认功能沉默失效，问题不易定位。建议基于 `video_layout_standard.xml` 复制修改。
 - 全屏组件和非全屏组件类型不同 → 用 `getCurrentPlayer()` 获取"当前活跃 player"，别缓存 `this`。
 - 释放时机：`onDestroy` 里既要 `super.onBackPressed` 判断，也要 `GSYVideoManager.releaseAllVideos()`。
+
+
+## 16.0.0 自定义子类契约
+
+- 自定义 `GSYVideoView` 请重写 `prepareSource(GSYVideoViewBridge, Map)` 而非 `startPrepare()`。
+- 自定义 `IjkExo2MediaPlayer` 请重写 `createTrackSelector()` / `bindMediaSource(ExoPlayer)` 而非 `prepareAsyncInternal()`。
+- 自定义 `GSYVideoBaseManager` 请使用 `setDisplayOutput`、`executePlayerCommand`、`postSourceEvent`，并确保 `HANDLER_PREPARE` 传入 `GSYModel`。

@@ -56,7 +56,6 @@ public class SubtitleDetailPlayer extends AppCompatActivity {
         orientationUtils.setEnable(false);
 
         Map<String, String> header = new HashMap<>();
-        header.put("allowCrossProtocolRedirects", "true");
 
         new GSYVideoOptionBuilder()
             .setThumbImageView(imageView)
@@ -120,7 +119,7 @@ public class SubtitleDetailPlayer extends AppCompatActivity {
             public void onClick(View v) {
                 subtitleEnabled = !subtitleEnabled;
                 getCurPlay().setSubtitleEnabled(subtitleEnabled);
-                binding.subtitleToggle.setText(subtitleEnabled ? "GSY SUBTITLE OFF" : "GSY SUBTITLE ON");
+                binding.subtitleToggle.setText(subtitleEnabled ? R.string.demo_subtitles_off : R.string.demo_subtitles_on);
             }
         });
 
@@ -130,7 +129,7 @@ public class SubtitleDetailPlayer extends AppCompatActivity {
                 largeSubtitle = !largeSubtitle;
                 int size = largeSubtitle ? 22 : 16;
                 getCurPlay().setSubtitleStyle(createSubtitleStyle(size));
-                binding.subtitleSize.setText(largeSubtitle ? "SUBTITLE SIZE 16" : "SUBTITLE SIZE 22");
+                binding.subtitleSize.setText(largeSubtitle ? R.string.demo_subtitle_size_small : R.string.demo_subtitle_size_default);
             }
         });
 
@@ -143,7 +142,7 @@ public class SubtitleDetailPlayer extends AppCompatActivity {
                 subtitleSourceIndex = (subtitleSourceIndex + 1) % subtitleSources.size();
                 GSYSubtitleSource source = subtitleSources.get(subtitleSourceIndex);
                 if (getCurPlay().selectSubtitle(source.getId())) {
-                    binding.subtitleSource.setText("SUBTITLE " + source.getLabel());
+                    binding.subtitleSource.setText(getString(R.string.demo_subtitle_source_value, source.getLabel()));
                 }
             }
         });

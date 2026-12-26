@@ -17,7 +17,6 @@ import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 import java.util.HashMap;
 import java.util.Map;
 
-import static com.shuyu.gsyvideoplayer.utils.CommonUtil.hideNavKey;
 
 /**
  * 多个播放的管理器
@@ -56,9 +55,9 @@ public class CustomManager extends GSYVideoBaseManager {
         View oldF = vp.findViewById(FULLSCREEN_ID);
         if (oldF != null) {
             backFrom = true;
-            hideNavKey(context);
-            if (getCustomManager(key).lastListener() != null) {
-                getCustomManager(key).lastListener().onBackFullscreen();
+            CustomManager manager = sMap.get(key);
+            if (manager != null && manager.lastListener() != null) {
+                manager.lastListener().onBackFullscreen();
             }
         }
         return backFrom;
@@ -68,10 +67,14 @@ public class CustomManager extends GSYVideoBaseManager {
      * 页面销毁了记得调用是否所有的video
      */
     public static void releaseAllVideos(String key) {
-        if (getCustomManager(key).listener() != null) {
-            getCustomManager(key).listener().onCompletion();
+        CustomManager manager = sMap.get(key);
+        if (manager != null) {
+            manager.releaseCurrentPlayback();
         }
-        getCustomManager(key).releaseMediaPlayer();
+    }
+
+    public static synchronized boolean hasCustomManager(String key) {
+        return !TextUtils.isEmpty(key) && sMap.containsKey(key);
     }
 
 

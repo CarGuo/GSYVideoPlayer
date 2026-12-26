@@ -4,20 +4,14 @@ import android.content.DialogInterface;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
-import android.widget.Button;
 import android.widget.ImageView;
-import android.widget.RelativeLayout;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.widget.NestedScrollView;
 
-import com.bumptech.glide.Glide;
-import com.example.gsyvideoplayer.databinding.ActivityEmptyBinding;
 import com.example.gsyvideoplayer.databinding.ActivityInputUrlDetailBinding;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
-import com.example.gsyvideoplayer.video.LandLayoutVideo;
 import com.example.gsyvideoplayer.view.CustomInputDialog;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder;
@@ -28,6 +22,9 @@ import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 
 public class InputUrlDetailActivity extends AppCompatActivity {
 
+    private final Runnable playRequestedVideo = () -> {
+        if (!isFinishing() && !isDestroyed() && !this.isPause) this.binding.detailPlayer.startPlayLogic();
+    };
     private boolean isPlay;
     private boolean isPause;
     private boolean cache;
@@ -125,18 +122,6 @@ public class InputUrlDetailActivity extends AppCompatActivity {
             }
         });
 
-
-
-        binding.detailPlayer.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                ImageView testImage = findViewById(R.id.test_image_view);
-                Glide.with(InputUrlDetailActivity.this.getApplicationContext())
-                        .load("https://timgsa.baidu.com/timg?image&quality=80&size=b9999_10000&sec=1525708180755&di=078af5aedf4b44268425be46bf25e407&imgtype=0&src=http%3A%2F%2Fc.hiphotos.baidu.com%2Fzhidao%2Fpic%2Fitem%2F203fb80e7bec54e78494e3a3bb389b504fc26a17.jpg")
-                        .into(testImage);
-            }
-        }, 5000);
-
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -153,6 +138,7 @@ public class InputUrlDetailActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        binding.detailPlayer.removeCallbacks(playRequestedVideo);
         getCurPlay().onVideoPause();
         super.onPause();
         isPause = true;
@@ -167,10 +153,9 @@ public class InputUrlDetailActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        binding.detailPlayer.removeCallbacks(playRequestedVideo);
+        getCurPlay().release();
         super.onDestroy();
-        if (isPlay) {
-            getCurPlay().release();
-        }
         //GSYPreViewManager.instance().releaseMediaPlayer();
         if (orientationUtils != null)
             orientationUtils.releaseListener();
@@ -201,13 +186,9 @@ public class InputUrlDetailActivity extends AppCompatActivity {
                 .setCacheWithPlay(cache)
                 .setVideoTitle("测试视频")
                 .build(binding.detailPlayer);
-        gsyVideoOptionBuilder.build(binding.detailPlayer);
-        binding.detailPlayer.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                binding.detailPlayer.startPlayLogic();
-            }
-        }, 1000);
+        // 16.0.0：只启动最新一次选择，切走页面后不能自动起播。
+        binding.detailPlayer.removeCallbacks(playRequestedVideo);
+        binding.detailPlayer.post(playRequestedVideo);
     }
 
     private void resolveNormalVideoUI() {
@@ -221,8 +202,8 @@ public class InputUrlDetailActivity extends AppCompatActivity {
         final CustomInputDialog customInputDialog = new CustomInputDialog(this);
         customInputDialog.setInput(url);
         customInputDialog.setCache(cache);
-        customInputDialog.setTitle("请输入URL");
-        customInputDialog.setButton(DialogInterface.BUTTON_POSITIVE, "确定", new CustomInputDialog.OnClickListener() {
+        customInputDialog.setTitle(getString(R.string.demo_input_url_title));
+        customInputDialog.setButton(DialogInterface.BUTTON_POSITIVE, getString(android.R.string.ok), new CustomInputDialog.OnClickListener() {
             @Override
             public void onInputChanged(String input, boolean cache) {
                 url = input;

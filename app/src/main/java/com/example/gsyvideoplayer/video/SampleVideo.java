@@ -2,12 +2,9 @@ package com.example.gsyvideoplayer.video;
 
 import android.content.Context;
 import android.graphics.Matrix;
-import android.graphics.SurfaceTexture;
-import android.os.Handler;
 import android.util.AttributeSet;
 import android.view.Surface;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -41,6 +38,7 @@ public class SampleVideo extends StandardGSYVideoPlayer {
     private TextView mChangeTransform;
 
     private List<SwitchVideoModel> mUrlList = new ArrayList<>();
+    private Object mListBinding;
 
     //记住切换数据源类型
     private int mType = 0;
@@ -172,7 +170,7 @@ public class SampleVideo extends StandardGSYVideoPlayer {
                 Matrix transform = new Matrix();
                 transform.setScale(-1, 1, mTextureView.getWidth() / 2, 0);
                 mTextureView.setTransform(transform);
-                mChangeTransform.setText("左右镜像");
+                mChangeTransform.setText(R.string.demo_mirror_lr);
                 mTextureView.invalidate();
             }
             break;
@@ -180,7 +178,7 @@ public class SampleVideo extends StandardGSYVideoPlayer {
                 Matrix transform = new Matrix();
                 transform.setScale(1, -1, 0, mTextureView.getHeight() / 2);
                 mTextureView.setTransform(transform);
-                mChangeTransform.setText("上下镜像");
+                mChangeTransform.setText(R.string.demo_mirror_ud);
                 mTextureView.invalidate();
             }
             break;
@@ -188,7 +186,7 @@ public class SampleVideo extends StandardGSYVideoPlayer {
                 Matrix transform = new Matrix();
                 transform.setScale(1, 1, mTextureView.getWidth() / 2, 0);
                 mTextureView.setTransform(transform);
-                mChangeTransform.setText("旋转镜像");
+                mChangeTransform.setText(R.string.demo_mirror_rotate);
                 mTextureView.invalidate();
             }
             break;
@@ -205,8 +203,7 @@ public class SampleVideo extends StandardGSYVideoPlayer {
      * @return
      */
     public boolean setUp(List<SwitchVideoModel> url, boolean cacheWithPlay, String title) {
-        mUrlList = url;
-        return setUp(url.get(mSourcePosition).getUrl(), cacheWithPlay, title);
+        return setUp(url, cacheWithPlay, null, title);
     }
 
     /**
@@ -219,8 +216,21 @@ public class SampleVideo extends StandardGSYVideoPlayer {
      * @return
      */
     public boolean setUp(List<SwitchVideoModel> url, boolean cacheWithPlay, File cachePath, String title) {
-        mUrlList = url;
-        return setUp(url.get(mSourcePosition).getUrl(), cacheWithPlay, cachePath, title);
+        // 16.0.0: publish choices only after the underlying source has been admitted.
+        List<SwitchVideoModel> choices = SampleVideo.snapshotSources(url);
+        if (choices.isEmpty()) {
+            clearStagedHeaders();
+            return false;
+        }
+        int selected = mSourcePosition < choices.size() ? mSourcePosition : 0;
+        SwitchVideoModel source = choices.get(selected);
+        if (!setUp(source.getUrl(), cacheWithPlay, cachePath, title)) return false;
+        mUrlList = choices;
+        mListBinding = mSourceBinding;
+        mSourcePosition = selected;
+        mTypeText = source.getName();
+        mSwitchSize.setText(mTypeText);
+        return true;
     }
 
     @Override
@@ -229,51 +239,20 @@ public class SampleVideo extends StandardGSYVideoPlayer {
     }
 
 
-    /**
-     * 全屏时将对应处理参数逻辑赋给全屏播放器
-     *
-     * @param context
-     * @param actionBar
-     * @param statusBar
-     * @return
-     */
+    // 16.0.0: clone alongside the source, before callbacks, without a second setUp on exit.
     @Override
-    public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
-        SampleVideo sampleVideo = (SampleVideo) super.startWindowFullscreen(context, actionBar, statusBar);
-        sampleVideo.mSourcePosition = mSourcePosition;
-        sampleVideo.mType = mType;
-        sampleVideo.mTransformSize = mTransformSize;
-        sampleVideo.mUrlList = mUrlList;
-        sampleVideo.mTypeText = mTypeText;
-        //sampleVideo.resolveTransform();
-        sampleVideo.resolveTypeUI();
-        //sampleVideo.resolveRotateUI();
-        //这个播放器的demo配置切换到全屏播放器
-        //这只是单纯的作为全屏播放显示，如果需要做大小屏幕切换，请记得在这里耶设置上视频全屏的需要的自定义配置
-        //比如已旋转角度之类的等等
-        //可参考super中的实现
-        return sampleVideo;
-    }
-
-    /**
-     * 推出全屏时将对应处理参数逻辑返回给非播放器
-     *
-     * @param oldF
-     * @param vp
-     * @param gsyVideoPlayer
-     */
-    @Override
-    protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
-        super.resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
-        if (gsyVideoPlayer != null) {
-            SampleVideo sampleVideo = (SampleVideo) gsyVideoPlayer;
-            mSourcePosition = sampleVideo.mSourcePosition;
-            mType = sampleVideo.mType;
-            mTransformSize = sampleVideo.mTransformSize;
-            mTypeText = sampleVideo.mTypeText;
-            setUp(mUrlList, mCache, mCachePath, mTitle);
-            resolveTypeUI();
-        }
+    protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
+        super.cloneParams(from, to);
+        SampleVideo source = (SampleVideo) from;
+        SampleVideo target = (SampleVideo) to;
+        target.mSourcePosition = source.mSourcePosition;
+        target.mType = source.mType;
+        target.mUrlList = source.mUrlList;
+        target.mListBinding = source.mListBinding;
+        target.mTypeText = source.mTypeText;
+        target.mSwitchSize.setText(source.mTypeText);
+        target.mTransformSize = source.mTransformSize;
+        target.resolveTypeUI();
     }
 
     /**
@@ -296,19 +275,19 @@ public class SampleVideo extends StandardGSYVideoPlayer {
             return;
         }
         if (mType == 1) {
-            mMoreScale.setText("16:9");
+            mMoreScale.setText(R.string.demo_ratio_wide);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_16_9);
         } else if (mType == 2) {
-            mMoreScale.setText("4:3");
+            mMoreScale.setText(R.string.demo_ratio_standard);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_4_3);
         } else if (mType == 3) {
-            mMoreScale.setText("全屏");
+            mMoreScale.setText(R.string.demo_ratio_full);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_FULL);
         } else if (mType == 4) {
-            mMoreScale.setText("拉伸全屏");
+            mMoreScale.setText(R.string.demo_ratio_stretch);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_MATCH_FULL);
         } else if (mType == 0) {
-            mMoreScale.setText("默认比例");
+            mMoreScale.setText(R.string.demo_ratio_default);
             GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_DEFAULT);
         }
         changeTextureViewShowType();
@@ -321,44 +300,49 @@ public class SampleVideo extends StandardGSYVideoPlayer {
      * 弹出切换清晰度
      */
     private void showSwitchDialog() {
-        if (!mHadPlay) {
-            return;
-        }
+        if (!mHadPlay || !isCurrentMediaListener() || mListBinding != mSourceBinding) return;
+        Object binding = mPlaybackBinding;
         SwitchVideoTypeDialog switchVideoTypeDialog = new SwitchVideoTypeDialog(getContext());
         switchVideoTypeDialog.initList(mUrlList, new SwitchVideoTypeDialog.OnListItemClickListener() {
             @Override
             public void onItemClick(int position) {
-                final String name = mUrlList.get(position).getName();
-                if (mSourcePosition != position) {
-                    if ((mCurrentState == GSYVideoPlayer.CURRENT_STATE_PLAYING
-                            || mCurrentState == GSYVideoPlayer.CURRENT_STATE_PAUSE)) {
-                        final String url = mUrlList.get(position).getUrl();
-                        onVideoPause();
-                        final long currentPosition = mCurrentPosition;
-                        getGSYVideoManager().releaseMediaPlayer();
-                        cancelProgressTimer();
-                        hideAllWidget();
-                        new Handler().postDelayed(new Runnable() {
-                            @Override
-                            public void run() {
-                                setUp(url, mCache, mCachePath, mTitle);
-                                setSeekOnStart(currentPosition);
-                                startPlayLogic();
-                                cancelProgressTimer();
-                                hideAllWidget();
-                            }
-                        }, 500);
-                        mTypeText = name;
-                        mSwitchSize.setText(name);
-                        mSourcePosition = position;
-                    }
-                } else {
-                    Toast.makeText(getContext(), "已经是 " + name, Toast.LENGTH_LONG).show();
-                }
+                if (binding != mPlaybackBinding || !isCurrentMediaListener()) return;
+                switchQuality(position);
             }
         });
         switchVideoTypeDialog.show();
     }
 
 
+    // 16.0.0: setUp owns teardown. Never release the current session before admission,
+    // and never start a delayed task that can outlive this View or take back the manager.
+    void switchQuality(int position) {
+        if (!isCurrentMediaListener() || mListBinding != mSourceBinding
+                || position < 0 || position >= mUrlList.size()
+                || (mCurrentState != CURRENT_STATE_PLAYING && mCurrentState != CURRENT_STATE_PAUSE)) return;
+        SwitchVideoModel source = mUrlList.get(position);
+        if (position == mSourcePosition) {
+            Toast.makeText(getContext(), "已经是 " + source.getName(), Toast.LENGTH_LONG).show();
+            return;
+        }
+        long current = getCurrentPositionWhenPlaying();
+        if (!setUp(source.getUrl(), mCache, mCachePath, null, mTitle)) return;
+        mListBinding = mSourceBinding;
+        mSourcePosition = position;
+        mTypeText = source.getName();
+        mSwitchSize.setText(mTypeText);
+        setSeekOnStart(current);
+        hideAllWidget();
+        startPlayLogic();
+    }
+
+    static List<SwitchVideoModel> snapshotSources(List<SwitchVideoModel> input) {
+        List<SwitchVideoModel> sources = new ArrayList<>();
+        if (input == null) return sources;
+        for (SwitchVideoModel item : input) {
+            if (item == null || android.text.TextUtils.isEmpty(item.getUrl())) return new ArrayList<>();
+            sources.add(new SwitchVideoModel(item.getName(), item.getUrl()));
+        }
+        return sources;
+    }
 }

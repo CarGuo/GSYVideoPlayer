@@ -1,8 +1,5 @@
 package com.example.gsyvideoplayer;
 
-import android.Manifest;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -28,10 +25,9 @@ import com.example.gsyvideoplayer.effect.GSYVideoGLViewCustomRender3;
 import com.example.gsyvideoplayer.effect.GSYVideoGLViewCustomRender4;
 import com.example.gsyvideoplayer.effect.PixelationEffect;
 import com.shuyu.gsyvideoplayer.render.glrender.GSYVideoGLViewMultiPassRender;
-import com.example.gsyvideoplayer.utils.CommonUtil;
+import com.example.gsyvideoplayer.utils.DemoCapture;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
 import com.shuyu.gsyvideoplayer.GSYBaseActivityDetail;
-import com.shuyu.gsyvideoplayer.listener.GSYVideoGifSaveListener;
 import com.shuyu.gsyvideoplayer.render.view.GSYVideoGLView;
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder;
 import com.shuyu.gsyvideoplayer.render.effect.AutoFixEffect;
@@ -67,25 +63,9 @@ import com.shuyu.gsyvideoplayer.render.effect.SharpnessEffect;
 import com.shuyu.gsyvideoplayer.render.effect.TemperatureEffect;
 import com.shuyu.gsyvideoplayer.render.effect.TintEffect;
 import com.shuyu.gsyvideoplayer.render.effect.VignetteEffect;
-import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.listener.LockClickListener;
-import com.shuyu.gsyvideoplayer.utils.Debuger;
-import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.GSYVideoType;
-import com.shuyu.gsyvideoplayer.utils.GifCreateHelper;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
-
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.util.Timer;
-import java.util.TimerTask;
-
-import permissions.dispatcher.NeedsPermission;
-import permissions.dispatcher.OnNeverAskAgain;
-import permissions.dispatcher.OnPermissionDenied;
-import permissions.dispatcher.OnShowRationale;
-import permissions.dispatcher.PermissionRequest;
-import permissions.dispatcher.RuntimePermissions;
 
 /**
  * 滤镜
@@ -93,7 +73,6 @@ import permissions.dispatcher.RuntimePermissions;
  * 或者参考DetailPlayer、DetailListPlayer实现
  * Created by guoshuyu on 2017/6/18.
  */
-@RuntimePermissions
 public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideoPlayer> {
 
     private static final String EXTRA_RENDER_SCENE = "render_scene";
@@ -133,11 +112,9 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
 
     private String url = DemoVideoUrls.MP4_BBB;
 
-    private Timer timer = new Timer();
-
-    private TaskLocal mTimerTask;
-
-    private TaskLocal2 mTimerTask2;
+    // 15.0.0 之后：View 操作与当前页面共用主线程，停止显示时不再投递矩阵。
+    private final Runnable rotationTask = new RotationTask();
+    private boolean rotating;
 
     private GSYVideoGLViewCustomRender mGSYVideoGLViewCustomRender;
 
@@ -147,15 +124,13 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
 
     private int percentageType = 1;
 
-    private boolean moveBitmap = false;
-
     private int renderSceneType = 0;
 
     private GSYVideoGLView.ShaderInterface initialEffectFilter = new NoEffect();
 
     private String initialEffectName = "无滤镜";
 
-    private GifCreateHelper mGifCreateHelper;
+    private DemoCapture capture;
 
     private ActivityDetailFilterBinding binding;
 
@@ -193,7 +168,7 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
 
         initVideoBuilderMode();
 
-        initGifHelper();
+        capture = new DemoCapture(this, binding.detailPlayer, binding.loadingView);
 
         updateFilterButtonState();
         updateEffectInfo(initialEffectName);
@@ -207,7 +182,6 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
                 }
             }
         });
-
 
         //自定义render需要在播放器开始播放之前，播放过程中不允许切换render
 
@@ -246,35 +220,20 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
             }
         });
 
-
         binding.jump.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                //shotImage(v);
-                //JumpUtils.gotoControl(DetailFilterActivity.this);
-                //startActivity(new Intent(DetailControlActivity.this, MainActivity.class));
-
-                DetailFilterActivityPermissionsDispatcher.shotImageWithPermissionCheck(DetailFilterActivity.this, v);
+                capture.shotImage();
             }
         });
 
         binding.changeAnima.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                //画面旋转
-                cancelTask();
-                mTimerTask = new TaskLocal();
-                timer.schedule(mTimerTask, 0, 50);
-                percentageType++;
-                if (percentageType > 4) {
-                    percentageType = 1;
-                }
-                //水印图动起来
-                //cancelTask2();
-                //mTimerTask2 = new TaskLocal2();
-                //timer.schedule(mTimerTask2, 0, 400);
-
-                //moveBitmap = !moveBitmap;
+                percentageType = percentageType % 4 + 1;
+                rotating = percentageType != 4;
+                binding.detailPlayer.removeCallbacks(rotationTask);
+                rotationTask.run();
             }
         });
 
@@ -285,18 +244,17 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
             }
         });
 
-
         binding.startGif.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                DetailFilterActivityPermissionsDispatcher.startGifWithPermissionCheck(DetailFilterActivity.this);
+                capture.startGif();
             }
         });
 
         binding.stopGif.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                stopGif();
+                capture.stopGif();
             }
         });
 
@@ -366,9 +324,9 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
         super.onDestroy();
         //恢复到原本的绘制模式
         GSYVideoType.setRenderType(backupRendType);
-        cancelTask();
-        if (mGifCreateHelper != null) {
-            mGifCreateHelper.release();
+        binding.detailPlayer.removeCallbacks(rotationTask);
+        if (capture != null) {
+            capture.release();
         }
     }
 
@@ -376,72 +334,6 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
     protected void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putInt(STATE_RENDER_SCENE, renderSceneType);
-    }
-
-    /**
-     * 视频截图
-     */
-    @NeedsPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void shotImage(final View v) {
-        //获取截图
-        binding.detailPlayer.taskShotPic(new GSYVideoShotListener() {
-            @Override
-            public void getBitmap(Bitmap bitmap) {
-                if (bitmap != null) {
-                    try {
-                        CommonUtil.saveBitmap(DetailFilterActivity.this, bitmap);
-                    } catch (FileNotFoundException e) {
-                        showToast("save fail ");
-                        e.printStackTrace();
-                        return;
-                    }
-                    showToast("save success ");
-                } else {
-                    showToast("get bitmap fail ");
-                }
-            }
-        });
-
-    }
-
-
-    private void initGifHelper() {
-        mGifCreateHelper = new GifCreateHelper(binding.detailPlayer, new GSYVideoGifSaveListener() {
-            @Override
-            public void result(boolean success, File file) {
-                binding.detailPlayer.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        binding.loadingView.setVisibility(View.GONE);
-                        Toast.makeText(binding.detailPlayer.getContext(), "创建成功", Toast.LENGTH_LONG).show();
-                    }
-                });
-            }
-
-            @Override
-            public void process(int curPosition, int total) {
-                Debuger.printfError(" current " + curPosition + " total " + total);
-            }
-        });
-    }
-
-
-    /**
-     * 开始gif截图
-     */
-    @NeedsPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void startGif() {
-        //开始缓存各个帧
-        mGifCreateHelper.startGif(new File(FileUtils.getPath()));
-
-    }
-
-    /**
-     * 生成gif
-     */
-    private void stopGif() {
-        binding.loadingView.setVisibility(View.VISIBLE);
-        mGifCreateHelper.stopGif(new File(FileUtils.getPath(), "GSY-Z-" + System.currentTimeMillis() + ".gif"));
     }
 
     /**
@@ -683,7 +575,7 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
     }
 
     private void updateEffectInfo(String filterName) {
-        binding.glEffectInfo.setText("滤镜：" + filterName + "    渲染模式：" + RENDER_SCENE_NAMES[renderSceneType]);
+        binding.glEffectInfo.setText(getString(R.string.demo_effect_value, filterName, RENDER_SCENE_NAMES[renderSceneType]));
     }
 
     private void updateFilterButtonState() {
@@ -693,56 +585,19 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
         binding.changeFilter.setAlpha(enabled ? 1f : 0.45f);
     }
 
-
-    private void cancelTask2() {
-        if (mTimerTask2 != null) {
-            mTimerTask2.cancel();
-            mTimerTask2 = null;
-        }
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (rotating) binding.detailPlayer.post(rotationTask);
     }
 
-    private void cancelTask() {
-        if (mTimerTask != null) {
-            mTimerTask.cancel();
-            mTimerTask = null;
-        }
+    @Override
+    protected void onStop() {
+        binding.detailPlayer.removeCallbacks(rotationTask);
+        super.onStop();
     }
 
-
-    /**
-     * 水印图动起来,播放前开始会崩溃哟
-     */
-    private class TaskLocal2 extends TimerTask {
-        @Override
-        public void run() {
-            float[] transform = new float[16];
-            //旋转到正常角度
-            Matrix.setRotateM(transform, 0, 180f, 0.0f, 0, 1.0f);
-            //调整大小比例
-            Matrix.scaleM(transform, 0, mCustomBitmapIconEffect.getScaleW(), mCustomBitmapIconEffect.getScaleH(), 1);
-            if (moveBitmap) {
-                //调整位置
-                Matrix.translateM(transform, 0, mCustomBitmapIconEffect.getPositionX(), mCustomBitmapIconEffect.getPositionY(), 0f);
-            } else {
-                float maxX = mCustomBitmapIconEffect.getMaxPositionX();
-                float minX = mCustomBitmapIconEffect.getMinPositionX();
-                float maxY = mCustomBitmapIconEffect.getMaxPositionY();
-                float minY = mCustomBitmapIconEffect.getMinPositionY();
-                float x = (float) Math.random() * (maxX - minX) + minX;
-                float y = (float) Math.random() * (maxY - minY) + minY;
-                //调整位置
-                Matrix.translateM(transform, 0, x, y, 0f);
-                mGSYVideoGLViewCustomRender.setCurrentMVPMatrix(transform);
-            }
-        }
-    }
-
-
-    /**
-     * 设置GLRender的VertexShader的transformMatrix
-     * 注意，这是android.opengl.Matrix
-     */
-    private class TaskLocal extends TimerTask {
+    private class RotationTask implements Runnable {
         @Override
         public void run() {
             float[] transform = new float[16];
@@ -765,6 +620,8 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
             }
             //设置渲染transform
             binding.detailPlayer.setMatrixGL(transform);
+            if (!rotating) return;
+            binding.detailPlayer.postDelayed(this, 50);
             percentage++;
             if (percentage > 100) {
                 percentage = 1;
@@ -784,42 +641,5 @@ public class DetailFilterActivity extends GSYBaseActivityDetail<StandardGSYVideo
                 Toast.makeText(DetailFilterActivity.this, tip, Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-
-    @OnShowRationale(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void showRationaleForCamera(final PermissionRequest request) {
-        new AlertDialog.Builder(this)
-            .setMessage("快给我权限")
-            .setPositiveButton("允许", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    request.proceed();
-                }
-            })
-            .setNegativeButton("拒绝", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialog, int which) {
-                    request.cancel();
-                }
-            })
-            .show();
-    }
-
-    @OnPermissionDenied(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    void showDeniedForCamera() {
-        Toast.makeText(this, "没有权限啊", Toast.LENGTH_SHORT).show();
-    }
-
-    @OnNeverAskAgain(Manifest.permission.CAMERA)
-    void showNeverAskForCamera() {
-        Toast.makeText(this, "再次授权", Toast.LENGTH_SHORT).show();
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        // NOTE: delegate the permission handling to generated method
-        DetailFilterActivityPermissionsDispatcher.onRequestPermissionsResult(this, requestCode, grantResults);
     }
 }

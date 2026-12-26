@@ -30,6 +30,15 @@ import java.io.File;
 public class GSYRenderView {
 
     protected IGSYRenderView mShowView;
+    private final Integer renderType;
+
+    public GSYRenderView() {
+        renderType = null;
+    }
+
+    public GSYRenderView(int renderType) {
+        this.renderType = renderType;
+    }
 
     /*************************RenderView function start *************************/
     public void requestLayout() {
@@ -83,9 +92,10 @@ public class GSYRenderView {
                         final MeasureHelper.MeasureFormVideoParamsListener videoParamsListener,
                         final GSYVideoGLView.ShaderInterface effect, final float[] transform,
                         final GSYVideoGLViewBaseRender customRender, int mode) {
-        if (GSYVideoType.getRenderType() == GSYVideoType.SURFACE) {
+        int type = renderType == null ? GSYVideoType.getRenderType() : renderType;
+        if (type == GSYVideoType.SURFACE) {
             mShowView = GSYSurfaceView.addSurfaceView(context, textureViewContainer, rotate, gsySurfaceListener, videoParamsListener);
-        } else if (GSYVideoType.getRenderType() == GSYVideoType.GLSURFACE) {
+        } else if (type == GSYVideoType.GLSURFACE) {
             mShowView = GSYVideoGLView.addGLView(context, textureViewContainer, rotate, gsySurfaceListener, videoParamsListener, effect, transform, customRender, mode);
         } else {
             mShowView = GSYTextureView.addTextureView(context, textureViewContainer, rotate, gsySurfaceListener, videoParamsListener);

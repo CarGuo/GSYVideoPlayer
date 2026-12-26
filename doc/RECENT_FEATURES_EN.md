@@ -20,11 +20,15 @@ This document summarizes recent demo and playback changes so maintainers can qui
 | Foldables | XML / Compose foldable entries | `FoldDetailActivity`, `FoldComposeActivity` | FLAT / BOOK / TABLETOP, hinges and fullscreen; 25 Compose entries. |
 | Compose state/aspect ratio | Full-controls / cache demos | `GSYPlayerController` | Release, polled buffering and ratio API; see COMPOSE_USE.md. |
 
+## v16.0.0 IJK
+
+- Update all three [IJK libraries](IJK_FFMPEG6_NATIVE.md) together. The build retains FFmpeg n6.1.7 and OpenSSL 3.5.10 and fixes excessive loop delays, truncated HTTP reads and SoundTouch integer overflow.
+
 ## v15.0.0 IJK
 
 - **IJK** now uses FFmpeg n6.1.7 and OpenSSL 3.5.10 on arm64-v8a, armeabi-v7a and x86_64. Update the player, SDL and FFmpeg libraries together.
 - The update retains redirects during RTSP setup, handles large AudioTrack buffers on reopen and avoids repeated SoundTouch flushes on small timestamp changes.
-- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [migration notes and test coverage](UPDATE_VERSION_EN.md#v1500-2026-12-16) and [known SoundTouch issue #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280).
+- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [15.0.0 migration notes](UPDATE_VERSION_EN.md#v1500-2026-12-16).
 
 ## v14.1.0 state fixes
 
@@ -93,7 +97,7 @@ The renderer performs OES-to-2D conversion, FBO ping-pong and multi-size buffer 
 
 The three sample LUT PNGs are [demo assets](../app/src/main/assets/lut), rather than default player-AAR assets. Copy the required LUT to your own app assets before calling `new LookupEffect("lut/teal_orange.png", 1.0f)`. `TextureShaderInterface` manages the additional texture lifecycle.
 
-Implementation and historical validation records: [FBO](FBO_MULTIPASS_FIRST_CARD_PLAN.md), [pyramid](PYRAMID_ITERATIVE_BLUR_PLAN.md), [Bloom](BLOOM_FIRST_CARD_PLAN.md), [LUT](LUT_COLOR_GRADING_FIRST_CARD_PLAN.md), [beauty](BEAUTY_FIRST_CARD_PLAN.md), [Glitch/CRT](GLITCH_FIRST_CARD_PLAN.md), [analog TV](OLDTV_SIGNAL_FIRST_CARD_PLAN.md).
+Implementation and historical validation records: [FBO](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/FBO_MULTIPASS_FIRST_CARD_PLAN.md), [pyramid](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/PYRAMID_ITERATIVE_BLUR_PLAN.md), [Bloom](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/BLOOM_FIRST_CARD_PLAN.md), [LUT](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/LUT_COLOR_GRADING_FIRST_CARD_PLAN.md), [beauty](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/BEAUTY_FIRST_CARD_PLAN.md), [Glitch/CRT](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/GLITCH_FIRST_CARD_PLAN.md), [analog TV](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/OLDTV_SIGNAL_FIRST_CARD_PLAN.md).
 
 ## v14.0.0 foldables and Compose
 

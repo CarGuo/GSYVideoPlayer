@@ -2,7 +2,7 @@ package com.example.gsyvideoplayer;
 
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
+import androidx.core.content.ContextCompat;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
@@ -45,6 +45,7 @@ public class CastDemoActivity extends AppCompatActivity {
 
     private static final int REQ_OVERLAY_PERMISSION = 42;
 
+    private final JupnpDlnaProvider provider = new JupnpDlnaProvider();
     private boolean isPlay;
     private boolean isPause;
     private OrientationUtils orientationUtils;
@@ -118,7 +119,7 @@ public class CastDemoActivity extends AppCompatActivity {
 
         // === M7-a-5：注册 DLNA provider + 启动发现 ===
         CastCapability cap = GSYVideoManager.instance().getCastCapability();
-        cap.registerProvider(new JupnpDlnaProvider());
+        cap.registerProvider(provider);
         cap.startDiscovery(getApplicationContext());
 
         setupLoopbackToggle();
@@ -133,7 +134,7 @@ public class CastDemoActivity extends AppCompatActivity {
             }
             // 悬浮窗跑在 :dlna 进程里，但 SYSTEM_ALERT_WINDOW 是 UID 级授权，
             // 与主进程共享。主进程先检查/引导授权，:dlna 起来后能直接用。
-            if (Build.VERSION.SDK_INT >= 23 && !Util.hasPermission(this)) {
+            if (!Util.hasPermission(this)) {
                 Toast.makeText(this,
                         R.string.dev_receiver_toggle_need_overlay,
                         Toast.LENGTH_LONG).show();
@@ -164,7 +165,7 @@ public class CastDemoActivity extends AppCompatActivity {
 
     private boolean isMiui() {
         String manufacturer = android.os.Build.MANUFACTURER;
-        return manufacturer != null && manufacturer.toLowerCase().contains("xiaomi");
+        return manufacturer != null && manufacturer.toLowerCase(java.util.Locale.ROOT).contains("xiaomi");
     }
 
     private boolean tryOpenMiuiPermissionEditor() {
@@ -185,7 +186,6 @@ public class CastDemoActivity extends AppCompatActivity {
                                     android.content.Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_OVERLAY_PERMISSION
-                && Build.VERSION.SDK_INT >= 23
                 && Util.hasPermission(this)) {
             DevReceiverService.startService(this);
         }
@@ -251,12 +251,9 @@ public class CastDemoActivity extends AppCompatActivity {
         f.addAction(DevReceiverService.ACTION_STATE_READY);
         f.addAction(DevReceiverService.ACTION_STATE_STOPPED);
         f.addAction(DevReceiverService.ACTION_STATE_ERROR);
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(mDevReceiverStateReceiver, f,
-                    android.content.Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(mDevReceiverStateReceiver, f);
-        }
+        // 16.0.0：:dlna 与宿主同 UID。Android 13 之前也限制外部应用伪造状态广播。
+        ContextCompat.registerReceiver(this, mDevReceiverStateReceiver, f,
+                ContextCompat.RECEIVER_NOT_EXPORTED);
     }
 
     @Override
@@ -287,13 +284,8 @@ public class CastDemoActivity extends AppCompatActivity {
         if (orientationUtils != null) {
             orientationUtils.releaseListener();
         }
-        // M7-a-5：Activity 销毁时把 DLNA provider 收敛掉，避免 Registry 泄漏。
-        try {
-            CastCapability cap = GSYVideoManager.instance().getCastCapability();
-            cap.disconnect();
-            cap.stopDiscovery();
-        } catch (Throwable ignored) {
-        }
+        // 16.0.0: a late destroy must not disconnect a newer Activity's provider or session.
+        GSYVideoManager.instance().getCastCapability().unregisterProviderIfCurrent(provider);
     }
 
     @Override

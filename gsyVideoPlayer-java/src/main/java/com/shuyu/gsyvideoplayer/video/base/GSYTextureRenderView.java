@@ -8,11 +8,13 @@ import androidx.annotation.Nullable;
 import android.util.AttributeSet;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
 import com.shuyu.gsyvideoplayer.render.GSYRenderView;
 import com.shuyu.gsyvideoplayer.render.view.GSYVideoGLView;
+import com.shuyu.gsyvideoplayer.render.view.GSYTextureView;
 import com.shuyu.gsyvideoplayer.render.effect.NoEffect;
 import com.shuyu.gsyvideoplayer.render.glrender.GSYVideoGLViewBaseRender;
 import com.shuyu.gsyvideoplayer.render.view.listener.IGSYSurfaceListener;
@@ -28,6 +30,51 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
 
     //native绘制
     protected Surface mSurface;
+    private Integer renderType;
+    private View.OnLayoutChangeListener pendingLayout;
+    private View pendingView;
+    private Surface pendingSurface;
+    private Surface boundTexture;
+
+    // 16.0.0: only a pre-bound or deliberately moved texture keeps the same producer.
+    // SurfaceView may reuse its Java Surface while replacing the native queue.
+    final void receiveWindowTexture(Surface surface) {
+        mSurface = boundTexture = surface;
+    }
+
+    final void transferBoundTextureTo(GSYTextureRenderView next) {
+        // A move can occur synchronously from the PLAYING callback before the first layout.
+        cancelPendingLayout();
+        next.receiveWindowTexture(mSurface);
+        boundTexture = null;
+        mSurface = null;
+    }
+
+    final boolean usesTextureOutput() {
+        return (renderType == null ? GSYVideoType.getRenderType() : renderType) == GSYVideoType.TEXTURE;
+    }
+
+    // 16.0.0: on Android 8+ a detached queue can be supplied before the first draw.
+    // The framework will not send onSurfaceTextureAvailable for a supplied queue.
+    @androidx.annotation.RequiresApi(26)
+    final void bindInitialVideoTexture() {
+        View output = mTextureView == null ? null : mTextureView.getShowView();
+        if (output == null || output.getClass() != GSYTextureView.class) return;
+        GSYTextureView texture = (GSYTextureView) output;
+        if (texture.isAvailable() || texture.getIGSYSurfaceListener() != this) return;
+        Surface initial = texture.prepareInitialOutput();
+        if (initial == null) return;
+        receiveWindowTexture(initial);
+        // Framework availability is asynchronous. Keep the same callback order
+        // even when the host switches windows synchronously during start.
+        Runnable publish = () -> {
+            if (mSurface == initial && boundTexture == initial && initial.isValid()
+                    && texture.getIGSYSurfaceListener() == this) onSurfaceAvailable(initial);
+        };
+        if (texture.getWidth() > 0 && texture.getHeight() > 0) texture.post(publish);
+        else afterLayout(texture, initial, publish);
+        setDisplay(initial);
+    }
 
     //渲染控件
     protected GSYRenderView mTextureView;
@@ -70,7 +117,30 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
 
     @Override
     public void onSurfaceAvailable(Surface surface) {
-        pauseLogic(surface, (mTextureView != null && mTextureView.getShowView() instanceof TextureView));
+        if (surface == null || !surface.isValid()) return;
+        cancelPendingLayout();
+        View output = mTextureView == null ? null : mTextureView.getShowView();
+        // Post-15.0.0 / U08: a surface may precede the first non-empty layout.
+        if (output != null && (output.getWidth() <= 0 || output.getHeight() <= 0)) {
+            afterLayout(output, surface, () -> {
+                if (surface.isValid()) pauseLogic(surface, output instanceof TextureView);
+            });
+            return;
+        }
+        pauseLogic(surface, output instanceof TextureView);
+    }
+
+    private void afterLayout(View output, Surface surface, Runnable ready) {
+        cancelPendingLayout();
+        pendingView = output;
+        pendingSurface = surface;
+        pendingLayout = (view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r > l && b > t && pendingSurface == surface && view == pendingView) {
+                cancelPendingLayout();
+                ready.run();
+            }
+        };
+        output.addOnLayoutChangeListener(pendingLayout);
     }
 
     @Override
@@ -80,17 +150,68 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
 
     @Override
     public boolean onSurfaceDestroyed(Surface surface) {
-        //清空释放
-        setDisplay(null);
-        //同一消息队列中去release
-        releaseSurface(surface);
+        if (surface == boundTexture) boundTexture = null;
+        if (surface == pendingSurface) cancelPendingLayout();
+        if (surface != null && surface == mSurface) {
+            mSurface = null;
+            detachSurface(surface);
+        }
         return true;
+    }
+
+    /** Post-15.0.0 / R01: manager-backed Views also check that this output still owns the display. */
+    protected void detachSurface(Surface surface) {
+        setDisplay(null);
+        releaseSurface(surface);
+    }
+
+    private void cancelPendingLayout() {
+        if (pendingView != null) pendingView.removeOnLayoutChangeListener(pendingLayout);
+        pendingView = null;
+        pendingSurface = null;
+        pendingLayout = null;
+    }
+
+    protected void releaseRenderViewForTransfer() {
+        releaseRenderView(true);
+    }
+
+    protected void releaseRenderView() {
+        releaseRenderView(false);
+    }
+
+    private void releaseRenderView(boolean transfer) {
+        cancelPendingLayout();
+        // A cancelled screenshot may synchronously configure a new output in its callback.
+        GSYRenderView previous = mTextureView;
+        Surface previousSurface = mSurface;
+        mTextureView = null;
+        if (!transfer && mFullPauseBitmap != null) {
+            if (!mFullPauseBitmap.isRecycled()) mFullPauseBitmap.recycle();
+            mFullPauseBitmap = null;
+        }
+        if (previous != null) {
+            if (transfer && previous.getShowView() instanceof GSYVideoGLView) {
+                ((GSYVideoGLView) previous.getShowView()).releaseForTransfer();
+            } else {
+                previous.releaseAll();
+            }
+        }
+        if (previousSurface != null && previousSurface == mSurface) onSurfaceDestroyed(previousSurface);
+    }
+
+    protected void resetRenderConfig() {
+        renderType = null;
+    }
+
+    protected void inheritRenderConfig(GSYTextureRenderView source) {
+        renderType = source.renderType;
+        mMatrixGL = source.mMatrixGL == null ? null : source.mMatrixGL.clone();
     }
 
     @Override
     public void onSurfaceUpdated(Surface surface) {
-        //如果播放的是暂停全屏了
-        releasePauseCover();
+        if (surface != null && surface == mSurface) releasePauseCover();
     }
 
 
@@ -100,11 +221,13 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
      * 暂停逻辑
      */
     protected void pauseLogic(Surface surface, boolean pauseLogic) {
+        boolean kept = pauseLogic && surface != null && surface == boundTexture && surface == mSurface;
+        boundTexture = null;
         mSurface = surface;
         if (pauseLogic)
             //显示暂停切换显示的图片
             showPauseCover();
-        setDisplay(mSurface);
+        if (!kept) setDisplay(mSurface);
     }
 
     /**
@@ -112,7 +235,9 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
      * 继承后重载addTextureView，继承GSYRenderView后实现自己的IGSYRenderView类，既可以使用自己自定义的显示层
      */
     protected void addTextureView() {
-        mTextureView = new GSYRenderView();
+        releaseRenderViewForTransfer();
+        if (renderType == null) renderType = GSYVideoType.getRenderType();
+        mTextureView = new GSYRenderView(renderType);
         mTextureView.addView(getContext(), mTextureViewContainer, mRotate, this, this, mEffectFilter, mMatrixGL, mRenderer, mMode);
     }
 
@@ -144,7 +269,20 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
      */
     protected void initCover() {
         if (mTextureView != null) {
-            mFullPauseBitmap = mTextureView.initCover();
+            View output = mTextureView.getShowView();
+            if (output instanceof TextureView) {
+                // A pause cover only needs screen resolution. Keep at most one 1080p RGB565 image.
+                int width = output.getWidth(), height = output.getHeight();
+                if (width <= 0 || height <= 0 || !((TextureView) output).isAvailable()) return;
+                double ratio = Math.min(1d, Math.sqrt((1920d * 1080) / ((double) width * height)));
+                Bitmap cover = Bitmap.createBitmap(Math.max(1, (int) (width * ratio)),
+                        Math.max(1, (int) (height * ratio)), Bitmap.Config.RGB_565);
+                try {
+                    mFullPauseBitmap = ((TextureView) output).getBitmap(cover);
+                } finally {
+                    if (mFullPauseBitmap != cover) cover.recycle();
+                }
+            }
         }
     }
 

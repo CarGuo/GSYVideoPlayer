@@ -1,22 +1,20 @@
 apply plugin: "com.android.application"
-apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "org.jetbrains.kotlin.plugin.compose"
 
 apply from: "$rootDir/gradle/base.gradle"
-apply from: "../gradle/exported.gradle"
 
 android {
     defaultConfig {
         applicationId "com.example.gsyvideoplayer"
-        versionCode 24
+        versionCode 25
         versionName PROJ_VERSION
 
         // M7-a-5：jUPnP 3.x 依赖 Jetty 9.4，Jetty 9.4 底层用了 MethodHandle.invoke，
         // 这是 VM level 能力，D8 core-library-desugaring 无法降级，官方 dex 起步就是 API 26。
         // 因此 :app（也只有 :app 需要 DLNA 能力）单独把 minSdk 提到 26。内核 AAR 依旧 23。
         minSdk 26
+        targetSdk 33
 
-        multiDexEnabled true
 
         ndk {
             //设置支持的SO库架构
@@ -24,12 +22,9 @@ android {
         }
     }
 
-    viewBinding {
-        enabled = true
-    }
-
     buildFeatures {
-        compose true
+        compose = true
+        viewBinding = true
     }
 
     compileOptions {
@@ -37,57 +32,54 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
-    signingConfigs {
-        release {
-            storeFile file("../release.jks")
-            storePassword "123456"
-            keyAlias "debug"
-            keyPassword "123456"
+    // Post-15.0.0: keep signing opt-in. A local shrinker check needs no release key.
+    def signingFile = providers.environmentVariable("GSY_SIGNING_FILE").orNull
+    def storePwd = providers.environmentVariable("GSY_STORE_PASSWORD").orNull
+    def keyAliasVal = providers.environmentVariable("GSY_KEY_ALIAS").orNull
+    def keyPwd = providers.environmentVariable("GSY_KEY_PASSWORD").orNull
+    def hasAllSigningEnv = signingFile && storePwd && keyAliasVal && keyPwd
+    if (hasAllSigningEnv) {
+        def resolvedStoreFile = file(signingFile).isAbsolute() ? file(signingFile) : rootProject.file(signingFile)
+        signingConfigs {
+            release {
+                storeFile resolvedStoreFile
+                storePassword storePwd
+                keyAlias keyAliasVal
+                keyPassword keyPwd
+            }
         }
     }
 
     buildTypes {
         debug {
-            minifyEnabled false
-            signingConfig signingConfigs.release
+            minifyEnabled = false
         }
         release {
-            minifyEnabled true
-            signingConfig signingConfigs.release
-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+            if (hasAllSigningEnv) signingConfig = signingConfigs.release
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 
-    lintOptions {
-        abortOnError false
-    }
-
-//    //如果 16 KB 问题需要剔除 librtmp-jni.so
-//    packagingOptions {
-//        exclude 'lib/arm64-v8a/librtmp-jni.so'
-//    }
-
-    namespace 'com.example.gsyvideoplayer'
+    testOptions.unitTests.includeAndroidResources = true
+    namespace = 'com.example.gsyvideoplayer'
 }
 
 dependencies {
-    implementation androidDependencies.appCompat
-    implementation androidDependencies.recyclerView
-    implementation androidDependencies.core
-    implementation viewDependencies.danmakuFlameMaster
-    implementation viewDependencies.ndkBitmap
-    implementation viewDependencies.glide
-    implementation androidDependencies.design
-    implementation androidDependencies.viewpager2
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:${rootProject.ext.kotlinVersion}"
+    implementation rootProject.ext.androidDependencies.appCompat
+    implementation rootProject.ext.androidDependencies.recyclerView
+    implementation rootProject.ext.androidDependencies.core
+    implementation rootProject.ext.viewDependencies.danmakuFlameMaster
+    implementation rootProject.ext.viewDependencies.ndkBitmap
+    implementation rootProject.ext.viewDependencies.glide
+    implementation rootProject.ext.androidDependencies.design
+    implementation rootProject.ext.androidDependencies.viewpager2
 
-    implementation androidDependencies.multidex
 
-    implementation androidDependencies.windowCore
-    implementation androidDependencies.windowJava
+    implementation rootProject.ext.androidDependencies.windowCore
+    implementation rootProject.ext.androidDependencies.windowJava
 
     implementation project(":gsyVideoPlayer")
     // 13.2.1：投屏协议实现改为可选 module；Demo 显式依赖以保留 DLNA 功能。
@@ -96,17 +88,17 @@ dependencies {
     implementation project(":gsyVideoPlayer-compose")
 
     // Compose（仅 Demo 使用）
-    def composeBom = platform(composeDependencies.bom)
+    def composeBom = platform(rootProject.ext.composeDependencies.bom)
     implementation composeBom
-    implementation composeDependencies.activityCompose
-    implementation composeDependencies.lifecycleRuntime
-    implementation composeDependencies.ui
-    implementation composeDependencies.foundation
-    implementation composeDependencies.runtime
-    implementation composeDependencies.material3
-    implementation composeDependencies.materialIcons
-    implementation composeDependencies.uiToolingPreview
-    debugImplementation composeDependencies.uiTooling
+    implementation rootProject.ext.composeDependencies.activityCompose
+    implementation rootProject.ext.composeDependencies.lifecycleRuntime
+    implementation rootProject.ext.composeDependencies.ui
+    implementation rootProject.ext.composeDependencies.foundation
+    implementation rootProject.ext.composeDependencies.runtime
+    implementation rootProject.ext.composeDependencies.material3
+    implementation rootProject.ext.composeDependencies.materialIcons
+    implementation rootProject.ext.composeDependencies.uiToolingPreview
+    debugImplementation rootProject.ext.composeDependencies.uiTooling
 
     //implementation 'com.shuyu:gsyvideoplayer:10.0.0'
 
@@ -125,19 +117,34 @@ dependencies {
 //    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-ex_so:$gsyVideoVersion"
 //    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-exo_player2:$gsyVideoVersion"
 
-    implementation dataDependencies.okhttpUtil
-    implementation dataDependencies.okhttp
+    implementation rootProject.ext.dataDependencies.okhttp
 
     // M7-a-4: NanoHTTPD for the in-app Loopback DevReceiver's HTTP control server.
-    implementation dataDependencies.nanohttpd
+    implementation rootProject.ext.dataDependencies.nanohttpd
 
-    implementation dataDependencies.permissionsDispatcher
-    annotationProcessor dataDependencies.permissionsDispatcherProcessor
 
-    debugImplementation dataDependencies.leakcanary
+    debugImplementation rootProject.ext.dataDependencies.leakcanary
 
     implementation 'androidx.activity:activity:1.10.1'
 
     //M2d 投屏 demo 纯 JVM 单元测试（SampleCastControlVideo 的静态工具方法）
-    testImplementation testDependencies.junit
+    testImplementation rootProject.ext.testDependencies.junit
+    testImplementation rootProject.ext.testDependencies.robolectric
+}
+
+// 16.0.0: validate partial signing env vars only when packaging/assembling release.
+gradle.taskGraph.whenReady { graph ->
+    def needsReleaseSigning = graph.hasTask(":app:assembleRelease")
+            || graph.hasTask(":app:bundleRelease")
+            || graph.hasTask(":app:packageRelease")
+    if (!needsReleaseSigning) return
+    def sf = providers.environmentVariable("GSY_SIGNING_FILE").orNull
+    if (!sf) return
+    def missing = []
+    if (!providers.environmentVariable("GSY_STORE_PASSWORD").orNull) missing << "GSY_STORE_PASSWORD"
+    if (!providers.environmentVariable("GSY_KEY_ALIAS").orNull) missing << "GSY_KEY_ALIAS"
+    if (!providers.environmentVariable("GSY_KEY_PASSWORD").orNull) missing << "GSY_KEY_PASSWORD"
+    if (!missing.isEmpty()) {
+        throw new GradleException("GSY_SIGNING_FILE is set but missing required signing env vars: " + missing.join(", "))
+    }
 }

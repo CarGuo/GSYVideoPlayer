@@ -6,7 +6,7 @@ import android.os.Bundle;
 import androidx.core.widget.NestedScrollView;
 
 import android.view.View;
-import android.webkit.WebSettings;
+import com.example.gsyvideoplayer.utils.DemoWebPage;
 import android.widget.ImageView;
 
 import com.bumptech.glide.Glide;
@@ -65,9 +65,7 @@ public class WebDetailActivity extends GSYBaseActivityDetail<StandardGSYVideoPla
         });
 
 
-        WebSettings settings = binding.scrollWebView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        binding.scrollWebView.loadUrl("https://www.baidu.com");
+        DemoWebPage.load(binding.scrollWebView);
 
 
         orientationUtils.setRotateWithSystem(false);
@@ -106,6 +104,7 @@ public class WebDetailActivity extends GSYBaseActivityDetail<StandardGSYVideoPla
 
     @Override
     protected void onDestroy() {
+        DemoWebPage.release(binding.scrollWebView);
         super.onDestroy();
         //设置为GL播放模式，才能支持滤镜，注意此设置是全局的
         GSYVideoType.setRenderType(backupRendType);

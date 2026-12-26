@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.AttributeSet;
 import android.view.Surface;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -23,6 +22,7 @@ import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 无缝切换视频的DEMO
@@ -42,6 +42,8 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     private TextView mSwitchSize;
 
     private List<SwitchVideoModel> mUrlList = new ArrayList<>();
+    private Object mListBinding;
+    private Map<String, String> mCandidateHeaders;
 
     //记住切换数据源类型
     private int mType = 0;
@@ -58,6 +60,9 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     private LoadingDialog mLoadingDialog;
 
     private boolean isChanging;
+    // 15.0.0 之后：管理器弱引用监听器。候选准备期间由当前 View 持有，交接后释放。
+    private GSYMediaPlayerListener mCandidateListener;
+    private Surface mCandidateSurface;
     private int mPendingSourcePosition = INVALID_SOURCE_POSITION;
     private int mChangeSessionId;
     private long mChangeSeekPosition;
@@ -65,14 +70,15 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     private int mChangeSeekSyncCount;
     private int mChangeSeekRetryCount;
     private boolean mWasPlayingBeforeChange;
-    private boolean mNeedMuteBeforeChange;
     private boolean mPausedOriginForResync;
 
     private final Runnable mChangeTimeoutRunnable = new Runnable() {
         @Override
         public void run() {
-            if (isChanging) {
+            if (isCurrentChangeSession(mChangeSessionId)) {
                 cancelChange("切换超时");
+            } else if (isChanging) {
+                cancelChangeForLifecycle();
             }
         }
     };
@@ -120,8 +126,7 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
      * @return
      */
     public boolean setUp(List<SwitchVideoModel> url, boolean cacheWithPlay, String title) {
-        mUrlList = url;
-        return setUp(url.get(mSourcePosition).getUrl(), cacheWithPlay, title);
+        return setUp(url, cacheWithPlay, null, title);
     }
 
     /**
@@ -134,8 +139,22 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
      * @return
      */
     public boolean setUp(List<SwitchVideoModel> url, boolean cacheWithPlay, File cachePath, String title) {
-        mUrlList = url;
-        return setUp(url.get(mSourcePosition).getUrl(), cacheWithPlay, cachePath, title);
+        // 16.0.0: publish choices only after the underlying source has been admitted.
+        List<SwitchVideoModel> choices = SampleVideo.snapshotSources(url);
+        if (choices.isEmpty()) {
+            clearStagedHeaders();
+            return false;
+        }
+        int selected = mSourcePosition < choices.size() ? mSourcePosition : 0;
+        SwitchVideoModel source = choices.get(selected);
+        if (!setUp(source.getUrl(), cacheWithPlay, cachePath, title)) return false;
+        mUrlList = choices;
+        mListBinding = mSourceBinding;
+        mSourcePosition = selected;
+        mTypeText = source.getName();
+        mSwitchSize.setText(mTypeText);
+        mLastKnownChangePosition = 0;
+        return true;
     }
 
     @Override
@@ -144,73 +163,36 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     }
 
 
-    /**
-     * 全屏时将对应处理参数逻辑赋给全屏播放器
-     *
-     * @param context
-     * @param actionBar
-     * @param statusBar
-     * @return
-     */
+    // 16.0.0: clone alongside the source, before callbacks, without a second setUp on exit.
     @Override
-    public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
-        SmartPickVideo sampleVideo = (SmartPickVideo) super.startWindowFullscreen(context, actionBar, statusBar);
-        sampleVideo.mSourcePosition = mSourcePosition;
-        sampleVideo.mListItemRect = mListItemRect;
-        sampleVideo.mListItemSize = mListItemSize;
-        sampleVideo.mType = mType;
-        sampleVideo.mUrlList = mUrlList;
-        sampleVideo.mTypeText = mTypeText;
-        sampleVideo.mLastKnownChangePosition = mLastKnownChangePosition;
-        sampleVideo.mSwitchSize.setText(mTypeText);
-        return sampleVideo;
-    }
-
-    /**
-     * 推出全屏时将对应处理参数逻辑返回给非播放器
-     *
-     * @param oldF
-     * @param vp
-     * @param gsyVideoPlayer
-     */
-    @Override
-    protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
-        super.resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
-        if (gsyVideoPlayer != null) {
-            SmartPickVideo sampleVideo = (SmartPickVideo) gsyVideoPlayer;
-            mSourcePosition = sampleVideo.mSourcePosition;
-            mType = sampleVideo.mType;
-            mTypeText = sampleVideo.mTypeText;
-            mLastKnownChangePosition = sampleVideo.mLastKnownChangePosition;
-            mSwitchSize.setText(mTypeText);
-            setUp(mUrlList, mCache, mCachePath, mTitle);
+    protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
+        super.cloneParams(from, to);
+        SmartPickVideo source = (SmartPickVideo) from;
+        SmartPickVideo target = (SmartPickVideo) to;
+        if (target.mIfCurrentIsFullscreen) {
+            target.mListItemRect = source.mListItemRect;
+            target.mListItemSize = source.mListItemSize;
         }
-    }
-
-    @Override
-    public void onAutoCompletion() {
-        super.onAutoCompletion();
-        releaseTmpManager();
-    }
-
-    @Override
-    public void onCompletion() {
-        super.onCompletion();
-        releaseTmpManager();
+        target.mSourcePosition = source.mSourcePosition;
+        target.mType = source.mType;
+        target.mUrlList = source.mUrlList;
+        target.mListBinding = source.mListBinding;
+        target.mTypeText = source.mTypeText;
+        target.mSwitchSize.setText(source.mTypeText);
+        target.mLastKnownChangePosition = source.mLastKnownChangePosition;
     }
 
     /**
      * 弹出切换清晰度
      */
     private void showSwitchDialog() {
-        if (!mHadPlay) {
-            return;
-        }
+        if (!mHadPlay || !isCurrentMediaListener() || mListBinding != mSourceBinding) return;
+        Object binding = mPlaybackBinding;
         SwitchVideoTypeDialog switchVideoTypeDialog = new SwitchVideoTypeDialog(getContext());
         switchVideoTypeDialog.initList(mUrlList, new SwitchVideoTypeDialog.OnListItemClickListener() {
             @Override
             public void onItemClick(int position) {
-                resolveStartChange(position);
+                if (binding == mPlaybackBinding) resolveStartChange(position);
             }
         });
         switchVideoTypeDialog.show();
@@ -293,7 +275,10 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
 
             @Override
             public void onInfo(int what, int extra) {
-
+                if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
+                        && mCandidateSurface != null) {
+                    post(() -> confirmCandidateFrame(sessionId));
+                }
             }
 
             @Override
@@ -324,7 +309,7 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     }
 
     private void resolveStartChange(int position) {
-        if (!isValidSourcePosition(position)) {
+        if (isChanging || !isCurrentMediaListener() || !isValidSourcePosition(position)) {
             return;
         }
         final String name = mUrlList.get(position).getName();
@@ -341,7 +326,6 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
                 updateLastKnownChangePosition(getCurrentPositionWhenPlaying());
                 mPendingSourcePosition = position;
                 mWasPlayingBeforeChange = mCurrentState == GSYVideoPlayer.CURRENT_STATE_PLAYING;
-                mNeedMuteBeforeChange = mOriginManager.isNeedMute();
                 mChangeSeekPosition = getLatestOriginChangePosition();
                 if (!isChangeTargetPositionReliable(mChangeSeekPosition)) {
                     clearPendingChange();
@@ -361,10 +345,13 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
                 mSwitchSize.setText(name);
                 //创建临时管理器执行加载播放
                 try {
-                    mTmpManager = GSYVideoManager.tmpInstance(createChangeMediaPlayerListener(sessionId));
+                    mCandidateListener = createChangeMediaPlayerListener(sessionId);
+                    mTmpManager = GSYVideoManager.tmpInstance(mCandidateListener);
                     mTmpManager.initContext(getContext().getApplicationContext());
-                    mTmpManager.setNeedMute(true);
-                    mTmpManager.prepare(url, mMapHeadData, mLooping, mSpeed, mCache, mCachePath, null);
+                    // 16.0.0: the active URL's credentials never apply to another rendition.
+                    mCandidateHeaders = headersForSource(url);
+                    mTmpManager.prepare(url, mCandidateHeaders, mLooping, mSpeed, mCache, mCachePath, null);
+                    mTmpManager.setSessionMuted(true);
                     postDelayed(mChangeTimeoutRunnable, CHANGE_TIMEOUT_MS);
                     changeUiToPlayingBufferingShow();
                 } catch (Exception e) {
@@ -377,8 +364,20 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
         }
     }
 
+    Map<String, String> headersForSource(String url) {
+        return copyHeaders(url != null && url.equals(mOriginUrl) ? mMapHeadData : null);
+    }
+
+    @Override
+    protected void invalidateBinding() {
+        if (isChanging) releaseTmpManager();
+        super.invalidateBinding();
+    }
+
     private boolean isCurrentChangeSession(int sessionId) {
-        return isChanging && mTmpManager != null && sessionId == mChangeSessionId;
+        return isChanging && mTmpManager != null && sessionId == mChangeSessionId
+                && mListBinding == mSourceBinding && mOriginManager == GSYVideoManager.instance()
+                && mOriginManager.listener() == this;
     }
 
     private boolean resyncChangePositionIfNeeded() {
@@ -408,7 +407,25 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
             return;
         }
         if (isTmpSeekPositionAcceptable()) {
-            commitChange();
+            if (!isViewActiveForChange() || mOriginManager != GSYVideoManager.instance()
+                    || mOriginManager.listener() != this) {
+                cancelChangeForLifecycle();
+                return;
+            }
+            if (mCandidateSurface != null) return;
+            // Keep the original session until the muted candidate actually updates this output.
+            mCandidateSurface = mSurface;
+            if (mWasPlayingBeforeChange && !mPausedOriginForResync) {
+                mOriginManager.pause();
+                mPausedOriginForResync = true;
+            }
+            mOriginManager.setDisplay(null);
+            mTmpManager.setDisplay(mCandidateSurface);
+            // 16.0.0: GSYSurfaceView 没有 onSurfaceUpdated 回调，且 IJK/System/Ali 在 setDisplay 后
+            // 不再重发 MEDIA_INFO_VIDEO_RENDERING_START，这里为 SurfaceView 增加短轮询确认。
+            if (mTextureView != null && mTextureView.getShowView() instanceof com.shuyu.gsyvideoplayer.render.view.GSYSurfaceView) {
+                startSurfaceViewConfirmPoll(sessionId, getTmpCurrentPosition(), System.currentTimeMillis());
+            }
             return;
         }
         if (mChangeSeekRetryCount < MAX_CHANGE_SEEK_RETRY_COUNT) {
@@ -458,6 +475,67 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
         return 0;
     }
 
+    @Override
+    public void onSurfaceUpdated(Surface surface) {
+        super.onSurfaceUpdated(surface);
+        if (surface != null && surface == mCandidateSurface) {
+            confirmCandidateFrame(mChangeSessionId);
+        }
+    }
+
+    private Runnable mSurfaceConfirmPoll;
+
+    private void startSurfaceViewConfirmPoll(final int sessionId, final long basePosition, final long startedAt) {
+        cancelSurfaceViewConfirmPoll();
+        mSurfaceConfirmPoll = new Runnable() {
+            @Override
+            public void run() {
+                if (!isCurrentChangeSession(sessionId) || mCandidateSurface == null) {
+                    mSurfaceConfirmPoll = null;
+                    return;
+                }
+                long elapsed = System.currentTimeMillis() - startedAt;
+                boolean playing = mTmpManager != null && mTmpManager.isPlaying();
+                long pos = getTmpCurrentPosition();
+                if (!mWasPlayingBeforeChange || pos > basePosition || (playing && elapsed >= 120L)) {
+                    mSurfaceConfirmPoll = null;
+                    confirmCandidateFrame(sessionId);
+                    return;
+                }
+                postDelayed(this, 40L);
+            }
+        };
+        postDelayed(mSurfaceConfirmPoll, 40L);
+    }
+
+    private void cancelSurfaceViewConfirmPoll() {
+        if (mSurfaceConfirmPoll != null) {
+            removeCallbacks(mSurfaceConfirmPoll);
+            mSurfaceConfirmPoll = null;
+        }
+    }
+
+    private void confirmCandidateFrame(int sessionId) {
+        cancelSurfaceViewConfirmPoll();
+        if (!isCurrentChangeSession(sessionId) || mCandidateSurface == null) return;
+        if (mCandidateSurface != mSurface || mOriginManager != GSYVideoManager.instance()
+                || mOriginManager.listener() != this || !isViewActiveForChange()) {
+            cancelChangeForLifecycle();
+            return;
+        }
+        commitChange();
+    }
+
+    private void restoreCandidateOutput() {
+        if (mCandidateSurface == null) return;
+        if (mTmpManager != null) mTmpManager.setDisplay(null);
+        if (mOriginManager == GSYVideoManager.instance() && mOriginManager.listener() == this
+                && mSurface == mCandidateSurface && isSurfaceAvailableForChange()) {
+            mOriginManager.setDisplay(mSurface);
+        }
+        mCandidateSurface = null;
+    }
+
     private void commitChange() {
         if (!isChanging || mTmpManager == null || !isValidSourcePosition(mPendingSourcePosition)) {
             return;
@@ -469,31 +547,26 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
         removeCallbacks(mChangeTimeoutRunnable);
         GSYVideoBaseManager manager = mOriginManager != null ? mOriginManager : GSYVideoManager.instance();
         GSYVideoManager tmpManager = mTmpManager;
+        Map<String, String> previousHeaders = mMapHeadData;
         try {
             tmpManager.setLastListener(manager.lastListener());
             tmpManager.setListener(manager.listener());
-            if (mWasPlayingBeforeChange) {
-                tmpManager.setNeedMute(mNeedMuteBeforeChange);
-            } else {
-                tmpManager.pause();
-                tmpManager.setNeedMute(mNeedMuteBeforeChange);
-            }
-
-            manager.setDisplay(null);
-            tmpManager.setDisplay(mSurface);
+            if (!mWasPlayingBeforeChange) tmpManager.pause();
+            tmpManager.inheritAudioPolicy(manager);
 
             mTmpManager = null;
             GSYVideoManager.changeManager(tmpManager);
             applySourcePosition(mPendingSourcePosition);
+            mMapHeadData = mCandidateHeaders;
+            clearStagedHeaders();
+            sourceAccepted();
+            mListBinding = mSourceBinding;
             resolveChangedResult();
             manager.releaseMediaPlayer();
         } catch (Exception e) {
             Debuger.printfError("commit video change error " + e.getMessage());
-            try {
-                manager.setDisplay(mSurface);
-            } catch (Exception ignore) {
-                // ignore restore failure
-            }
+            GSYVideoManager.changeManager((GSYVideoManager) manager);
+            mMapHeadData = previousHeaders;
             mTmpManager = tmpManager;
             cancelChange("切换失败");
         }
@@ -513,6 +586,7 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
 
     private void releaseTmpManager() {
         removeCallbacks(mChangeTimeoutRunnable);
+        restoreCandidateOutput();
         if (mTmpManager != null) {
             mTmpManager.releaseMediaPlayer();
             mTmpManager = null;
@@ -535,6 +609,7 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
 
     private void cancelChange(String message, boolean resumeOrigin, boolean updateUi) {
         removeCallbacks(mChangeTimeoutRunnable);
+        restoreCandidateOutput();
         if (mTmpManager != null) {
             mTmpManager.releaseMediaPlayer();
             mTmpManager = null;
@@ -560,6 +635,10 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     }
 
     private void clearPendingChange() {
+        cancelSurfaceViewConfirmPoll();
+        mCandidateListener = null;
+        mCandidateHeaders = null;
+        mCandidateSurface = null;
         mPendingSourcePosition = INVALID_SOURCE_POSITION;
         mOriginManager = null;
         mChangeSeekPosition = 0;
@@ -569,7 +648,7 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
     }
 
     private boolean isValidSourcePosition(int position) {
-        return mUrlList != null && position >= 0 && position < mUrlList.size();
+        return mListBinding == mSourceBinding && position >= 0 && position < mUrlList.size();
     }
 
     private long getLatestOriginChangePosition() {
@@ -651,12 +730,7 @@ public class SmartPickVideo extends StandardGSYVideoPlayer {
         if (isChanging) {
             cancelChangeForLifecycle();
         }
-        //清空释放
-        setDisplay(null);
-        //同一消息队列中去release
-        //todo 需要处理为什么全屏时全屏的surface会被释放了
-        //releaseSurface(surface);
-        return true;
+        return super.onSurfaceDestroyed(surface);
     }
 
     @Override

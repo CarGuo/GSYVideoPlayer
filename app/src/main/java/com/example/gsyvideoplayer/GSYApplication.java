@@ -5,7 +5,7 @@ import androidx.media3.datasource.DataSink;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.TransferListener;
 import androidx.media3.exoplayer.source.MediaSource;
-import androidx.multidex.MultiDexApplication;
+import android.app.Application;
 
 import com.example.gsyvideoplayer.exosource.GSYExoHttpDataSourceFactory;
 
@@ -13,14 +13,13 @@ import java.io.File;
 import java.util.Map;
 
 import tv.danmaku.ijk.media.exo2.ExoMediaSourceInterceptListener;
-import tv.danmaku.ijk.media.exo2.ExoPlayerCacheManager;
 import tv.danmaku.ijk.media.exo2.ExoSourceManager;
 
 /**
  * Created by shuyu on 2016/11/11.
  */
 
-public class GSYApplication extends MultiDexApplication {
+public class GSYApplication extends Application {
 
     @Override
     public void onCreate() {
@@ -36,7 +35,6 @@ public class GSYApplication extends MultiDexApplication {
         //GSYVideoType.enableMediaCodecTexture();
 
         //PlayerFactory.setPlayManager(Exo2PlayerManager.class);//EXO模式
-        //ExoSourceManager.setSkipSSLChain(true);
 
 
         //PlayerFactory.setPlayManager(SystemPlayerManager.class);//系统模式
@@ -67,10 +65,7 @@ public class GSYApplication extends MultiDexApplication {
                 return null;
             }
 
-            /**
-             * 通过自定义的 HttpDataSource ，可以设置自签证书或者忽略证书
-             * demo 里的 GSYExoHttpDataSourceFactory 使用的是忽略证书
-             * */
+            // 16.0.0：即使替换网络工厂也沿用系统 HTTPS 验证。私有 CA 按域名在网络安全配置中声明。
             @Override
             public DataSource.Factory getHttpDataSourceFactory(String userAgent, @Nullable TransferListener listener, int connectTimeoutMillis, int readTimeoutMillis,
                                                                Map<String, String> mapHeadData, boolean allowCrossProtocolRedirects) {
@@ -78,7 +73,9 @@ public class GSYApplication extends MultiDexApplication {
                 GSYExoHttpDataSourceFactory factory = new GSYExoHttpDataSourceFactory(userAgent, listener,
                         connectTimeoutMillis,
                         readTimeoutMillis, allowCrossProtocolRedirects);
-                factory.setDefaultRequestProperties(mapHeadData);
+                if (mapHeadData != null && !mapHeadData.isEmpty()) {
+                    factory.setDefaultRequestProperties(mapHeadData);
+                }
                 return factory;
             }
 
@@ -110,32 +107,5 @@ public class GSYApplication extends MultiDexApplication {
             }
         });*/
 
-        /*ProxyCacheManager.instance().setHostnameVerifier(new HostnameVerifier() {
-            @Override
-            public boolean verify(String hostname, SSLSession session) {
-                return true;
-            }
-        });
-        final TrustManager[] trustAllCerts = new TrustManager[]{
-                new X509TrustManager() {
-                    @Override
-                    public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String authType) throws CertificateException {
-                    }
-
-                    @Override
-                    public void checkServerTrusted(java.security.cert.X509Certificate[] chain, String authType) throws CertificateException {
-                    }
-
-                    @Override
-                    public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-                        return null;
-                    }
-                }
-        };
-        ProxyCacheManager.instance().setTrustAllCerts(trustAllCerts);*/
-
-
     }
-
-
 }

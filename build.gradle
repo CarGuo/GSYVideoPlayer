@@ -3,10 +3,11 @@ buildscript {
 
     repositories {
         google()
+        mavenCentral()
         gradlePluginPortal()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.9.1'
+        classpath 'com.android.tools.build:gradle:9.5.3'
         classpath 'io.github.gradle-nexus:publish-plugin:2.0.0'
         classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${kotlinVersion}"
         classpath "org.jetbrains.kotlin:compose-compiler-gradle-plugin:${kotlinVersion}"
@@ -31,20 +32,13 @@ allprojects {
     repositories {
         mavenCentral()
         google()
-        maven { url "https://maven.aliyun.com/repository/public" }
-        maven { url "https://jitpack.io" }
-        maven {
-            url 'https://maven.pkg.github.com/CarGuo/GSYVideoPlayer'
-            credentials {
-                username = project.findProperty('githubReadUser') ?: System.getenv('GITHUB_READ_USER') ?: 'carsmallguo'
-                password = project.findProperty('githubReadToken') ?: System.getenv('GITHUB_READ_TOKEN') ?: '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'
-            }
-        }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        maven { url = uri("https://jitpack.io") }
     }
 }
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+tasks.register("clean", Delete) {
+    delete rootProject.layout.buildDirectory
 }
 
 // 13.2.1: Publishing regression guard. Default artifacts must remain free of
@@ -52,19 +46,19 @@ task clean(type: Delete) {
 def verifiedPublication = (project.findProperty("PUBLISH_TARGET") ?: "github") == "mavenCentral"
         ? [taskSuffix: "MavenCentral", directory: "mavenCentral"]
         : [taskSuffix: "Release", directory: "release"]
+// Post-15.0.0: resolve project owners during configuration, not from the task action.
+def verifiedPoms = [":gsyVideoPlayer-java", ":gsyVideoPlayer", ":gsyVideoPlayer-cast"].collect { path ->
+    project(path).layout.buildDirectory.file("publications/${verifiedPublication.directory}/pom-default.xml")
+}
 tasks.register("verifyCastDependencyIsolation") {
     dependsOn(
             ":gsyVideoPlayer-java:generatePomFileFor${verifiedPublication.taskSuffix}Publication",
             ":gsyVideoPlayer:generatePomFileFor${verifiedPublication.taskSuffix}Publication",
             ":gsyVideoPlayer-cast:generatePomFileFor${verifiedPublication.taskSuffix}Publication")
 
+    inputs.files(verifiedPoms)
     doLast {
-        def javaPom = project(":gsyVideoPlayer-java").layout.buildDirectory
-                .file("publications/${verifiedPublication.directory}/pom-default.xml").get().asFile.text
-        def aggregatePom = project(":gsyVideoPlayer").layout.buildDirectory
-                .file("publications/${verifiedPublication.directory}/pom-default.xml").get().asFile.text
-        def castPom = project(":gsyVideoPlayer-cast").layout.buildDirectory
-                .file("publications/${verifiedPublication.directory}/pom-default.xml").get().asFile.text
+        def (javaPom, aggregatePom, castPom) = verifiedPoms.collect { it.get().asFile.getText("UTF-8") }
 
         [javaPom, aggregatePom].each { pom ->
             if (pom.contains("<groupId>org.jupnp</groupId>")

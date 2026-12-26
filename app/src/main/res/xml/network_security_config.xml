@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- 16.0.0：仅示例 APK 需要支持用户输入的 HTTP 流、环回缓存代理和动态局域网投屏。
+         不随播放器 AAR 分发。业务宿主应按实际使用的域名配置明文访问范围。 -->
     <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

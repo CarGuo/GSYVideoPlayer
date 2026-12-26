@@ -21,7 +21,7 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
  * Created by https://github.com/iuhni on 2022/05/16.
  * @link https://github.com/CarGuo/GSYVideoPlayer/issues/3575
  */
-public class AliPlayerManager extends BasePlayerManager {
+public class AliPlayerManager extends BasePlayerManager.WithVolume {
 
     private Context context;
 
@@ -72,7 +72,8 @@ public class AliPlayerManager extends BasePlayerManager {
             return;
         }
         if (msg.obj == null) {
-            mediaPlayer.setSurface(surface);
+            surface = null;
+            mediaPlayer.setSurface(null);
         } else {
             Surface holder = (Surface) msg.obj;
             surface = holder;
@@ -93,24 +94,6 @@ public class AliPlayerManager extends BasePlayerManager {
             } catch (Exception e) {
                 e.printStackTrace();
             }
-        }
-    }
-
-    @Override
-    public void setNeedMute(boolean needMute) {
-        if (mediaPlayer != null) {
-            if (needMute) {
-                mediaPlayer.setVolume(0, 0);
-            } else {
-                mediaPlayer.setVolume(1, 1);
-            }
-        }
-    }
-
-    @Override
-    public void setVolume(float left, float right) {
-        if (mediaPlayer != null) {
-            mediaPlayer.setVolume(left, right);
         }
     }
 
@@ -149,7 +132,7 @@ public class AliPlayerManager extends BasePlayerManager {
 
     @Override
     public void setSpeedPlaying(float speed, boolean soundTouch) {
-
+        setSpeed(speed, soundTouch);
     }
 
     @Override

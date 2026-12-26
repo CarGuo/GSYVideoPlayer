@@ -9,15 +9,11 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
-import android.text.TextUtils;
 
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSpec;
-import androidx.media3.datasource.FileDataSource;
-import androidx.media3.datasource.cache.Cache;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
-import androidx.media3.datasource.DefaultDataSource; // 添加这个
-import androidx.media3.datasource.cache.ContentMetadata;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -25,6 +21,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -51,96 +50,93 @@ public class Media3CacheExportUtils {
      * @param callback   回调
      */
     public static void export(Context context, String videoUrl, File targetFile, ExportCallback callback) {
+        // Legacy entry point permits a network export if no complete local copy exists.
+        export(context, videoUrl, null, null, targetFile, true, callback);
+    }
+
+    /**
+     * Post-15.0.0 N05 / #4218. For an offline export no upstream network factory is
+     * constructed. Pass the same directory and headers as the playback request.
+     */
+    public static void export(Context context, String videoUrl, File cacheDir, Map<String, String> headers,
+                              File targetFile, boolean allowNetwork, ExportCallback callback) {
+        Context app = context.getApplicationContext();
+        Map<String, String> snapshot = headers == null ? Collections.emptyMap() : new HashMap<>(headers);
         executor.execute(() -> {
+            File temp = null;
             try {
-                // --- 1. 智能路径处理逻辑 ---
-                File finalTargetFile = targetFile;
-
-                // 如果未指定路径，默认使用应用私有下载目录
-                // 优点：不需要申请存储权限，Android 10+ 也能直接写，卸载应用自动清除
-                if (finalTargetFile == null) {
-                    File dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                    if (dir == null) {
-                        dir = context.getFilesDir(); // 极端情况兜底
+                File target = targetFile;
+                if (target == null) {
+                    File dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                    if (dir == null) dir = ExoSourceManager.filesRoot(app);
+                    target = new File(dir, "video_export_" + System.currentTimeMillis() + ".mp4");
+                }
+                File parent = target.getAbsoluteFile().getParentFile();
+                if (parent == null || (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory())) {
+                    throw new IOException("Cannot create export folder");
+                }
+                temp = File.createTempFile("gsy-export-", ".part", parent);
+                try (ExoSourceManager.PreparedCache caches =
+                         new ExoSourceManager.PreparedCache(app, cacheDir, videoUrl, null, snapshot)) {
+                    if (!allowNetwork && !caches.complete) throw new IOException("Incomplete offline cache");
+                    // 16.0.0: use a single representation end to end. A partial cache
+                    // has no validator tying its bytes to a fresh network response.
+                    DataSource.Factory factory;
+                    if (caches.useStreamingOnly) {
+                        factory = new CacheDataSource.Factory().setCache(caches.streaming.cache)
+                            .setCacheKeyFactory(ExoSourceManager.keysFor(snapshot))
+                            .setCacheWriteDataSinkFactory(null);
+                    } else if (caches.complete) {
+                        factory = new CacheDataSource.Factory().setCache(caches.downloads.cache)
+                            .setCacheWriteDataSinkFactory(null);
+                    } else {
+                        factory = ExoSourceManager.getDataSourceFactory(app, false,
+                            snapshot.get("User-Agent"), snapshot);
                     }
-                    // 根据时间戳生成文件名，避免冲突
-                    String fileName = "video_export_" + System.currentTimeMillis() + ".mp4";
-                    finalTargetFile = new File(dir, fileName);
+                    writeExport(factory.createDataSource(), videoUrl, temp, callback);
                 }
-
-                // 关键修复：确保父文件夹存在，否则会报 FileNotFoundException
-                File parentDir = finalTargetFile.getParentFile();
-                if (parentDir != null && !parentDir.exists()) {
-                    boolean created = parentDir.mkdirs();
-                    if (!created && !parentDir.exists()) {
-                        throw new IOException("无法创建目录: " + parentDir.getAbsolutePath());
-                    }
-                }
-
-                // --- 2. Cache 获取逻辑 (复用单例) ---
-                // 使用 GSYVideoPlayer 现有的单例 Cache
-                // 修复了 "Another SimpleCache instance uses the folder" 错误
-                Cache cache = ExoSourceManager.acquireCacheSingleInstance(context, null);
-                if (cache == null) {
-                    throw new IllegalStateException("ExoPlayer Cache 未初始化，请先播放视频");
-                }
-                try {
-                    // --- 3. 导出核心逻辑 ---
-                    DataSpec dataSpec = new DataSpec.Builder()
-                        .setUri(Uri.parse(videoUrl))
-                        .setFlags(DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION)
-                        .build();
-
-                    // 使用 DefaultDataSource，如果缓存缺了一点点，它会自动联网补齐，而不是崩溃
-                    CacheDataSource dataSource = new CacheDataSource(
-                        cache,
-                        new DefaultDataSource(context, true), // <--- 修正：传入 Context，支持 HTTP/HTTPS 和 File
-                        CacheDataSource.FLAG_BLOCK_ON_CACHE | CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
-                    );
-                    try {
-                        long contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(videoUrl));
-                        if (contentLength <= 0) {
-                            contentLength = dataSource.open(dataSpec);
-                        } else {
-                            dataSource.open(dataSpec);
-                        }
-
-                        try (FileOutputStream fos = new FileOutputStream(finalTargetFile)) {
-                            byte[] buffer = new byte[1024 * 64];
-                            int read;
-                            long totalRead = 0;
-
-                            while ((read = dataSource.read(buffer, 0, buffer.length)) != -1) {
-                                fos.write(buffer, 0, read);
-                                totalRead += read;
-
-                                if (contentLength > 0) {
-                                    float progress = (float) totalRead / contentLength;
-                                    mainHandler.post(() -> callback.onProgress(progress));
-                                }
-                            }
-
-                            fos.flush();
-                            fos.getFD().sync();
-                        }
-                    } finally {
-                        dataSource.close();
-                    }
-                } finally {
-                    ExoSourceManager.releaseCacheSingleInstance(context, null);
-                }
-
-                // --- 4. 导出后处理 ---
-                // 尝试通知系统扫描文件（主要针对旧版本 Android 或公共目录）
-                scanFile(context, finalTargetFile);
-
-                File finalResultFile = finalTargetFile;
-                mainHandler.post(() -> callback.onSuccess(finalResultFile));
-
-            } catch (Exception e) {
-                mainHandler.post(() -> callback.onError(e));
+                if (!Media3CacheExportHelper.verifyStandaloneMp4(temp)) throw new IOException("Invalid MP4 export");
+                if (!temp.renameTo(target)) throw new IOException("Cannot publish exported file");
+                temp = null;
+                scanFile(app, target);
+                File result = target;
+                if (callback != null) mainHandler.post(() -> {
+                    callback.onProgress(1f);
+                    callback.onSuccess(result);
+                });
+            } catch (Exception error) {
+                if (callback != null) mainHandler.post(() -> callback.onError(error));
+            } finally {
+                if (temp != null) temp.delete();
             }
         });
+    }
+
+    private static void writeExport(DataSource source, String url, File temp, ExportCallback callback) throws IOException {
+        try {
+            long size = source.open(new DataSpec(Uri.parse(url)));
+            if (size <= 0) throw new IOException("Cannot verify export length");
+            try (FileOutputStream output = new FileOutputStream(temp)) {
+                byte[] buffer = new byte[64 * 1024];
+                long written = 0;
+                int progress = -1;
+                int count;
+                while ((count = source.read(buffer, 0, buffer.length)) != -1) {
+                    if (count == 0 || count > size - written) throw new IOException("Unexpected media length");
+                    output.write(buffer, 0, count);
+                    written += count;
+                    int percent = Math.min(99, (int) (100d * written / size));
+                    if (percent != progress) {
+                        progress = percent;
+                        if (callback != null) mainHandler.post(() -> callback.onProgress(percent / 100f));
+                    }
+                }
+                if (written != size) throw new IOException("Truncated export");
+                output.getFD().sync();
+            }
+        } finally {
+            source.close();
+        }
     }
 
     /**
@@ -156,6 +152,8 @@ public class Media3CacheExportUtils {
      */
     public static void copyToSystemGallery(Context context, File privateFile, String displayName) {
         executor.execute(() -> {
+            Uri insertUri = null;
+            boolean published = false;
             try {
                 if (privateFile == null || !privateFile.exists()) return;
 
@@ -171,32 +169,37 @@ public class Media3CacheExportUtils {
                 }
 
                 Uri externalContentUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
-                Uri insertUri = context.getContentResolver().insert(externalContentUri, values);
+                insertUri = context.getContentResolver().insert(externalContentUri, values);
 
                 if (insertUri != null) {
                     try (OutputStream os = context.getContentResolver().openOutputStream(insertUri);
                          InputStream is = new FileInputStream(privateFile)) {
 
-                        if (os != null) {
-                            byte[] buffer = new byte[8192];
-                            int len;
-                            while ((len = is.read(buffer)) != -1) {
-                                os.write(buffer, 0, len);
-                            }
-                        }
+                        if (os == null) throw new IOException("Cannot open gallery item");
+                        byte[] buffer = new byte[8192];
+                        int len;
+                        while ((len = is.read(buffer)) != -1) os.write(buffer, 0, len);
                     }
 
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         values.clear();
                         values.put(MediaStore.Video.Media.IS_PENDING, 0); // 写入完成，解除标记
-                        context.getContentResolver().update(insertUri, values, null, null);
+                        if (context.getContentResolver().update(insertUri, values, null, null) != 1) {
+                            throw new IOException("Cannot publish gallery item");
+                        }
                     }
-
-                    // 可选：复制完后删除私有目录的源文件
-                    // privateFile.delete();
+                    published = true;
                 }
-            } catch (Exception e) {
-                e.printStackTrace();
+            } catch (Exception error) {
+                android.util.Log.w("GSYExport", "Gallery export failed: " + error.getClass().getSimpleName());
+            } finally {
+                if (!published && insertUri != null) {
+                    try {
+                        context.getContentResolver().delete(insertUri, null, null);
+                    } catch (RuntimeException ignored) {
+                        // Only the row created by this attempt can be rolled back.
+                    }
+                }
             }
         });
     }
@@ -206,8 +209,8 @@ public class Media3CacheExportUtils {
             MediaScannerConnection.scanFile(context,
                 new String[]{file.getAbsolutePath()},
                 new String[]{"video/mp4"}, null);
-        } catch (Exception e) {
-            e.printStackTrace();
+        } catch (Exception ignored) {
+            // Scanning is optional for an already published private file.
         }
     }
 }

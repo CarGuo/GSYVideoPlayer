@@ -60,7 +60,6 @@ public class DetailADPlayer2 extends GSYBaseADActivityDetail<NormalGSYVideoPlaye
                 //在5秒的时候弹出中间广告
                 long currentSecond = currentPosition / 1000;
                 if (currentSecond == 5 && currentSecond != preSecond) {
-                    detailPlayer.getCurrentPlayer().onVideoPause();
                     getGSYADVideoOptionBuilder().setUrl(urlAd2).build(adPlayer);
                     startAdPlay();
                 }

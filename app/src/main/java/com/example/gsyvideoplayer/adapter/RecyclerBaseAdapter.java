@@ -26,7 +26,7 @@ public class RecyclerBaseAdapter extends RecyclerView.Adapter {
 
     private final static String TAG = "RecyclerBaseAdapter";
 
-    private List<VideoModel> itemDataList = null;
+    private final List<VideoModel> itemDataList;
 
     private Context context = null;
 
@@ -68,10 +68,6 @@ public class RecyclerBaseAdapter extends RecyclerView.Adapter {
         return 1;
     }
 
-    public void setListData(List<VideoModel> data) {
-        itemDataList = data;
-        notifyDataSetChanged();
-    }
 
     public GSYVideoHelper getVideoHelper() {
         return smallVideoHelper;

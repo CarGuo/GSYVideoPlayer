@@ -27,6 +27,7 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
 
     protected List<GSYVideoModel> mUriList = new ArrayList<>();
     protected int mPlayPosition;
+    private boolean advancing;
 
     /**
      * 1.5.0开始加入，如果需要不同布局区分功能，需要重载
@@ -43,6 +44,26 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
         super(context, attrs);
     }
 
+    // 16.0.0: 单源替换成功后不能再用新请求头自动播放旧列表。全屏窗口可能还持有
+    // 原列表，不能原地清空。列表入口会在同一次 setUp 成功后提交已冻结的队列。
+    @Override
+    protected boolean setUp(String url, boolean cacheWithPlay, File cachePath, String title, boolean changeState) {
+        if (!super.setUp(url, cacheWithPlay, cachePath, title, changeState)) return false;
+        resetPlaylist();
+        return true;
+    }
+
+    @Override
+    public boolean setUpLazy(String url, boolean cacheWithPlay, File cachePath, Map<String, String> headers, String title) {
+        if (!super.setUpLazy(url, cacheWithPlay, cachePath, headers, title)) return false;
+        resetPlaylist();
+        return true;
+    }
+
+    void resetPlaylist() {
+        if (!mUriList.isEmpty()) mUriList = new ArrayList<>();
+        mPlayPosition = 0;
+    }
 
     /**
      * 设置播放URL
@@ -95,17 +116,30 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
      * @return
      */
     protected boolean setUp(List<GSYVideoModel> url, boolean cacheWithPlay, int position, File cachePath, Map<String, String> mapHeadData, boolean changeState) {
-        mUriList = url;
-        mPlayPosition = position;
-        mMapHeadData = mapHeadData;
-        GSYVideoModel gsyVideoModel = url.get(position);
-        boolean set = setUp(gsyVideoModel.getUrl(), cacheWithPlay, cachePath, gsyVideoModel.getTitle(), changeState);
-        if (!TextUtils.isEmpty(gsyVideoModel.getTitle()) && mTitleTextView != null ) {
-            mTitleTextView.setText(gsyVideoModel.getTitle());
+        clearStagedHeaders();
+        if (url == null || position < 0 || position >= url.size() || !canSetUp()) return false;
+        // 15.0.0 之后：冻结一次列表。轮播复用已校验的副本，避免每集重复复制整张列表。
+        List<GSYVideoModel> queue = mUriList;
+        if (url != mUriList) {
+            queue = new ArrayList<>(url.size());
+            for (GSYVideoModel entry : url) {
+                if (entry == null || TextUtils.isEmpty(entry.getUrl())) return false;
+                queue.add(copyPlaylistItem(entry));
+            }
         }
-        return set;
+        GSYVideoModel item = queue.get(position);
+        if (!setUpWithHeaders(item.getUrl(), cacheWithPlay, cachePath, mapHeadData, item.getTitle(), changeState)) return false;
+        mUriList = queue;
+        mPlayPosition = position;
+        mSetUpLazy = false;
+        if (mTitleTextView != null) mTitleTextView.setText(item.getTitle());
+        return true;
     }
 
+    /** 自定义列表模型可以覆盖此方法，一并复制其附加字段。 */
+    protected GSYVideoModel copyPlaylistItem(GSYVideoModel item) {
+        return new GSYVideoModel(item.getUrl(), item.getTitle());
+    }
 
     @Override
     protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
@@ -119,7 +153,7 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
     @Override
     public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
         GSYBaseVideoPlayer gsyBaseVideoPlayer = super.startWindowFullscreen(context, actionBar, statusBar);
-        if (gsyBaseVideoPlayer != null) {
+        if (gsyBaseVideoPlayer != null && mPlayPosition >= 0 && mPlayPosition < mUriList.size()) {
             ListGSYVideoPlayer listGSYVideoPlayer = (ListGSYVideoPlayer) gsyBaseVideoPlayer;
             GSYVideoModel gsyVideoModel = mUriList.get(mPlayPosition);
             if (!TextUtils.isEmpty(gsyVideoModel.getTitle()) && mTitleTextView != null) {
@@ -131,23 +165,14 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
 
     @Override
     protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gsyVideoPlayer) {
-        if (gsyVideoPlayer != null) {
-            ListGSYVideoPlayer listGSYVideoPlayer = (ListGSYVideoPlayer) gsyVideoPlayer;
-            GSYVideoModel gsyVideoModel = mUriList.get(mPlayPosition);
-            if (!TextUtils.isEmpty(gsyVideoModel.getTitle()) && mTitleTextView != null) {
-                mTitleTextView.setText(gsyVideoModel.getTitle());
-            }
-        }
         super.resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
     }
 
     @Override
     public void onCompletion() {
-        releaseNetWorkState();
-        if (mPlayPosition < (mUriList.size())) {
-            if (mAudioFocusManager != null) {
-                mAudioFocusManager.abandonAudioFocus();
-            }
+        // #3892、#3972：仅内部连续换集保留界面。被其他播放替换时完整收尾。
+        if (advancing) {
+            stopPlaybackResources();
             return;
         }
         super.onCompletion();
@@ -163,8 +188,7 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
 
     @Override
     protected void releaseVideos() {
-        /// fix https://github.com/CarGuo/GSYVideoPlayer/issues/3892
-        super.onCompletion();
+        advancing = false;
         super.releaseVideos();
     }
 
@@ -211,15 +235,15 @@ public class ListGSYVideoPlayer extends StandardGSYVideoPlayer {
      * @return true表示还有下一集
      */
     public boolean playNext() {
-        if (mPlayPosition < (mUriList.size() - 1)) {
-            mPlayPosition += 1;
-            GSYVideoModel gsyVideoModel = mUriList.get(mPlayPosition);
+        if (mPlayPosition >= 0 && mPlayPosition < mUriList.size() - 1) {
             mSaveChangeViewTIme = 0;
-            setUp(mUriList, mCache, mPlayPosition, null, mMapHeadData, false);
-            if (!TextUtils.isEmpty(gsyVideoModel.getTitle()) && mTitleTextView != null) {
-                mTitleTextView.setText(gsyVideoModel.getTitle());
+            if (!setUp(mUriList, mCache, mPlayPosition + 1, mCachePath, mMapHeadData, false)) return false;
+            advancing = true;
+            try {
+                startPlayLogic();
+            } finally {
+                advancing = false;
             }
-            startPlayLogic();
             return true;
         }
         return false;

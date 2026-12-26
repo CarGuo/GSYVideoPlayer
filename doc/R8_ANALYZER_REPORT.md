@@ -1,91 +1,29 @@
-# R8 Configuration Analyzer 前后对比
+# R8 full mode 与源码构建
 
-> 生成日期：2026-09-01
-> R8 版本：`com.android.tools:r8:9.4.14`（通过 [settings.gradle](../settings.gradle) 的 `pluginManagement.buildscript` 注入，2026-09-01 对照时 AGP 8.6.1；v14 使用 AGP 8.9.1）
-> 构建目标：`:app:assembleRelease`（Ijk + Exo/Media3 + Aliyun 全套播放器）
-> 对比对象：本次提交 `58f8133f build(r8): minimize keep rules to reflection surface only` **之前 (`8da01e8e`) 与之后 (`58f8133f`)** 的 `app/proguard-rules.pro`
+## 一、直接执行
 
----
+源码工程的构建版本见 [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties)、[AGP](../build.gradle) 和 [Compose 编译器](../gradle/dependencies.gradle)。CI 使用 JDK 21。Release 必须执行优化和缩减，保留 full mode。下游项目请使用优化版默认配置，避免关闭全局优化或忽略全部缺失类。
 
-## 1. 三项官方评分
+- 全屏和小窗依赖公开的 (Context) 和 (Context, Boolean) 构造器。Boolean 使用装箱类型。
+- PlayerFactory 与 CacheFactory 用反射创建后端，需要公开无参构造器。
+- IJK、RTMP、Ali 的原生桥和 jUPnP 的注解、泛型、反射成员需要按各自的库验证。Media3 采用官方 AAR 的规则。
+- 使用基线 15.0.0 时，请保留[该版本的集成规则](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/README_CN.md#七混淆)。工作树的规则须由实际 AAR 提供，切换依赖后检查合并配置与映射。
 
-评分定义（引自 R8 Configuration Analyzer HTML 报告的前端源码）：
+### 开发版构建与验证
 
-```
-score(%) = 100 - (disallowCount / liveItems) * 100
-liveItems = liveClasses + liveFields + liveMethods
-disallowCount = 满足 DONT_SHRINK / DONT_OPTIMIZE / DONT_OBFUSCATE 约束的 kept item 数
-```
+- `AGP 9.5.3` 与 `Gradle 9.6.0`，Wrapper 带 SHA-256 校验。使用内建 Kotlin 与 Compose 编译器 2.2.10，compileSdk 36，CI 采用 JDK 21。已移除手动覆盖 R8 的设置。当前映射文件记录 R8 9.5.29。
+- Demo 和精简消费者都使用优化版默认规则、代码压缩和资源压缩。资源 ID 采用非 final 模式。Java AAR 保护自定义工厂与两类窗口构造器，base AAR 保护 IJK JNI，RTMP 和投屏沿用各自规则。Compose 的 Host 构造由 Java 库覆盖。
+- AliyunPlayer 7.5.0-full 自带 JNI 规则，但 AIO 引用的两个注解没有随包提供。[兼容规则](../gsyVideoPlayer-aliplay/consumer-rules.pro)仅针对这两个注解。升级时要重新核对是否仍有必要。
+- 运行 [tests/verify-release.sh](../tests/verify-release.sh) 后，查看各应用 build/outputs/mapping/release 下的 mapping.txt、configuration.txt、seeds.txt、usage.txt、resources.txt 和 configanalyzer.html。只在有权限的环境内保留对应版本与映射，不公开上传。
+- 源码消费者与本地 Maven AAR 消费者共用[独立测试应用](../tests/r8-consumer/build.gradle)，不引用 Demo 的 proguard-rules.pro。Java 版与 Compose 版的输出目录分别为 `tests/r8-consumer/build/outputs` 和 `tests/r8-consumer/build/compose-smoke/outputs`。两种配置共用应用 ID，测试前分别核对实际安装文件与当前临时签名 APK。
+- [统一脚本](../tests/verify-release.sh)检查三条发布依赖的编译与运行标准库版本、Cast 的运行时可达性以及四版 Kotlin 编译器。另用[旧宿主](../tests/kotlin-legacy-host/build.gradle)在 AGP 8.13.1、Kotlin 1.9.20、Compose Compiler 1.5.5 下独立压缩。重复验证命令与设备范围见[开发记录](DEVELOPMENT.md#可重复验收)。
 
-评分色带：`>= 80 绿`、`60 – 79 黄`、`< 60 红`。
+### 实验应用与测试 APK
 
-| 指标 | BEFORE (旧规则) | AFTER (新规则) | 变化 |
-| :--- | :--- | :--- | :--- |
-| **Shrinking Score** | 63.07 % 🟡 | **83.64 % 🟢** | **+20.58 %** |
-| **Optimization Score** | 0.00 % 🔴 | 0.00 % 🔴 | 0.00 % |
-| **Obfuscation Score** | 63.34 % 🟡 | **83.96 % 🟢** | **+20.62 %** |
+优化前，AGP 可能把测试框架依赖视为应用已有的依赖。若 R8 随后删除应用不需要的实现，测试运行器会在第一条用例前崩溃。实验包从已解析的运行时依赖中提取 AndroidX Tracing，仅将测试需要的实现放入独立测试 APK。播放器和生产规则无需增加 keep。验证脚本读取两份 DEX 的类定义，再由实体机执行完整的启动、定位和切换用例。XML 中执行数为零必须判定为未通过。[运行步骤](../tests/r8-consumer/DEVICE.md#云端实体机)
 
-Shrinking / Obfuscation 双双从"中段黄色"跨到"顶段绿色"，评分**都提升约 20 个百分点**。
+## 二、深度交互
 
-Optimization 保持 0.00 % 的原因：`-optimizations !class/merging/*,!code/simplification/arithmetic,!field/*` 里的 `!class/merging/*` 依旧全局关闭了类合并，被 R8 报告识别为"全局 disallow optimization"。这是**主动保留**的策略，因为项目里 Ijk / Aliyun native 反射对类合并高度敏感；如果后续做逐步放开，可以先去掉 `!class/merging/*` 再评估。
+[R8 full mode 官方说明](https://developer.android.com/topic/performance/app-optimization/full-mode) · [库作者规则](https://developer.android.com/topic/performance/app-optimization/library-optimization) · [内建 Kotlin 迁移](https://developer.android.com/build/migrate-to-built-in-kotlin) · [AGP 9.5 发布说明](https://developer.android.com/build/releases/agp-9-5-0-release-notes)
 
----
-
-## 2. R8 处理体量对比
-
-| 项 | BEFORE | AFTER | 变化 |
-| :--- | ---: | ---: | ---: |
-| Live classes | 20,749 | **17,002** | −3,747 (−18.06 %) |
-| Live fields | 72,915 | **60,239** | −12,676 (−17.38 %) |
-| Live methods | 122,130 | **97,843** | −24,287 (−19.89 %) |
-| Live 总量 | 215,794 | **175,084** | **−40,710 (−18.87 %)** |
-| Keep rules 总数 | 364 | 353 | −11 |
-| Global keep rules | 1 | 1 | 0 |
-
-该对照构建的存活对象总量减少约 19%；未独立测量验证耗时或启动速度，不据此推断 v14 的性能。
-
----
-
-## 3. 构建产物体积
-
-| 项 | BEFORE | AFTER | 变化 |
-| :--- | ---: | ---: | ---: |
-| `app-release.apk` 大小 | 73,576,903 B (70.17 MiB) | 72,364,429 B (69.01 MiB) | **−1,212,474 B (−1.16 MiB)** |
-
-APK 里 4 个 ijk `.so`（libijkffmpeg / libijkplayer / libijksdl / libndkbitmap）合计约 65 MiB，**不受 R8 影响**。真正被 R8 撬动的 dex + res 层，估算体积从 ~5.2 MiB 降到 ~4.0 MiB，**下降约 23 %**。
-
----
-
-## 4. 关键规则改动一览
-
-| 类别 | BEFORE | AFTER | 依据 |
-| :--- | :--- | :--- | :--- |
-| 全包保留 | `-keep class com.shuyu.gsyvideoplayer.** { *; }`、`-keep class tv.danmaku.ijk.** { *; }`、`-keep class androidx.media3.** { *; }`、`-keep class com.google.android.exoplayer2.** { *; }` | 只保留反射入口 + JNI 包（`ijk.media.player`） | 冗余整包保留是 shrinking 分数最大的杀手 |
-| 反射入口 | 未显式声明 | 三条精准 keep：`GSYBaseVideoPlayer` 子类构造 / `IPlayerManager` 与 `ICacheManager` 无参构造 | 见 [PlayerFactory.java](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/PlayerFactory.java)、[CacheFactory.java](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/CacheFactory.java)、[GSYBaseVideoPlayer.java](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java) |
-| 通配符 | `void *(**On*Event)` / `void *(**On*Listener)` | 移除 | 项目内未使用字符串反射注册回调 |
-| ButterKnife | 保留 5 条相关 rule | 移除 | 报告 `unused` |
-| Attribute | 重复的 `EnclosingMethod` / `-dontpreverify` / `-ignorewarnings` | 合并去重、加 `-renamesourcefileattribute` | R8 优化建议 |
-| Optimization 开关 | 只有 `-optimizationpasses 5` | 追加 `-allowaccessmodification`、`-repackageclasses ''` | 需搭配 `proguard-android-optimize.txt` |
-| Media3 / Exo | 整包保留 | 换成 `-dontwarn`，交给 aar 自带的 consumer-rules | Media3 官方 aar 已含正确规则 |
-
-完整规则见提交 `58f8133f` 的 [app/proguard-rules.pro](../app/proguard-rules.pro)；实操指引已同步到 [doc/QUESTION.md](QUESTION.md#2classnotfoundexception和混淆) 与 [doc/QUESTION_EN.md](QUESTION_EN.md#2-classnotfoundexception-and-obfuscation)。
-
----
-
-## 5. 报告生成与历史范围
-
-v14 的 `settings.gradle` 已提交 R8 9.4.14 固定配置，无需临时注入。可生成当前 Release 的 HTML 报告：
-
-```sh
-mkdir -p build/r8-analyzer/current
-./gradlew :app:assembleRelease "-Dcom.android.tools.r8.dumpkeepradiushtmltodirectory=$PWD/build/r8-analyzer/current"
-```
-
-打开生成的报告查看保留范围。本页数值属于 2026-09-01 的原始对照构建，不是当前 APK 的分数或体积。原 `score.mjs` 是当时本地生成的辅助文件，未随仓库交付；上方保留计算公式供核对，不把缺失脚本作为复现前提。
-
-## 6. 后续优化空间
-
-- **Optimization 分数**：若能在 native 反射充分回归后**放开 `!class/merging/*`**，Optimization 有望从 0 → 60~80。建议先在 Ijk 全平台真机 / Aliyun / Exo 三个 Activity 做 A/B 测试。
-- **`-repackageclasses`**：目前用空字符串把所有类塞入默认包，可尝试改为具体前缀（如 `o`）以进一步压缩类名字符串。
-- **资源缩减**：release 未启用 `shrinkResources true`，可在真机回归通过后开启，通常再省 300 KB - 1 MB。
-- **`-dontwarn`**：新规则遗留了 3 条来自 Jetty StatisticsServlet 的 `java.lang.management.*` 缺失警告，可以补 `-dontwarn org.eclipse.jetty.**` 使输出更干净。
+分析时核对 mapping、usage、configuration、缺失类和设备运行。历史评分只适用于原始提交，当前版本以实际产物和[验收记录](DEVELOPMENT.md)为准。不得提交签名材料、凭据或带真实业务数据的日志。

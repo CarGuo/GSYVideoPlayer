@@ -473,7 +473,7 @@ PlayerFactory.setPlayManager(AliPlayerManager.class);//aliplay 内核模式
 
 ```
 //ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);//exo缓存大小，需要在 Exo 缓存创建前设置，默认 512 MB
-//CacheFactory.setCacheManager(new ExoPlayerCacheManager());//exo缓存模式，支持m3u8，只支持exo
+//CacheFactory.setCacheManager(ExoPlayerCacheManager.class);//exo缓存模式，支持m3u8，只支持exo
 //CacheFactory.setCacheManager(new ProxyCacheManager());//代理缓存模式，支持所有模式，不支持m3u8等
 ```
 
@@ -525,14 +525,14 @@ GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_4_3);
 GSYVideoType.setRenderType(GSYVideoType.TEXTURE);
 
 //SurfaceView，动画切换等时候效果比较差
-GSYVideoType.setRenderType(GSYVideoType.SUFRACE);
+GSYVideoType.setRenderType(GSYVideoType.SURFACE);
 
 //GLSurfaceView、支持滤镜
 GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 
 ```
 
-### v15.0.0 IJK 接入
+### v16.0.0 IJK 接入
 
 所有 GSY 模块统一版本，每种 ABI 的三份原生库成套更新。无后缀 HLS 播放列表和 MP4 旋转信息的处理见[迁移说明](UPDATE_VERSION.md#v1500-2026-12-16)。
 
@@ -576,7 +576,7 @@ DLNA/UPnP 投屏 API：
 
 ```java
 // build.gradle：只有需要投屏时才添加，真实 minSdk 为 26
-// implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
 
 // 1. 核心只提供协议无关 SPI；DLNA Provider 来自可选 cast module
 CastCapability cast = GSYVideoManager.instance().getCastCapability();
@@ -623,8 +623,8 @@ cast.disconnect();
 cast.stopDiscovery();
 ```
 
-Demo 参考 [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) 与 [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java)。投屏协议细节和整体架构见 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) 与 [CAST_RECEIVER_DESIGN.md](CAST_RECEIVER_DESIGN.md)。
+Demo 参考 [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) 与 [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java)。投屏协议细节和整体架构见 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) 与 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md)。
 
 ### 高级自定义
 
-[--- 项目解析说明、包含项目架构和解析](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/GSYVIDEO_PLAYER_PROJECT_INFO.md)***
+[--- 项目解析说明、包含项目架构和解析](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/GSYVIDEO_PLAYER_PROJECT_INFO.md)

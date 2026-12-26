@@ -7,6 +7,7 @@ import android.view.View;
 
 import com.shuyu.gsyvideoplayer.R;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
+import com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer;
 
 /**
  * Compose 原生模式底层承载 Player：
@@ -21,31 +22,92 @@ import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
  * 避免直接持有此类引用。
  */
 public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
+    // 16.0.0: A direct View release invalidates queued controller work too.
+    final Object playbackBinding() { return mPlaybackBinding; }
+    final Object sourceBinding() { return mSourceBinding; }
+    final void resumeInline() { resumeAfterHostPause(false); }
+
+    /**
+     * 16.0.0: A Compose slot can disappear while its Activity window is still visible.
+     * Finish the exact window we own before moving its session, including mid-animation.
+     */
+    final void returnToInline() {
+        GSYComposeHostPlayer current = activeWindow();
+        if (current == this || getGSYVideoManager().lastListener() != this) return;
+        if (current.getId() == getFullId()) {
+            if (mOrientationUtils != null) mOrientationUtils.backToProtVideo();
+            mIfCurrentIsFullscreen = current.mIfCurrentIsFullscreen = false;
+            resolveNormalVideoShow(current, getViewGroup(), current);
+        } else if (current.getId() == getSmallId()) {
+            hideSmallVideo();
+        }
+    }
+
+    /**
+     * 16.0.0: Move the existing session, including its pending seek and pause reasons.
+     * Only the new inline output may publish callbacks. Never replay a Builder to move a stream.
+     */
+    final void moveTo(GSYComposeHostPlayer next) {
+        boolean current = isCurrentMediaListener();
+        Object binding = mPlaybackBinding;
+        moveInlinePlaybackTo(next);
+        if (current) getGSYVideoManager().setListener(next);
+
+        cancelProgressTimer();
+        cancelDismissControlViewTimer();
+        releaseSubtitleController();
+        mGsyStateUiListener = null;
+        mGSYVideoProgressListener = null;
+        releaseRenderViewForTransfer();
+        // Cancelling a screenshot during surface removal can synchronously release or replace it.
+        if (current && next.isCurrentMediaListener() && next.mPlaybackBinding == binding
+                && (next.mCurrentState == CURRENT_STATE_PLAYING
+                    || next.mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START
+                    || next.mCurrentState == CURRENT_STATE_PAUSE)) {
+            next.addTextureView();
+        }
+    }
 
     /**
      * Compose 端 Controller 注入的 hook，转发底层 [com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener]
      * 中 VideoAllCallBack 不覆盖的 buffer / seek 边沿事件。
      *
-     * <p>设计要点：
-     * <ul>
-     *   <li>仅 Controller 应在 attachHost / detachHost 中赋值，业务方禁止直写；</li>
-     *   <li>克隆全屏体由 GSY 内核 {@code cloneParams} 复制字段，但反射只复制 protected
-     *       字段；本类的两个 hook 字段是 public 但只可被同包 Controller 通过 attachHost 安装；
-     *       全屏克隆体由 Controller 重新走 attachHost 路径接管 hook，不依赖 cloneParams 的字段拷贝。</li>
-     * </ul>
+     * Post-15.0.0 / U04: window clones share a subscription, never the View itself.
      */
     public interface BufferingHook { void onBufferingUpdate(int percent); }
     public interface SeekCompleteHook { void onSeekComplete(); }
 
-    private volatile BufferingHook bufferingHook;
-    private volatile SeekCompleteHook seekCompleteHook;
+    private static final class Hooks {
+        volatile BufferingHook buffering;
+        volatile SeekCompleteHook seek;
+    }
+    private Hooks hooks = new Hooks();
+
+    @Override
+    protected void cloneParams(GSYBaseVideoPlayer from, GSYBaseVideoPlayer to) {
+        super.cloneParams(from, to);
+        ((GSYComposeHostPlayer) to).hooks = ((GSYComposeHostPlayer) from).hooks;
+    }
+
+    GSYComposeHostPlayer activeWindow() {
+        Object listener = getGSYVideoManager().listener();
+        if (listener instanceof GSYComposeHostPlayer && ((GSYComposeHostPlayer) listener).hooks == hooks) {
+            return (GSYComposeHostPlayer) listener;
+        }
+        return this;
+    }
+
+    private boolean ownsCallback() {
+        Object listener = getGSYVideoManager().listener();
+        return listener == null || listener == this;
+    }
 
     public void setBufferingHook(BufferingHook hook) {
-        this.bufferingHook = hook;
+        hooks.buffering = hook;
     }
 
     public void setSeekCompleteHook(SeekCompleteHook hook) {
-        this.seekCompleteHook = hook;
+        hooks.seek = hook;
     }
 
     public GSYComposeHostPlayer(Context context, Boolean fullFlag) {
@@ -66,7 +128,7 @@ public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
     @Override
     public void onBufferingUpdate(int percent) {
         super.onBufferingUpdate(percent);
-        BufferingHook h = bufferingHook;
+        BufferingHook h = ownsCallback() ? hooks.buffering : null;
         if (h != null) {
             try { h.onBufferingUpdate(percent); } catch (Throwable ignored) {}
         }
@@ -75,7 +137,7 @@ public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
     @Override
     public void onSeekComplete() {
         super.onSeekComplete();
-        SeekCompleteHook h = seekCompleteHook;
+        SeekCompleteHook h = ownsCallback() ? hooks.seek : null;
         if (h != null) {
             try { h.onSeekComplete(); } catch (Throwable ignored) {}
         }

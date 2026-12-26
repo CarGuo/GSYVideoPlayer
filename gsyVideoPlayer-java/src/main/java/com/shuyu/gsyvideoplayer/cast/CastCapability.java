@@ -54,26 +54,29 @@ public final class CastCapability {
     /** provider protocol -> 最近一次上报的设备列表，用于聚合。 */
     private final Map<String, List<CastDevice>> providerDevices = new LinkedHashMap<>();
 
-    private final List<CastListener> listeners = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<CastListener> listeners = new CopyOnWriteArrayList<>();
 
     private volatile CastSession activeSession;
 
-    private final SessionListener sessionRelayListener = new SessionListener() {
-        @Override
-        public void onStateChanged(CastState state) {
-            dispatchSessionState(activeSession, state);
-        }
+    // Post-15.0.0: distinguish pending connections, live sessions and discovery rounds.
+    private volatile long discoveryGeneration;
+    private volatile long connectionGeneration;
+    private String connectedProtocol;
+    private SessionListener sessionRelayListener;
 
-        @Override
-        public void onPositionChanged(long positionMs, long durationMs) {
-            // capability 层不上报进度，交给 SessionListener 直接观察 session
-        }
-
-        @Override
-        public void onError(Throwable error) {
-            dispatchError(error);
-        }
-    };
+    private SessionListener relayFor(final CastSession session) {
+        return new SessionListener() {
+            @Override public void onStateChanged(CastState state) {
+                dispatchSessionState(session, state);
+            }
+            @Override public void onPositionChanged(long positionMs, long durationMs) {}
+            @Override public void onError(Throwable error) {
+                runOnMain(() -> {
+                    if (activeSession == session) dispatchError(error);
+                });
+            }
+        };
+    }
 
     private CastCapability() {
     }
@@ -86,12 +89,23 @@ public final class CastCapability {
         if (provider == null || provider.getProtocol() == null) {
             throw new IllegalArgumentException("provider or protocol null");
         }
+        CastProvider old = providers.get(provider.getProtocol());
+        if (old == provider) return;
+        if (old != null) unregisterProvider(provider.getProtocol());
         providers.put(provider.getProtocol(), provider);
+    }
+
+    /** 16.0.0: a retiring Activity must not unregister a replacement using the same protocol. */
+    public synchronized void unregisterProviderIfCurrent(CastProvider expected) {
+        if (expected != null && providers.get(expected.getProtocol()) == expected) {
+            unregisterProvider(expected.getProtocol());
+        }
     }
 
     /** 反注册 provider，同时停止其发现。 */
     public synchronized void unregisterProvider(String protocol) {
         CastProvider p = providers.remove(protocol);
+        if (protocol != null && protocol.equals(connectedProtocol)) disconnect();
         if (p != null) {
             try {
                 p.stopDiscovery();
@@ -99,26 +113,36 @@ public final class CastCapability {
             }
         }
         providerDevices.remove(protocol);
-        notifyDeviceListChanged();
+        notifyDeviceListChanged(discoveryGeneration);
     }
 
     /** 触发所有已注册 provider 开始发现。 */
     public synchronized void startDiscovery(final Context context) {
-        for (final CastProvider provider : providers.values()) {
+        final long generation = ++discoveryGeneration;
+        clearDiscoveredDevices();
+        for (final CastProvider provider : new ArrayList<>(providers.values())) {
+            if (generation != discoveryGeneration) return;
             final String protocol = provider.getProtocol();
+            if (providers.get(protocol) != provider) continue;
             provider.startDiscovery(context, new CastProvider.DiscoveryListener() {
                 @Override
                 public void onDeviceListChanged(List<CastDevice> devices) {
                     synchronized (CastCapability.this) {
+                        if (generation != discoveryGeneration || providers.get(protocol) != provider) return;
                         providerDevices.put(protocol,
                                 devices == null ? Collections.<CastDevice>emptyList() : new ArrayList<>(devices));
                     }
-                    notifyDeviceListChanged();
+                    notifyDeviceListChanged(generation);
                 }
 
                 @Override
                 public void onError(Throwable error) {
-                    dispatchError(error);
+                    runOnMain(() -> {
+                        synchronized (CastCapability.this) {
+                            if (generation != discoveryGeneration || providers.get(protocol) != provider) return;
+                        }
+                        dispatchError(error);
+                    });
                 }
             });
         }
@@ -126,7 +150,10 @@ public final class CastCapability {
 
     /** 停止所有 provider 的发现。 */
     public synchronized void stopDiscovery() {
-        for (CastProvider provider : providers.values()) {
+        final long generation = ++discoveryGeneration;
+        clearDiscoveredDevices();
+        for (CastProvider provider : new ArrayList<>(providers.values())) {
+            if (generation != discoveryGeneration) return;
             try {
                 provider.stopDiscovery();
             } catch (Throwable ignored) {
@@ -166,62 +193,107 @@ public final class CastCapability {
             dispatchError(e);
             return;
         }
-        disconnect();
-        provider.connect(device, new CastProvider.ConnectCallback() {
-            @Override
-            public void onConnected(CastSession session) {
-                setActiveSession(session);
-                if (callback != null) callback.onConnected(session);
+        final long generation;
+        synchronized (this) {
+            generation = connectionGeneration + 1;
+            disconnect();
+            // A synchronous IDLE listener can start a new connection while disconnect unwinds.
+            if (generation != connectionGeneration || providers.get(device.getProtocol()) != provider) return;
+            connectedProtocol = device.getProtocol();
+        }
+        CastProvider.ConnectCallback pending = new CastProvider.ConnectCallback() {
+            private boolean completed;
+
+            @Override public void onConnected(CastSession session) {
+                if (session == null) {
+                    onError(new IllegalStateException("Missing cast session"));
+                    return;
+                }
+                runOnMain(() -> {
+                    synchronized (CastCapability.this) {
+                        if (completed || generation != connectionGeneration) {
+                            if (session != activeSession) session.release();
+                            return;
+                        }
+                        completed = true;
+                        activeSession = session;
+                        sessionRelayListener = relayFor(session);
+                        session.addListener(sessionRelayListener);
+                    }
+                    if (callback != null && activeSession == session) callback.onConnected(session);
+                });
             }
 
-            @Override
-            public void onError(Throwable error) {
-                if (callback != null) callback.onError(error);
-                dispatchError(error);
+            @Override public void onError(Throwable error) {
+                runOnMain(() -> {
+                    synchronized (CastCapability.this) {
+                        if (completed || generation != connectionGeneration) return;
+                        completed = true;
+                        connectedProtocol = null;
+                    }
+                    if (callback != null) callback.onError(error);
+                    dispatchError(error);
+                });
             }
-        });
+        };
+        try {
+            provider.connect(device, pending);
+        } catch (RuntimeException failure) {
+            pending.onError(failure);
+        }
     }
 
-    /** 断开当前活跃会话（release）。无活跃会话时无操作。 */
+    /** 16.0.0: end only the session this controller owns, even if a new connection is pending. */
+    public synchronized boolean disconnectIfActive(CastSession expected) {
+        if (expected == null || activeSession != expected) return false;
+        disconnect();
+        return true;
+    }
+
     public synchronized void disconnect() {
-        if (activeSession != null) {
+        ++connectionGeneration;
+        connectedProtocol = null;
+        CastSession previous = activeSession;
+        SessionListener relay = sessionRelayListener;
+        activeSession = null;
+        sessionRelayListener = null;
+        if (previous != null) {
             try {
-                activeSession.removeListener(sessionRelayListener);
-                activeSession.release();
-            } catch (Throwable ignored) {
+                previous.removeListener(relay);
+            } finally {
+                previous.release();
             }
-            activeSession = null;
             dispatchSessionState(null, CastState.IDLE);
         }
     }
 
-    /** 当前活跃会话，可能为 null。 */
     public CastSession getActiveSession() {
         return activeSession;
     }
 
     public void addListener(CastListener listener) {
-        if (listener != null) listeners.add(listener);
+        if (listener != null) listeners.addIfAbsent(listener);
     }
 
     public void removeListener(CastListener listener) {
         listeners.remove(listener);
     }
 
-    private synchronized void setActiveSession(CastSession session) {
-        activeSession = session;
-        if (session != null) {
-            session.addListener(sessionRelayListener);
-        }
+    private void clearDiscoveredDevices() {
+        if (providerDevices.isEmpty()) return;
+        providerDevices.clear();
+        notifyDeviceListChanged(discoveryGeneration);
     }
 
-    private void notifyDeviceListChanged() {
-        final List<CastDevice> snapshot = getAvailableDevices();
+    private void notifyDeviceListChanged(final long generation) {
+
         runOnMain(new Runnable() {
             @Override
             public void run() {
+                final List<CastDevice> snapshot = getAvailableDevices();
                 for (CastListener l : listeners) {
                     try {
+                        if (generation != discoveryGeneration) return;
                         l.onDeviceListChanged(snapshot);
                     } catch (Throwable ignored) {
                     }
@@ -231,11 +303,13 @@ public final class CastCapability {
     }
 
     private void dispatchSessionState(final CastSession session, final CastState state) {
+        final long generation = connectionGeneration;
         runOnMain(new Runnable() {
             @Override
             public void run() {
                 for (CastListener l : listeners) {
                     try {
+                        if (generation != connectionGeneration || activeSession != session) return;
                         l.onSessionStateChanged(session, state);
                     } catch (Throwable ignored) {
                     }

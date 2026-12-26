@@ -19,23 +19,26 @@
         android:padding="12dp">
 
         <LinearLayout
+            style="?android:attr/buttonBarStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
             <Button
+                style="?android:attr/buttonBarButtonStyle"
                 android:id="@+id/keep_toggle"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="保留最后一帧：开" />
+                android:layout_weight="1"
+                android:text="@string/demo_keep_enabled" />
 
             <Button
+                style="?android:attr/buttonBarButtonStyle"
                 android:id="@+id/replay"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="12dp"
                 android:layout_marginStart="12dp"
-                android:text="重新播放" />
+                android:text="@string/demo_replay" />
 
         </LinearLayout>
 
@@ -44,7 +47,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="当前模式：完成后保留最后一帧"
+            android:text="@string/demo_keep_status"
             android:textColor="#333333"
             android:textSize="16sp" />
 
@@ -52,7 +55,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="这个页面只验证自然播放完成。退出、返回、错误释放仍然走原播放器释放逻辑。"
+            android:text="@string/demo_keep_explanation"
             android:textColor="#666666"
             android:textSize="14sp" />
 

@@ -1,7 +1,6 @@
 package com.example.gsyvideoplayer;
 
 
-import android.os.Build;
 import android.os.Bundle;
 import android.transition.Explode;
 import android.view.View;
@@ -13,7 +12,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.example.gsyvideoplayer.adapter.RecyclerBaseAdapter;
 import com.example.gsyvideoplayer.adapter.RecyclerNormalAdapter;
 import com.example.gsyvideoplayer.databinding.ActivityRecyclerViewBinding;
 import com.example.gsyvideoplayer.holder.RecyclerItemNormalHolder;
@@ -27,8 +25,6 @@ public class RecyclerViewActivity extends AppCompatActivity {
 
     LinearLayoutManager linearLayoutManager;
 
-    RecyclerBaseAdapter recyclerBaseAdapter;
-
     List<VideoModel> dataList = new ArrayList<>();
     ActivityRecyclerViewBinding binding;
 
@@ -36,11 +32,9 @@ public class RecyclerViewActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // 设置一个exit transition
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            getWindow().requestFeature(Window.FEATURE_CONTENT_TRANSITIONS);
-            getWindow().setEnterTransition(new Explode());
-            getWindow().setExitTransition(new Explode());
-        }
+        getWindow().requestFeature(Window.FEATURE_CONTENT_TRANSITIONS);
+        getWindow().setEnterTransition(new Explode());
+        getWindow().setExitTransition(new Explode());
         super.onCreate(savedInstanceState);
 
         binding = ActivityRecyclerViewBinding.inflate(getLayoutInflater());
@@ -83,7 +77,13 @@ public class RecyclerViewActivity extends AppCompatActivity {
                         //是否全屏
                         if (!GSYVideoManager.isFullState(RecyclerViewActivity.this)) {
                             GSYVideoManager.releaseAllVideos();
-                            recyclerNormalAdapter.notifyItemChanged(position);
+                            // 16.0.0：滚动回调中不能同步刷新列表，只更新刚释放的行。
+                            recyclerView.post(() -> {
+                                if (recyclerView.getAdapter() == recyclerNormalAdapter
+                                        && position < recyclerNormalAdapter.getItemCount()) {
+                                    recyclerNormalAdapter.notifyItemChanged(position);
+                                }
+                            });
                         }
                     }
                 }
@@ -125,8 +125,6 @@ public class RecyclerViewActivity extends AppCompatActivity {
             VideoModel videoModel = new VideoModel();
             dataList.add(videoModel);
         }
-        if (recyclerBaseAdapter != null)
-            recyclerBaseAdapter.notifyDataSetChanged();
     }
 
 }

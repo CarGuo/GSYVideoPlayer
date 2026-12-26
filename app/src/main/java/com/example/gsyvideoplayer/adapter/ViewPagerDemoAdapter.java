@@ -18,7 +18,7 @@ import java.util.List;
 public class ViewPagerDemoAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final static String TAG = "ViewPagerDemoAdapter";
 
-    private List<VideoModel> itemDataList = null;
+    private final List<VideoModel> itemDataList;
     private Context context = null;
 
     public ViewPagerDemoAdapter(Context context, List<VideoModel> itemDataList) {
@@ -68,8 +68,4 @@ public class ViewPagerDemoAdapter extends RecyclerView.Adapter<RecyclerView.View
         return 1;
     }
 
-    public void setListData(List<VideoModel> data) {
-        itemDataList = data;
-        notifyDataSetChanged();
-    }
 }

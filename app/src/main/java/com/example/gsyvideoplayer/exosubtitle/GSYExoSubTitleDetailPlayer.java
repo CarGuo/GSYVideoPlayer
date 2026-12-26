@@ -21,7 +21,6 @@ import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.cache.Cache;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.source.TrackGroupArray;
 import androidx.media3.exoplayer.trackselection.MappingTrackSelector;
@@ -48,9 +47,7 @@ import java.util.List;
 import java.util.Map;
 
 import tv.danmaku.ijk.media.exo2.ExoPlayerCacheManager;
-import tv.danmaku.ijk.media.exo2.ExoSourceManager;
 import tv.danmaku.ijk.media.exo2.IjkExo2MediaPlayer;
-import tv.danmaku.ijk.media.exo2.Media3CacheExportHelper;
 import tv.danmaku.ijk.media.exo2.Media3CacheExportUtils;
 
 
@@ -78,39 +75,20 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
             return;
         }
 
-        // 1. 获取你项目中全局定义的 Cache 实例 (GSYVideoPlayer 内部使用的那个)
-        // 如果你是自己定义的，请确保是单例
-        Cache cache = ExoSourceManager.acquireCacheSingleInstance(getApplicationContext(), null);
-
-
-        // 2. 预检查
-        try {
-            if (!Media3CacheExportHelper.isCompleteMp4Cache(cache, videoUrl)) {
-                Toast.makeText(this, "缓存不完整，无法导出为完整MP4", Toast.LENGTH_SHORT).show();
-                return;
-            }
-        } finally {
-            ExoSourceManager.releaseCacheSingleInstance(getApplicationContext(), null);
-        }
-
-        // --- [新增] 显示进度弹窗 ---
+        // 15.0.0 之后：在导出线程按当前请求头核对完整性，禁止隐式联网补齐。
         showExportDialog();
-
-        // 3. 调用之前给你的导出逻辑 (Media3CacheExportUtils)
-        Media3CacheExportUtils.export(getApplicationContext(), videoUrl, null, new Media3CacheExportUtils.ExportCallback() {
+        Media3CacheExportUtils.export(getApplicationContext(), videoUrl, null,
+                binding.detailPlayer.getCurrentPlayer().getMapHeadData(), null, false,
+                new Media3CacheExportUtils.ExportCallback() {
             @Override
             public void onSuccess(File file) {
                 // --- [新增] 关闭弹窗 ---
                 if (mExportDialog != null) mExportDialog.dismiss();
 
-                // 4. 最后一步：校验导出后的文件头
-                if (Media3CacheExportHelper.verifyMp4Header(file)) {
-                    Debuger.printfLog("导出成功且校验为合法MP4: " + file.getAbsolutePath());
-                    // 导出成功后，复制到系统相册，让用户能在图库看到
-                    Media3CacheExportUtils.copyToSystemGallery(getApplicationContext(), file, "exported_video.mp4");
-                    Toast.makeText(GSYExoSubTitleDetailPlayer.this, "导出成功: " + file.getAbsolutePath(), Toast.LENGTH_LONG).show();
-                } else {
-                    Debuger.printfWarning("导出成功但格式校验失败，可能不是标准的MP4（如HLS分片）");
+                // The export worker validated length and container before committing the file.
+                Media3CacheExportUtils.copyToSystemGallery(getApplicationContext(), file, "exported_video.mp4");
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(GSYExoSubTitleDetailPlayer.this, R.string.gsy_export_done, Toast.LENGTH_LONG).show();
                 }
             }
 
@@ -121,17 +99,18 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
                     int p = (int) (progress * 100);
                     mProgressBar.setProgress(p);
                     if (mProgressText != null) {
-                        mProgressText.setText("正在导出: " + p + "%");
+                        mProgressText.setText(getString(R.string.gsy_export_progress, p));
                     }
                 }
-                Debuger.printfLog("进度: " + (progress * 100) + "%");
             }
 
             @Override
             public void onError(Exception e) {
                 // --- [新增] 关闭弹窗 ---
                 if (mExportDialog != null) mExportDialog.dismiss();
-                Debuger.printfError("导出出错: " + e.getMessage());
+                if (!isFinishing() && !isDestroyed()) {
+                    Toast.makeText(GSYExoSubTitleDetailPlayer.this, R.string.gsy_export_failed, Toast.LENGTH_LONG).show();
+                }
             }
         });
     }
@@ -203,7 +182,6 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
 
         Map<String, String> header = new HashMap<>();
         header.put("ee", "33");
-        header.put("allowCrossProtocolRedirects", "true");
         GSYVideoOptionBuilder gsyVideoOption = new GSYVideoOptionBuilder();
         gsyVideoOption
             .setThumbImageView(imageView)
@@ -313,7 +291,7 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
         });
 
 
-        binding.change.setText("GSY SUBTITLE OFF");
+        binding.change.setText(R.string.demo_subtitles_off);
         binding.change.setOnClickListener(new View.OnClickListener() {
             boolean subtitleEnabled = true;
 
@@ -321,7 +299,7 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
             public void onClick(View view) {
                 subtitleEnabled = !subtitleEnabled;
                 getCurPlay().setSubtitleEnabled(subtitleEnabled);
-                binding.change.setText(subtitleEnabled ? "GSY SUBTITLE OFF" : "GSY SUBTITLE ON");
+                binding.change.setText(subtitleEnabled ? R.string.demo_subtitles_off : R.string.demo_subtitles_on);
             }
         });
 
@@ -331,7 +309,7 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
                 largeSubtitle = !largeSubtitle;
                 int size = largeSubtitle ? 22 : 16;
                 getCurPlay().setSubtitleStyle(createSubtitleStyle(size));
-                binding.subtitleSize.setText(largeSubtitle ? "SUBTITLE SIZE 16" : "SUBTITLE SIZE 22");
+                binding.subtitleSize.setText(largeSubtitle ? R.string.demo_subtitle_size_small : R.string.demo_subtitle_size_default);
             }
         });
 
@@ -344,7 +322,7 @@ public class GSYExoSubTitleDetailPlayer extends AppCompatActivity {
                 subtitleSourceIndex = (subtitleSourceIndex + 1) % subtitleSources.size();
                 GSYSubtitleSource source = subtitleSources.get(subtitleSourceIndex);
                 if (getCurPlay().selectSubtitle(source.getId())) {
-                    binding.subtitleSource.setText("SUBTITLE " + source.getLabel());
+                    binding.subtitleSource.setText(getString(R.string.demo_subtitle_source_value, source.getLabel()));
                 }
             }
         });

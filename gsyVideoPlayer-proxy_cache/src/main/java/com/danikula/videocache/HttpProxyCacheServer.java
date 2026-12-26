@@ -8,6 +8,7 @@ import android.net.Uri;
 
 import com.danikula.videocache.file.DiskUsage;
 import com.danikula.videocache.file.FileNameGenerator;
+import com.danikula.videocache.file.FileCache;
 import com.danikula.videocache.file.Md5FileNameGenerator;
 import com.danikula.videocache.file.TotalCountLruDiskUsage;
 import com.danikula.videocache.file.TotalSizeLruDiskUsage;
@@ -21,13 +22,19 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.SocketException;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.TrustManager;
@@ -55,284 +62,239 @@ public class HttpProxyCacheServer {
 
     private static final String PROXY_HOST = "127.0.0.1";
 
+    private static final String REQUEST_PREFIX = "request/";
     private final Object clientsLock = new Object();
-    private final ExecutorService socketProcessor = Executors.newFixedThreadPool(8);
-    private final Map<String, HttpProxyCacheServerClients> clientsMap = new ConcurrentHashMap<>();
+    private final ExecutorService socketProcessor = new ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(32), runnable -> new Thread(runnable, "GSY proxy socket"));
+    private final Map<String, HttpProxyCacheServerClients> clientsMap = new HashMap<>();
+    private final Map<String, ProxyRequest> routes = new HashMap<>();
+    private final Set<Socket> sockets = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private final ServerSocket serverSocket;
-    private final int port;
-    private final Thread waitConnectionThread;
     private final Config config;
-    private final Pinger pinger;
+    private volatile boolean closed;
 
     public HttpProxyCacheServer(Context context) {
         this(new Builder(context).buildConfig());
     }
 
+    // Post-15.0.0 N07/N08: bind before returning. The kernel queues connections
+    // before accept() runs. No main-thread latch, probe or global ProxySelector.
     private HttpProxyCacheServer(Config config) {
         this.config = checkNotNull(config);
         try {
-            InetAddress inetAddress = InetAddress.getByName(PROXY_HOST);
-            this.serverSocket = new ServerSocket(0, 8, inetAddress);
-            this.port = serverSocket.getLocalPort();
-            IgnoreHostProxySelector.install(PROXY_HOST, port);
-            CountDownLatch startSignal = new CountDownLatch(1);
-            this.waitConnectionThread = new Thread(new WaitRequestsRunnable(startSignal));
-            this.waitConnectionThread.start();
-            startSignal.await(); // freeze thread, wait for server starts
-            this.pinger = new Pinger(PROXY_HOST, port);
-            HttpProxyCacheDebuger.printfLog("Proxy cache server started. Is it alive? " + isAlive());
-        } catch (IOException | InterruptedException e) {
+            serverSocket = new ServerSocket(0, 16, InetAddress.getByName(PROXY_HOST));
+            new Thread(this::waitForRequest, "GSY proxy accept").start();
+        } catch (IOException e) {
             socketProcessor.shutdown();
             throw new IllegalStateException("Error starting local proxy server", e);
         }
     }
 
-    /**
-     * Returns url that wrap original url and should be used for client (MediaPlayer, ExoPlayer, etc).
-     * <p>
-     * If file for this url is fully cached (it means method {@link #isCached(String)} returns {@code true})
-     * then file:// uri to cached file will be returned.
-     * <p>
-     * Calling this method has same effect as calling {@link #getProxyUrl(String, boolean)} with 2nd parameter set to {@code true}.
-     *
-     * @param url a url to file that should be cached.
-     * @return a wrapped by proxy url if file is not fully cached or url pointed to cache file otherwise.
-     */
+    /** A playback owns this registration until it replaces or releases its data source. */
+    public final class Subscription implements AutoCloseable {
+        private final String route;
+        private final String playbackUrl;
+        private final CacheListener listener;
+        private final FileCache.Lease fileLease;
+
+        private Subscription(String route, String playbackUrl, CacheListener listener, FileCache.Lease fileLease) {
+            this.fileLease = fileLease;
+            this.route = route;
+            this.playbackUrl = playbackUrl;
+            this.listener = listener;
+        }
+
+        public String getPlaybackUrl() {
+            return playbackUrl;
+        }
+
+        @Override public void close() {
+            if (fileLease != null) {
+                fileLease.close();
+                return;
+            }
+            synchronized (clientsLock) {
+                ProxyRequest request = routes.remove(route);
+                if (request == null) return;
+                HttpProxyCacheServerClients client = clientsMap.get(request.key());
+                client.unsubscribe(listener);
+                if (client.idle()) clientsMap.remove(request.key());
+            }
+        }
+    }
+
+    public Subscription subscribe(ProxyRequest request, CacheListener listener) {
+        File cached = config.generateCacheFile(request);
+        FileCache.Lease lease = FileCache.retainIfComplete(cached);
+        if (lease != null) {
+            touchFileSafely(cached);
+            return new Subscription(null, Uri.fromFile(cached).toString(), null, lease);
+        }
+        synchronized (clientsLock) {
+            if (closed) throw new IllegalStateException("Closed proxy server");
+            String route = REQUEST_PREFIX + UUID.randomUUID();
+            routes.put(route, request);
+            clients(request).subscribe(listener);
+            return new Subscription(route, proxyUrl(route), listener, null);
+        }
+    }
+
+    /** 16.0.0: 供宿主缓存管理器解析当前请求在磁盘上的唯一缓存文件路径。 */
+    public File getCacheFile(ProxyRequest request) {
+        return config.generateCacheFile(request);
+    }
+
     public String getProxyUrl(String url) {
         return getProxyUrl(url, true);
     }
 
-    /**
-     * Returns url that wrap original url and should be used for client (MediaPlayer, ExoPlayer, etc).
-     * <p>
-     * If parameter {@code allowCachedFileUri} is {@code true} and file for this url is fully cached
-     * (it means method {@link #isCached(String)} returns {@code true}) then file:// uri to cached file will be returned.
-     *
-     * @param url                a url to file that should be cached.
-     * @param allowCachedFileUri {@code true} if allow to return file:// uri if url is fully cached
-     * @return a wrapped by proxy url if file is not fully cached or url pointed to cache file otherwise (if {@code allowCachedFileUri} is {@code true}).
-     */
+    /** Compatibility entry point for callers managing the lifetime of their own server. */
     public String getProxyUrl(String url, boolean allowCachedFileUri) {
-        if (allowCachedFileUri && isCached(url)) {
-            File cacheFile = getCacheFile(url);
-            touchFileSafely(cacheFile);
-            return Uri.fromFile(cacheFile).toString();
+        ProxyRequest request = legacyRequest(url);
+        File file = config.generateCacheFile(request);
+        if (allowCachedFileUri && file.isFile()) {
+            touchFileSafely(file);
+            return Uri.fromFile(file).toString();
         }
-        return isAlive() ? appendToProxyUrl(url) : url;
+        return closed ? url : proxyUrl(ProxyCacheUtils.encode(url));
     }
 
-    public void registerCacheListener(CacheListener cacheListener, String url) {
-        checkAllNotNull(cacheListener, url);
+    private String proxyUrl(String route) {
+        return String.format(Locale.US, "http://%s:%d/%s", PROXY_HOST, serverSocket.getLocalPort(), route);
+    }
+
+    private ProxyRequest legacyRequest(String url) {
+        return new ProxyRequest(url, config.headerInjector.addHeaders(url));
+    }
+
+    public void registerCacheListener(CacheListener listener, String url) {
+        checkAllNotNull(listener, url);
+        ProxyRequest request = legacyRequest(url);
         synchronized (clientsLock) {
-            try {
-                getClients(url).registerCacheListener(cacheListener);
-            } catch (ProxyCacheException e) {
-                HttpProxyCacheDebuger.printfWarning("Error registering cache listener", e.getMessage());
+            if (!closed) clients(request).registerCacheListener(listener);
+        }
+    }
+
+    public void unregisterCacheListener(CacheListener listener, String url) {
+        checkAllNotNull(listener, url);
+        ProxyRequest request = legacyRequest(url);
+        synchronized (clientsLock) {
+            HttpProxyCacheServerClients client = clientsMap.get(request.key());
+            if (client == null) return;
+            client.unregisterCacheListener(listener);
+            if (client.idle()) clientsMap.remove(request.key());
+        }
+    }
+
+    public void unregisterCacheListener(CacheListener listener) {
+        checkNotNull(listener);
+        synchronized (clientsLock) {
+            Iterator<HttpProxyCacheServerClients> iterator = clientsMap.values().iterator();
+            while (iterator.hasNext()) {
+                HttpProxyCacheServerClients client = iterator.next();
+                client.unregisterCacheListener(listener);
+                if (client.idle()) iterator.remove();
             }
         }
     }
 
-    public void unregisterCacheListener(CacheListener cacheListener, String url) {
-        checkAllNotNull(cacheListener, url);
-        synchronized (clientsLock) {
-            try {
-                getClients(url).unregisterCacheListener(cacheListener);
-            } catch (ProxyCacheException e) {
-                HttpProxyCacheDebuger.printfWarning("Error registering cache listener", e.getMessage());
-            }
-        }
-    }
-
-    public void unregisterCacheListener(CacheListener cacheListener) {
-        checkNotNull(cacheListener);
-        synchronized (clientsLock) {
-            for (HttpProxyCacheServerClients clients : clientsMap.values()) {
-                clients.unregisterCacheListener(cacheListener);
-            }
-        }
-    }
-
-    /**
-     * Checks is cache contains fully cached file for particular url.
-     *
-     * @param url an url cache file will be checked for.
-     * @return {@code true} if cache contains fully cached file for passed in parameters url.
-     */
     public boolean isCached(String url) {
-        checkNotNull(url, "Url can't be null!");
-        return getCacheFile(url).exists();
+        return config.generateCacheFile(legacyRequest(url)).isFile();
+    }
+
+    public boolean isShutdown() {
+        return closed;
     }
 
     public void shutdown() {
-        HttpProxyCacheDebuger.printfLog("Shutdown proxy server");
-
-        shutdownClients();
-
-        config.sourceInfoStorage.release();
-
-        waitConnectionThread.interrupt();
-        try {
-            if (!serverSocket.isClosed()) {
-                serverSocket.close();
-            }
-        } catch (IOException e) {
-            onError(new ProxyCacheException("Error shutting down proxy server", e));
-        }
-    }
-
-    private boolean isAlive() {
-        return pinger.ping(3, 70);   // 70+140+280=max~500ms
-    }
-
-    private String appendToProxyUrl(String url) {
-        return String.format(Locale.US, "http://%s:%d/%s", PROXY_HOST, port, ProxyCacheUtils.encode(url));
-    }
-
-    private File getCacheFile(String url) {
-        File cacheDir = config.cacheRoot;
-        String fileName = config.fileNameGenerator.generate(url);
-        return new File(cacheDir, fileName);
-    }
-
-    private void touchFileSafely(File cacheFile) {
-        try {
-            config.diskUsage.touch(cacheFile);
-        } catch (IOException e) {
-            HttpProxyCacheDebuger.printfError("Error touching file " + cacheFile, e);
-        }
-    }
-
-    private void shutdownClients() {
         synchronized (clientsLock) {
-            for (HttpProxyCacheServerClients clients : clientsMap.values()) {
-                clients.shutdown();
-            }
+            if (closed) return;
+            closed = true;
+            routes.clear();
+            for (HttpProxyCacheServerClients client : clientsMap.values()) client.shutdown();
             clientsMap.clear();
+        }
+        try {
+            serverSocket.close();
+        } catch (IOException ignored) {
+        }
+        for (Socket socket : sockets) releaseSocket(socket);
+        socketProcessor.shutdownNow();
+        config.sourceInfoStorage.release();
+    }
+
+    private void touchFileSafely(File file) {
+        try {
+            config.diskUsage.touch(file);
+        } catch (IOException error) {
+            HttpProxyCacheDebuger.printfError("Cannot update cache access time");
         }
     }
 
     private void waitForRequest() {
-        try {
-            while (!Thread.currentThread().isInterrupted()) {
+        while (!closed) {
+            try {
                 Socket socket = serverSocket.accept();
-                socketProcessor.submit(new SocketProcessorRunnable(socket));
+                sockets.add(socket);
+                try {
+                    if (closed) releaseSocket(socket);
+                    else socketProcessor.execute(() -> processSocket(socket));
+                } catch (RejectedExecutionException busy) {
+                    releaseSocket(socket);
+                }
+            } catch (IOException error) {
+                if (closed || serverSocket.isClosed()) {
+                    shutdown();
+                    break;
+                }
+                HttpProxyCacheDebuger.printfWarning("Proxy accept failed: " + error.getClass().getSimpleName());
             }
-        } catch (IOException e) {
-            onError(new ProxyCacheException("Error during waiting connection", e));
         }
     }
 
     private void processSocket(Socket socket) {
         try {
-            GetRequest request = GetRequest.read(socket.getInputStream());
-            String url = ProxyCacheUtils.decode(request.uri);
-            if (pinger.isPingRequest(url)) {
-                pinger.responseToPing(socket);
-            } else {
-                HttpProxyCacheServerClients clients = getClients(url);
-                clients.processRequest(request, socket);
+            socket.setSoTimeout(10000);
+            GetRequest get = GetRequest.read(socket.getInputStream());
+            ProxyRequest request = get.uri.startsWith(REQUEST_PREFIX)
+                ? null : legacyRequest(ProxyCacheUtils.decode(get.uri));
+            HttpProxyCacheServerClients client;
+            synchronized (clientsLock) {
+                if (closed) return;
+                if (request == null) request = routes.get(get.uri);
+                if (request == null) return;
+                client = clients(request);
+                client.reserve();
             }
-        } catch (SocketException e) {
-            // There is no way to determine that client closed connection http://stackoverflow.com/a/10241044/999458
-            // So just to prevent log flooding don't log stacktrace
-        } catch (ProxyCacheException | IOException e) {
-            onError(new ProxyCacheException("Error processing request", e));
+            try {
+                client.processRequest(get, socket);
+            } finally {
+                synchronized (clientsLock) {
+                    client.finish();
+                    if (client.idle()) clientsMap.remove(request.key());
+                }
+            }
+        } catch (ProxyCacheException | IOException | IllegalArgumentException error) {
+            if (!closed) HttpProxyCacheDebuger.printfWarning("Proxy request failed: " + error.getClass().getSimpleName());
         } finally {
             releaseSocket(socket);
-            HttpProxyCacheDebuger.printfLog("Opened connections: " + getClientsCount());
         }
     }
 
-    private HttpProxyCacheServerClients getClients(String url) throws ProxyCacheException {
-        synchronized (clientsLock) {
-            HttpProxyCacheServerClients clients = clientsMap.get(url);
-            if (clients == null) {
-                clients = new HttpProxyCacheServerClients(url, config);
-                clientsMap.put(url, clients);
-            }
-            return clients;
+    private HttpProxyCacheServerClients clients(ProxyRequest request) {
+        HttpProxyCacheServerClients client = clientsMap.get(request.key());
+        if (client == null) {
+            client = new HttpProxyCacheServerClients(request, config);
+            clientsMap.put(request.key(), client);
         }
-    }
-
-    private int getClientsCount() {
-        synchronized (clientsLock) {
-            int count = 0;
-            for (HttpProxyCacheServerClients clients : clientsMap.values()) {
-                count += clients.getClientsCount();
-            }
-            return count;
-        }
+        return client;
     }
 
     private void releaseSocket(Socket socket) {
-        closeSocketInput(socket);
-        closeSocketOutput(socket);
-        closeSocket(socket);
-    }
-
-    private void closeSocketInput(Socket socket) {
+        sockets.remove(socket);
         try {
-            if (!socket.isInputShutdown()) {
-                socket.shutdownInput();
-            }
-        } catch (SocketException e) {
-            // There is no way to determine that client closed connection http://stackoverflow.com/a/10241044/999458
-            // So just to prevent log flooding don't log stacktrace
-        } catch (IOException e) {
-            // onError(new ProxyCacheException("Error closing socket input stream", e));
-        }
-    }
-
-    private void closeSocketOutput(Socket socket) {
-        try {
-            if (!socket.isOutputShutdown()) {
-                socket.shutdownOutput();
-            }
-        } catch (IOException e) {
-            HttpProxyCacheDebuger.printfWarning("Failed to close socket on proxy side: {}. It seems client have already closed connection.", e.getMessage());
-        }
-    }
-
-    private void closeSocket(Socket socket) {
-        try {
-            if (!socket.isClosed()) {
-                socket.close();
-            }
-        } catch (IOException e) {
-            //onError(new ProxyCacheException("Error closing socket", e));
-        }
-    }
-
-    private void onError(Throwable e) {
-        HttpProxyCacheDebuger.printfError("HttpProxyCacheServer error", e.getMessage());
-    }
-
-    private final class WaitRequestsRunnable implements Runnable {
-
-        private final CountDownLatch startSignal;
-
-        public WaitRequestsRunnable(CountDownLatch startSignal) {
-            this.startSignal = startSignal;
-        }
-
-        @Override
-        public void run() {
-            startSignal.countDown();
-            waitForRequest();
-        }
-    }
-
-    private final class SocketProcessorRunnable implements Runnable {
-
-        private final Socket socket;
-
-        public SocketProcessorRunnable(Socket socket) {
-            this.socket = socket;
-        }
-
-        @Override
-        public void run() {
-            processSocket(socket);
+            socket.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -343,6 +305,7 @@ public class HttpProxyCacheServer {
 
         private static final long DEFAULT_MAX_SIZE = 512 * 1024 * 1024;
 
+        private final Context context;
         private File cacheRoot;
         private FileNameGenerator fileNameGenerator;
         private DiskUsage diskUsage;
@@ -352,8 +315,9 @@ public class HttpProxyCacheServer {
         private TrustManager[] trustAllCerts;
 
         public Builder(Context context) {
-            this.sourceInfoStorage = SourceInfoStorageFactory.newSourceInfoStorage(context);
-            this.cacheRoot = StorageUtils.getIndividualCacheDirectory(context);
+            this.sourceInfoStorage = SourceInfoStorageFactory.newEmptySourceInfoStorage();
+            Context app = context.getApplicationContext();
+            this.context = app != null ? app : context;
             this.diskUsage = new TotalSizeLruDiskUsage(DEFAULT_MAX_SIZE);
             this.fileNameGenerator = new Md5FileNameGenerator();
             this.headerInjector = new EmptyHeadersInjector();
@@ -362,9 +326,7 @@ public class HttpProxyCacheServer {
         /**
          * Overrides default cache folder to be used for caching files.
          * <p>
-         * By default AndroidVideoCache uses
-         * '/Android/data/[app_package_name]/cache/video-cache/' if card is mounted and app has appropriate permission
-         * or 'video-cache' subdirectory in default application's cache directory otherwise.
+         * See {@link StorageUtils#getIndividualCacheDirectory(Context)} for the default root.
          * </p>
          * <b>Note</b> directory must be used <b>only</b> for AndroidVideoCache files.
          *
@@ -461,7 +423,9 @@ public class HttpProxyCacheServer {
         }
 
         private Config buildConfig() {
-            return new Config(cacheRoot, fileNameGenerator, diskUsage, sourceInfoStorage, headerInjector, v, trustAllCerts);
+            // 16.0.0: an explicit directory must not probe or create the default root.
+            File root = cacheRoot == null ? StorageUtils.getIndividualCacheDirectory(context) : cacheRoot;
+            return new Config(root, fileNameGenerator, diskUsage, sourceInfoStorage, headerInjector, v, trustAllCerts);
         }
 
     }

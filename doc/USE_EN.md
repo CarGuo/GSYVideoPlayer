@@ -1,3 +1,5 @@
+[中文文档](./USE.md)
+
 ## Three Simple Ways to Use
 
 *Note: Do not forget to configure the manifest's `configChanges` for the Activity where the following methods are used.*
@@ -445,7 +447,7 @@ PlayerFactory.setPlayManager(AliPlayerManager.class); // aliplay core mode
 #### Code structure adjustment, `CacheFactory` is more convenient for customization, defaults to `ProxyCacheManager`.
 ```java
 //ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L); // exo cache size, set before Exo cache is created, default is 512 MB
-//CacheFactory.setCacheManager(new ExoPlayerCacheManager()); // exo cache mode, supports m3u8, only for exo
+//CacheFactory.setCacheManager(ExoPlayerCacheManager.class); // exo cache mode, supports m3u8, only for exo
 //CacheFactory.setCacheManager(new ProxyCacheManager()); // proxy cache mode, supports all modes, does not support m3u8, etc.
 ```
 
@@ -491,13 +493,13 @@ GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_4_3);
 GSYVideoType.setRenderType(GSYVideoType.TEXTURE);
 
 // SurfaceView, the effect is poor during animation switching, etc.
-GSYVideoType.setRenderType(GSYVideoType.SUFRACE);
+GSYVideoType.setRenderType(GSYVideoType.SURFACE);
 
 // GLSurfaceView, supports filters
 GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 ```
 
-### v15.0.0 IJK integration
+### v16.0.0 IJK integration
 
 Use the same version of GSY for every module and replace all three native libraries per ABI. Check the [migration notes](UPDATE_VERSION_EN.md#v1500-2026-12-16) for extensionless HLS playlists and MP4 rotation.
 
@@ -541,7 +543,7 @@ DLNA/UPnP cast APIs:
 
 ```java
 // build.gradle: add only when casting is needed; its real minSdk is 26
-// implementation 'io.github.carguo:gsyvideoplayer-cast:15.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
 
 // 1. Core exposes only protocol-neutral SPI; the optional cast module supplies DLNA
 CastCapability cast = GSYVideoManager.instance().getCastCapability();
@@ -588,8 +590,8 @@ cast.disconnect();
 cast.stopDiscovery();
 ```
 
-Reference the demo in [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) and [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java). Protocol details and the overall architecture live in [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) and [CAST_RECEIVER_DESIGN.md](CAST_RECEIVER_DESIGN.md).
+Reference the demo in [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) and [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java). Protocol details and the overall architecture live in [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) and [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md).
 
 ### Advanced Customization
 
-[--- Project Analysis, including project architecture and analysis](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/GSYVIDEO_PLAYER_PROJECT_INFO.md)***
+[--- Project Analysis, including project architecture and analysis](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)

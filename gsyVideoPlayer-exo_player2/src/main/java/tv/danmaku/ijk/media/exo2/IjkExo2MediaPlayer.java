@@ -1,11 +1,11 @@
 package tv.danmaku.ijk.media.exo2;
 
 
-import static android.support.v4.media.session.PlaybackStateCompat.REPEAT_MODE_ALL;
-
 import static androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK;
 
 import android.content.Context;
+import com.shuyu.gsyvideoplayer.model.GSYModel;
+import com.shuyu.gsyvideoplayer.player.BasePlayerManager.WithVolume;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,7 +23,6 @@ import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
-import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DefaultLoadControl;
@@ -41,7 +40,6 @@ import androidx.media3.exoplayer.trackselection.MappingTrackSelector;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 import tv.danmaku.ijk.media.exo2.demo.EventLogger;
@@ -55,7 +53,7 @@ import tv.danmaku.ijk.media.player.misc.IjkTrackInfo;
  * Created by guoshuyu on 2018/1/10.
  * Exo
  */
-public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Listener, AnalyticsListener {
+public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Listener, AnalyticsListener, WithVolume.Controlled {
 
     public static int ON_POSITION_DISCOUNTINUITY = 2702;
 
@@ -104,6 +102,35 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
      */
     private Tracks mCurrentTracks;
 
+    // Post-15.0.0: queued creation belongs to one prepare, even before a player exists.
+    private Handler prepareHandler;
+    private Runnable pendingPrepare;
+    private float requestedVolume = 1f;
+    private long firstFrameTimeMs = C.TIME_UNSET;
+    private long droppedVideoFrames;
+    private long bandwidthEstimateBitsPerSecond = C.RATE_UNSET_INT;
+    private Throwable playbackFailure;
+    private int playWhenReadyChangeReason;
+    private boolean awaitingSeekReady;
+
+    public boolean isActuallyPlaying() {
+        return mInternalPlayer != null && mInternalPlayer.isPlaying();
+    }
+
+    public int getPlayWhenReadyChangeReason() { return playWhenReadyChangeReason; }
+    public long getFirstFrameTimeMs() { return firstFrameTimeMs; }
+    public long getDroppedVideoFrames() { return droppedVideoFrames; }
+    public boolean isAwaitingSeekReady() { return awaitingSeekReady; }
+    @Nullable public Throwable getPlaybackFailure() { return playbackFailure; }
+
+    /** Per-source network reads. RTSP and external sources without callbacks report zero. */
+    public long getTransferBytesPerSecond() {
+        return mExoHelper.getTransferBytesPerSecond();
+    }
+
+    /** The adaptive bandwidth estimate is independent of this player's byte counter. */
+    public long getBandwidthEstimateBitsPerSecond() { return bandwidthEstimateBitsPerSecond; }
+
     protected int audioSessionId = C.AUDIO_SESSION_ID_UNSET;
 
 
@@ -150,16 +177,12 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void setSurface(Surface surface) {
-        mSurface = surface;
-        if (mInternalPlayer != null) {
-            if (surface != null && !surface.isValid()) {
-                mSurface = null;
-            }
-            mInternalPlayer.setVideoSurface(surface);
-        }
+        mSurface = surface != null && surface.isValid() ? surface : null;
+        if (mInternalPlayer != null) mInternalPlayer.setVideoSurface(mSurface);
     }
 
     public void clearVideoSurface() {
+        mSurface = null;
         if (mInternalPlayer != null) {
             mInternalPlayer.clearVideoSurface();
         }
@@ -168,11 +191,12 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void setDataSource(Context context, Uri uri, Map<String, String> headers) {
-        if (headers != null) {
-            mHeaders.clear();
-            mHeaders.putAll(headers);
-        }
-        setDataSource(context, uri);
+        // Post-15.0.0: preserve the map shared with the source factory, never reuse old headers.
+        Map<String, String> snapshot = headers == null ? null : new HashMap<>(headers);
+        mHeaders.clear();
+        if (snapshot != null) mHeaders.putAll(snapshot);
+        mDataSource = uri.toString();
+        mMediaSource = mExoHelper.getMediaSource(mDataSource, isPreview, isCache, isLooping, mCacheDir, mOverrideExtension);
     }
 
     @Override
@@ -182,8 +206,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void setDataSource(Context context, Uri uri) {
-        mDataSource = uri.toString();
-        mMediaSource = mExoHelper.getMediaSource(mDataSource, isPreview, isCache, isLooping, mCacheDir, mOverrideExtension);
+        setDataSource(context, uri, null);
     }
 
     @Override
@@ -198,7 +221,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void prepareAsync() throws IllegalStateException {
-        if (mInternalPlayer != null)
+        if (mInternalPlayer != null || pendingPrepare != null)
             throw new IllegalStateException("can't prepare a prepared player");
         prepareAsyncInternal();
     }
@@ -211,8 +234,20 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void stop() throws IllegalStateException {
-        if (mInternalPlayer == null) return;
-        mInternalPlayer.release();
+        cancelPreparation();
+        if (mInternalPlayer != null) {
+            mInternalPlayer.setPlayWhenReady(false);
+            mInternalPlayer.stop();
+            mInternalPlayer.removeListener(this);
+            mInternalPlayer.removeAnalyticsListener(this);
+            mInternalPlayer.release();
+            mInternalPlayer = null;
+        }
+        lastReportedPlaybackState = Player.STATE_IDLE;
+        isLastReportedPlayWhenReady = false;
+        isPreparing = true;
+        isBuffering = false;
+        awaitingSeekReady = false;
     }
 
     @Override
@@ -264,7 +299,11 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void seekTo(long msec) throws IllegalStateException {
-        if (mInternalPlayer == null) return;
+        // 16.0.0：广告、不可定位的直播或已停止的实例不会产生 SEEK 回执。
+        if (mInternalPlayer == null
+            || !mInternalPlayer.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
+            throw new IllegalStateException("Seek is unavailable for the current media item");
+        }
         mInternalPlayer.seekTo(msec);
     }
 
@@ -292,10 +331,10 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void reset() {
-        if (mInternalPlayer != null) {
-            mInternalPlayer.release();
-            mInternalPlayer = null;
-        }
+        stop();
+        mMediaSource = null;
+        mHeaders.clear();
+        audioSessionId = C.AUDIO_SESSION_ID_UNSET;
         if (mExoHelper != null) {
             mExoHelper.release();
         }
@@ -314,6 +353,9 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     @Override
     public void setLooping(boolean looping) {
         isLooping = looping;
+        if (mInternalPlayer != null) {
+            mInternalPlayer.setRepeatMode(looping ? Player.REPEAT_MODE_ALL : Player.REPEAT_MODE_OFF);
+        }
     }
 
     @Override
@@ -321,9 +363,23 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
         return isLooping;
     }
 
+    private WithVolume volumeManager;
+
+    @Override
+    public void setVolumeManager(WithVolume manager) {
+        volumeManager = manager;
+    }
+
     @Override
     public void setVolume(float leftVolume, float rightVolume) {
-        if (mInternalPlayer != null) mInternalPlayer.setVolume((leftVolume + rightVolume) / 2);
+        if (volumeManager != null) volumeManager.onPlayerVolume(this, leftVolume, rightVolume);
+        else setOutputVolume(leftVolume, rightVolume);
+    }
+
+    @Override
+    public void setOutputVolume(float leftVolume, float rightVolume) {
+        requestedVolume = (leftVolume + rightVolume) / 2;
+        if (mInternalPlayer != null) mInternalPlayer.setVolume(requestedVolume);
     }
 
     @Override
@@ -363,45 +419,66 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
         mEventLogger = null;
     }
 
+    private void cancelPreparation() {
+        if (pendingPrepare != null) prepareHandler.removeCallbacks(pendingPrepare);
+        pendingPrepare = null;
+        prepareHandler = null;
+    }
+
     protected void prepareAsyncInternal() {
-        new Handler(Looper.myLooper()).post(new Runnable() {
-            @Override
-            public void run() {
-                if (mTrackSelector == null) {
-                    mTrackSelector = new DefaultTrackSelector(mAppContext);
-                }
-                mEventLogger = new EventLogger(mTrackSelector);
-                boolean preferExtensionDecoders = true;
-                boolean useExtensionRenderers = true;//是否开启扩展
-                @DefaultRenderersFactory.ExtensionRendererMode int extensionRendererMode = useExtensionRenderers ? (preferExtensionDecoders ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON) : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF;
-                if (mRendererFactory == null) {
-                    mRendererFactory = new DefaultRenderersFactory(mAppContext);
-                    mRendererFactory.setExtensionRendererMode(extensionRendererMode);
-                }
-                if (mLoadControl == null) {
-                    mLoadControl = new DefaultLoadControl();
-                }
-                mInternalPlayer = new ExoPlayer.Builder(mAppContext, mRendererFactory).setLooper(Looper.myLooper()).setTrackSelector(mTrackSelector).setLoadControl(mLoadControl).build();
-                mInternalPlayer.addListener(IjkExo2MediaPlayer.this);
-                mInternalPlayer.addAnalyticsListener(IjkExo2MediaPlayer.this);
-                mInternalPlayer.addListener(mEventLogger);
-                if (mSpeedPlaybackParameters != null) {
-                    mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
-                }
-                if (isLooping) {
-                    mInternalPlayer.setRepeatMode(Player.REPEAT_MODE_ALL);
-                }
-                if (mSurface != null) mInternalPlayer.setVideoSurface(mSurface);
-                if (mMediaSource == null) {
-                    notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
+        Looper looper = Looper.myLooper();
+        prepareHandler = new Handler(looper == null ? Looper.getMainLooper() : looper);
+        pendingPrepare = new Runnable() {
+            @Override public void run() {
+                if (pendingPrepare != this) return;
+                cancelPreparation();
+                playbackFailure = null;
+                firstFrameTimeMs = C.TIME_UNSET;
+                droppedVideoFrames = 0;
+                bandwidthEstimateBitsPerSecond = C.RATE_UNSET_INT;
+                try {
+                    if (mMediaSource == null) throw new IllegalStateException("Missing media source");
+                    if (mTrackSelector == null) mTrackSelector = createTrackSelector();
+                    mEventLogger = new EventLogger(mTrackSelector);
+                    if (mRendererFactory == null) {
+                        mRendererFactory = new DefaultRenderersFactory(mAppContext)
+                                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
+                    }
+                    if (mLoadControl == null) mLoadControl = new DefaultLoadControl();
+                    ExoPlayer player = new ExoPlayer.Builder(mAppContext, mRendererFactory)
+                            .setLooper(Looper.myLooper()).setTrackSelector(mTrackSelector)
+                            .setLoadControl(mLoadControl).build();
+                    mInternalPlayer = player;
+                    player.addListener(IjkExo2MediaPlayer.this);
+                    player.addAnalyticsListener(IjkExo2MediaPlayer.this);
+                    player.addListener(mEventLogger);
+                    player.setPlayWhenReady(false);
+                    player.setVolume(requestedVolume);
+                    if (mSpeedPlaybackParameters != null) player.setPlaybackParameters(mSpeedPlaybackParameters);
+                    if (isLooping) player.setRepeatMode(Player.REPEAT_MODE_ALL);
+                    if (mSurface != null && mSurface.isValid()) player.setVideoSurface(mSurface);
+                    bindMediaSource(player);
+                    if (mInternalPlayer == player) player.prepare();
+                } catch (RuntimeException | LinkageError failure) {
+                    playbackFailure = failure;
                     release();
-                    return;
+                    notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
                 }
-                mInternalPlayer.setMediaSource(mMediaSource);
-                mInternalPlayer.prepare();
-                mInternalPlayer.setPlayWhenReady(false);
             }
-        });
+        };
+        if (!prepareHandler.post(pendingPrepare)) {
+            cancelPreparation();
+            throw new IllegalStateException("Player looper has stopped");
+        }
+    }
+
+    protected MappingTrackSelector createTrackSelector() {
+        return new DefaultTrackSelector(mAppContext);
+    }
+
+    /** Called on the player looper before prepare, after mute/speed/output have been applied. */
+    protected void bindMediaSource(ExoPlayer player) {
+        player.setMediaSource(mMediaSource);
     }
 
     public String getOverrideExtension() {
@@ -413,7 +490,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     }
 
     public void stopPlayback() {
-        mInternalPlayer.stop();
+        stop();
     }
 
     /**
@@ -484,6 +561,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
      * @param pitch 音量缩放，默认为1，修改会导致声音变调
      */
     public void setSpeed(@Size(min = 0) float speed, @Size(min = 0) float pitch) {
+        if (!GSYModel.isValidSpeed(speed) || !GSYModel.isValidSpeed(pitch)) return;
         PlaybackParameters playbackParameters = new PlaybackParameters(speed, pitch);
         mSpeedPlaybackParameters = playbackParameters;
         if (mInternalPlayer != null) {
@@ -532,54 +610,34 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void onPlaybackStateChanged(int state) {
-        onPlayWhenReadyChanged(isLastReportedPlayWhenReady, state);
+        if (lastReportedPlaybackState == state) return;
+        lastReportedPlaybackState = state;
+        int buffer = mInternalPlayer == null ? 0 : mInternalPlayer.getBufferedPercentage();
+        if (state == Player.STATE_BUFFERING && !isBuffering) {
+            isBuffering = true;
+            notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_START, buffer);
+            return;
+        }
+        if (state != Player.STATE_READY && state != Player.STATE_ENDED) return;
+        awaitingSeekReady = false;
+        if (isBuffering) {
+            isBuffering = false;
+            notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_END, buffer);
+            if (lastReportedPlaybackState != state) return; // listener released or sought
+        }
+        if (state == Player.STATE_READY && isPreparing) {
+            isPreparing = false;
+            notifyOnPrepared();
+        } else if (state == Player.STATE_ENDED) {
+            notifyOnCompletion();
+        }
     }
 
     @Override
-    public void onPlayWhenReadyChanged(boolean playWhenReady, int playbackState) {
-        //重新播放状态顺序为：STATE_IDLE -》STATE_BUFFERING -》STATE_READY
-        //缓冲时顺序为：STATE_BUFFERING -》STATE_READY
-        //Log.e(TAG, "onPlayerStateChanged: playWhenReady = " + playWhenReady + ", playbackState = " + playbackState);
-        if (isLastReportedPlayWhenReady != playWhenReady || lastReportedPlaybackState != playbackState) {
-            int buffer = 0;
-            if (mInternalPlayer != null) {
-                buffer = mInternalPlayer.getBufferedPercentage();
-            }
-            if (isBuffering) {
-                switch (playbackState) {
-                    case Player.STATE_ENDED:
-                    case Player.STATE_READY:
-                        notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_END, buffer);
-                        isBuffering = false;
-                        break;
-                }
-            }
-
-            if (isPreparing) {
-                switch (playbackState) {
-                    case Player.STATE_READY:
-                        notifyOnPrepared();
-                        isPreparing = false;
-                        break;
-                }
-            }
-
-            switch (playbackState) {
-                case Player.STATE_BUFFERING:
-                    notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_START, buffer);
-                    isBuffering = true;
-                    break;
-                case Player.STATE_READY:
-                    break;
-                case Player.STATE_ENDED:
-                    notifyOnCompletion();
-                    break;
-                default:
-                    break;
-            }
-        }
+    public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+        // Post-15.0.0: reason values overlap BUFFERING/READY/ENDED. Only state events drive edges.
         isLastReportedPlayWhenReady = playWhenReady;
-        lastReportedPlaybackState = playbackState;
+        playWhenReadyChangeReason = reason;
     }
 
     @Override
@@ -599,6 +657,8 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void onPlayerError(@NonNull PlaybackException error) {
+        awaitingSeekReady = false;
+        playbackFailure = error;
         notifyOnError(error.errorCode, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
     }
 
@@ -606,6 +666,8 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason) {
         notifyOnInfo(ON_POSITION_DISCOUNTINUITY, reason);
         if (reason == DISCONTINUITY_REASON_SEEK) {
+            // Historical callback acknowledges a position discontinuity, not a rendered frame.
+            awaitingSeekReady = mInternalPlayer != null && mInternalPlayer.getPlaybackState() != Player.STATE_READY;
             notifyOnSeekComplete();
         }
     }
@@ -651,7 +713,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void onBandwidthEstimate(EventTime eventTime, int totalLoadTimeMs, long totalBytesLoaded, long bitrateEstimate) {
-
+        bandwidthEstimateBitsPerSecond = bitrateEstimate;
     }
 
     @Override
@@ -671,6 +733,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void onDroppedVideoFrames(EventTime eventTime, int droppedFrames, long elapsedMs) {
+        droppedVideoFrames += droppedFrames;
 
     }
 
@@ -686,6 +749,10 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void onRenderedFirstFrame(EventTime eventTime, Object output, long renderTimeMs) {
+        if (output != mSurface || mSurface == null || !mSurface.isValid()
+                || output instanceof androidx.media3.exoplayer.video.PlaceholderSurface) return;
+        if (firstFrameTimeMs == C.TIME_UNSET) firstFrameTimeMs = renderTimeMs;
+        notifyOnInfo(IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
 
     }
 

@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.gsyvideoplayer.R;
-import com.example.gsyvideoplayer.adapter.RecyclerBaseAdapter;
 import com.example.gsyvideoplayer.adapter.RecyclerNormalAdapter;
 import com.example.gsyvideoplayer.databinding.ActivityPlayPickBinding;
 import com.example.gsyvideoplayer.databinding.FragmentVideoBinding;
@@ -25,10 +24,6 @@ import java.util.List;
 
 
 public class VideoFragment extends Fragment {
-
-    LinearLayoutManager linearLayoutManager;
-
-    RecyclerBaseAdapter recyclerBaseAdapter;
 
     List<VideoModel> dataList = new ArrayList<>();
 
@@ -56,7 +51,7 @@ public class VideoFragment extends Fragment {
         resolveData();
 
         final RecyclerNormalAdapter recyclerNormalAdapter = new RecyclerNormalAdapter(getActivity(), dataList);
-        linearLayoutManager = new LinearLayoutManager(getActivity());
+        LinearLayoutManager linearLayoutManager = new LinearLayoutManager(getActivity());
         listItemRecycler.setLayoutManager(linearLayoutManager);
         listItemRecycler.setAdapter(recyclerNormalAdapter);
 
@@ -84,7 +79,13 @@ public class VideoFragment extends Fragment {
                         //如果滑出去了上面和下面就是否，和今日头条一样
                         if (!GSYVideoManager.isFullState(getActivity())) {
                             GSYVideoManager.releaseAllVideos();
-                            recyclerNormalAdapter.notifyDataSetChanged();
+                            // 16.0.0：滚动回调中不能同步刷新列表，只更新刚释放的行。
+                            recyclerView.post(() -> {
+                                if (recyclerView.getAdapter() == recyclerNormalAdapter
+                                        && position < recyclerNormalAdapter.getItemCount()) {
+                                    recyclerNormalAdapter.notifyItemChanged(position);
+                                }
+                            });
                         }
                     }
                 }
@@ -118,11 +119,10 @@ public class VideoFragment extends Fragment {
 
 
     private void resolveData() {
+        dataList.clear();
         for (int i = 0; i < 19; i++) {
             VideoModel videoModel = new VideoModel();
             dataList.add(videoModel);
         }
-        if (recyclerBaseAdapter != null)
-            recyclerBaseAdapter.notifyDataSetChanged();
     }
 }

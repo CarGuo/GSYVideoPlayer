@@ -24,25 +24,27 @@
             android:padding="16dp">
 
             <LinearLayout
+                style="?android:attr/buttonBarStyle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
                 <Button
+                    style="?android:attr/buttonBarButtonStyle"
                     android:id="@+id/hls_source"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="HLS Master" />
+                    android:text="@string/demo_hls_source" />
 
                 <Button
+                    style="?android:attr/buttonBarButtonStyle"
                     android:id="@+id/dash_source"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginLeft="12dp"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:text="DASH MPD" />
+                    android:text="@string/demo_dash_source" />
             </LinearLayout>
 
             <Button
@@ -50,7 +52,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="清晰度：自动" />
+                android:text="@string/demo_quality_auto" />
 
             <TextView
                 android:id="@+id/track_info"

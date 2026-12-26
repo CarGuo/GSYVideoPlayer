@@ -1,9 +1,11 @@
 # JAVA_TEST_PLAYBOOK
 
+16.0.0 的打包与真机回归入口见[当前验证记录](DEVELOPMENT.md#可重复验收)。下文保留 2026 年 5 月的历史机型和坐标，仅适用于当时的示例布局。
+
 > 校对时间：2026-05-20  
 > 设备：emulator-5554（sdk_gphone16k_arm64 / Android 16 / 1080x2400）  
 > 包名：`com.example.gsyvideoplayer`  
-> 基线 commit：J 轮（继承 [COMPOSE_BACKLOG.md](./COMPOSE_BACKLOG.md) §0 提及的 I-3 基线 `9cafdb08`）
+> 基线 commit：J 轮（继承 [COMPOSE_BACKLOG.md](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/doc/COMPOSE_BACKLOG.md) §0 提及的 I-3 基线 `9cafdb08`）
 
 ---
 
@@ -111,7 +113,7 @@ after:  `progress 80 currentPosition 1458000`
 
 ### D. 切换内核（IJK ↔ EXO ↔ System）
 
-代码入口：[MainActivity.java#L257-L268](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L257-L268) 的 `R.id.change_core` 三态轮询：
+代码入口：[MainActivity.java#L229-L240](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L229-L240) 的 `R.id.change_core` 三态轮询：
 
 ```java
 case R.id.change_core:
@@ -176,7 +178,7 @@ case R.id.change_core:
 | 状态 | 数量 | 备注 |
 |---|---|---|
 | PASS（点击成功进入新 Activity 且无 FATAL/ANR） | 38 | 见下表 |
-| FAIL：never left MainActivity | 1 | "缓存下载支持"（[MainActivity#L270-L278](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L270-L278) 是 toggle CacheFactory 不开页） |
+| FAIL：never left MainActivity | 1 | "缓存下载支持"（[MainActivity#L240-L248](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L240-L248) 是 toggle CacheFactory 不开页） |
 
 详细 PASS 列表：
 

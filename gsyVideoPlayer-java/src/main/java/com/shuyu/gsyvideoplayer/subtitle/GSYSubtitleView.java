@@ -7,9 +7,10 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
-public class GSYSubtitleView extends TextView {
+import androidx.appcompat.widget.AppCompatTextView;
+
+public class GSYSubtitleView extends AppCompatTextView {
 
     private GSYSubtitleStyle style = GSYSubtitleStyle.defaultStyle();
 
@@ -52,6 +53,8 @@ public class GSYSubtitleView extends TextView {
     }
 
     public void showText(String text) {
+        if (TextUtils.equals(getText(), text)
+                && getVisibility() == (TextUtils.isEmpty(text) ? GONE : VISIBLE)) return;
         if (TextUtils.isEmpty(text)) {
             setText("");
             setVisibility(GONE);

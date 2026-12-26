@@ -5,53 +5,39 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <com.example.gsyvideoplayer.video.LandLayoutVideo
+        android:id="@+id/detail_player"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/post_media_height" />
+
     <androidx.core.widget.NestedScrollView
         android:id="@+id/post_detail_nested_scroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
+        android:layout_below="@id/detail_player"
         android:fillViewport="true">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:padding="10dp">
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/post_media_height" />
+            <Button
+                android:id="@+id/inputUrl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/demo_change_url" />
 
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:text="@string/detail_text"
                 android:textSize="16sp" />
 
         </LinearLayout>
 
     </androidx.core.widget.NestedScrollView>
-
-    <com.example.gsyvideoplayer.video.LandLayoutVideo
-        android:id="@+id/detail_player"
-        android:layout_width="match_parent"
-        android:layout_height="@dimen/post_media_height" />
-
-
-    <ImageView
-        android:id="@+id/test_image_view"
-        android:layout_width="200dp"
-        android:layout_height="200dp"
-        android:layout_alignParentRight="true"
-        android:layout_alignParentBottom="true"
-        android:layout_margin="10dp"
-        android:src="@mipmap/ic_launcher" />
-
-    <Button
-        android:id="@+id/inputUrl"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_alignParentRight="true"
-        android:layout_alignParentBottom="true"
-        android:layout_margin="10dp"
-        android:text="切换url" />
 
 </RelativeLayout>

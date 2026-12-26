@@ -23,8 +23,7 @@ public class SourceInfo {
     @Override
     public String toString() {
         return "SourceInfo{" +
-                "url='" + url + '\'' +
-                ", length=" + length +
+                "length=" + length +
                 ", mime='" + mime + '\'' +
                 '}';
     }

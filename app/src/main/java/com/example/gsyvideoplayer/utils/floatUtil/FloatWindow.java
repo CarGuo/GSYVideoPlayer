@@ -35,11 +35,9 @@ public class FloatWindow {
         return mFloatWindowMap == null ? null : mFloatWindowMap.get(tag);
     }
 
-    private static B mBuilder = null;
-
     @MainThread
     public static B with(@NonNull Context applicationContext) {
-        return mBuilder = new B(applicationContext);
+        return new B(applicationContext.getApplicationContext());
     }
 
     public static void destroy() {
@@ -50,8 +48,7 @@ public class FloatWindow {
         if (mFloatWindowMap == null || !mFloatWindowMap.containsKey(tag)) {
             return;
         }
-        mFloatWindowMap.get(tag).dismiss();
-        mFloatWindowMap.remove(tag);
+        mFloatWindowMap.remove(tag).dismiss();
     }
 
     public static class B {

@@ -2,8 +2,6 @@ package com.example.gsyvideoplayer.exo;
 
 import android.content.Context;
 import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
 
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
@@ -12,13 +10,10 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.Timeline;
-import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.ConcatenatingMediaSource;
 import androidx.media3.exoplayer.source.ConcatenatingMediaSource2;
 import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 
 
 import java.io.FileDescriptor;
@@ -27,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 
 import tv.danmaku.ijk.media.exo2.IjkExo2MediaPlayer;
-import tv.danmaku.ijk.media.exo2.demo.EventLogger;
 
 /**
  * 自定义exo player，实现不同于库的exo 无缝切换效果
@@ -122,7 +116,10 @@ public class GSYExo2MediaPlayer extends IjkExo2MediaPlayer {
     }
 
     public void setDataSource(List<String> uris, Map<String, String> headers, int index, boolean cache) {
-        mHeaders = headers;
+        // Keep ExoSourceManager's original header map and detach it from caller mutation.
+        Map<String, String> snapshot = headers == null ? null : new java.util.HashMap<>(headers);
+        mHeaders.clear();
+        if (snapshot != null) mHeaders.putAll(snapshot);
         if (uris == null) {
             return;
         }
@@ -172,51 +169,9 @@ public class GSYExo2MediaPlayer extends IjkExo2MediaPlayer {
     }
 
     @Override
-    protected void prepareAsyncInternal() {
-        new Handler(Looper.getMainLooper()).post(
-            new Runnable() {
-                @Override
-                public void run() {
-                    if (mTrackSelector == null) {
-                        mTrackSelector = new DefaultTrackSelector(mAppContext);
-                    }
-                    mEventLogger = new EventLogger(mTrackSelector);
-                    boolean preferExtensionDecoders = true;
-                    boolean useExtensionRenderers = true;//是否开启扩展
-                    @DefaultRenderersFactory.ExtensionRendererMode int extensionRendererMode = useExtensionRenderers
-                        ? (preferExtensionDecoders ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
-                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                        : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF;
-                    if (mRendererFactory == null) {
-                        mRendererFactory = new DefaultRenderersFactory(mAppContext);
-                        mRendererFactory.setExtensionRendererMode(extensionRendererMode);
-                    }
-                    if (mLoadControl == null) {
-                        mLoadControl = new DefaultLoadControl();
-                    }
-                    mInternalPlayer = new ExoPlayer.Builder(mAppContext, mRendererFactory)
-                        .setLooper(Looper.getMainLooper())
-                        .setTrackSelector(mTrackSelector)
-                        .setLoadControl(mLoadControl).build();
-
-                    mInternalPlayer.addListener(GSYExo2MediaPlayer.this);
-                    mInternalPlayer.addAnalyticsListener(GSYExo2MediaPlayer.this);
-                    mInternalPlayer.addListener(mEventLogger);
-                    if (mSpeedPlaybackParameters != null) {
-                        mInternalPlayer.setPlaybackParameters(mSpeedPlaybackParameters);
-                    }
-                    if (mSurface != null)
-                        mInternalPlayer.setVideoSurface(mSurface);
-                    ///fix start index
-                    if (playIndex > 0) {
-                        mInternalPlayer.seekTo(playIndex, C.INDEX_UNSET);
-                    }
-                    mInternalPlayer.setMediaSource(mMediaSource, false);
-                    mInternalPlayer.prepare();
-                    mInternalPlayer.setPlayWhenReady(false);
-                }
-            }
-        );
+    protected void bindMediaSource(ExoPlayer player) {
+        if (playIndex > 0) player.seekTo(playIndex, C.TIME_UNSET);
+        player.setMediaSource(mMediaSource, false);
     }
 
     /**

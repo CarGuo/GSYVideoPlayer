@@ -26,17 +26,17 @@
 
 | 脚本 | 用途 |
 |---|---|
-| `/tmp/find_xy.py` | 输入 `ui.xml + 文本`，输出该文本节点中心点 `X Y`。`text="..."[^>]*?bounds="..."` 不跨节点。 |
-| `/tmp/real_test.sh X Y EXP LABEL` | Compose demo 真起播脚本：clear logcat → tap → 8s → 校验 `topResumed==EXP` + logcat 信号 + back |
-| `/tmp/locate_and_test.sh "title" EXP LABEL` | 在 ComposeDemoListActivity 上滚屏定位 title → 调 real_test.sh |
-| `/tmp/java_test.sh X Y EXP LABEL` | Java demo 真起播脚本：进入后自动找 `resource-id 含 start` 的播放按钮 |
+| `doc/test_scripts/` | 输入 `ui.xml + 文本`，输出该文本节点中心点 `X Y`。`text="..."[^>]*?bounds="..."` 不跨节点。 |
+| `doc/test_scripts/ X Y EXP LABEL` | Compose demo 真起播脚本：clear logcat → tap → 8s → 校验 `topResumed==EXP` + logcat 信号 + back |
+| `doc/test_scripts/ "title" EXP LABEL` | 在 ComposeDemoListActivity 上滚屏定位 title → 调 real_test.sh |
+| `doc/test_scripts/java_test.sh X Y EXP LABEL` | Java demo 真起播脚本：进入后自动找 `resource-id 含 start` 的播放按钮 |
 
 ### 真起播判定信号矩阵（logcat -d）
 
 | 内核路径 | onPrepared | CURRENT_STATE_PLAYING | 渲染信号 | 进度信号 |
 |---|---|---|---|---|
 | **IjkPlayer**（默认） | ≥1 | ≥1 | `MEDIA_INFO_VIDEO_RENDERING_START` | `Net speed:` |
-| **EXO**（PlayerFactory.setPlayManager(Exo2PlayerManager)） | ≥1 | ≥1 | `videoSizeChanged` / `videoWidth:` | 无 Net speed |
+| **EXO**（PlayerFactory.setPlayManager(Exo2PlayerManager)） | ≥1 | ≥1 | `videoSizeChanged` / `videoWidth:` | 16.0.0 支持按实例统计 Net speed (B/s) |
 | **Audio**（raw mp3） | ≥1 | ≥1 | 无 | 无 |
 | **Java demo（callback 设 null）** | 可能 0 | ≥1 | `MEDIA_INFO_VIDEO_RENDERING_START` | `Net speed:` |
 
@@ -167,7 +167,7 @@ NET=$(echo "$LOG"    | grep -c   "Net speed:")
 
 ```bash
 # 通用：滚屏直至 dump 包含 title 文本
-bash /tmp/locate_and_test.sh "P5 · Native EXO 多源切换" "ExoSwitchSourceComposeActivity" "I-EXO"
+bash doc/test_scripts/ "P5 · Native EXO 多源切换" "ExoSwitchSourceComposeActivity" "I-EXO"
 ```
 
 ---
@@ -195,28 +195,28 @@ adb -s emulator-5554 shell am force-stop com.example.gsyvideoplayer
 adb -s emulator-5554 shell am start    -n com.example.gsyvideoplayer/.MainActivity
 
 # 1. Java demo 基线（独立冷启动）
-bash /tmp/java_test.sh 357 567  PlayActivity        JAVA-Play
-bash /tmp/java_test.sh 357 1462 DetailFilterActivity JAVA-Filter
-bash /tmp/java_test.sh 357 2178 ListVideoActivity   JAVA-List
+bash doc/test_scripts/java_test.sh 357 567  PlayActivity        JAVA-Play
+bash doc/test_scripts/java_test.sh 357 1462 DetailFilterActivity JAVA-Filter
+bash doc/test_scripts/java_test.sh 357 2178 ListVideoActivity   JAVA-List
 
 # 2. 进 Compose demo 大全
 adb -s emulator-5554 shell am start -n com.example.gsyvideoplayer/.compose.ComposeDemoListActivity
 
 # 3. 自动起播 demo（17 个）按 locate_and_test 顺序跑
-bash /tmp/locate_and_test.sh "P0 · Native 详情"            DetailNativeActivity              D2
-bash /tmp/locate_and_test.sh "P5 · Native 字幕"            SubtitleComposeActivity           Sub
-bash /tmp/locate_and_test.sh "P5 · Native EXO 多源切换"    ExoSwitchSourceComposeActivity    EXO
-bash /tmp/locate_and_test.sh "P0 · Native 详情"            DetailNativeActivity              D2-after-EXO   # P0 防回归
-bash /tmp/locate_and_test.sh "P5 · Native 滤镜"            DetailFilterComposeActivity       Filter
-bash /tmp/locate_and_test.sh "P5 · Native 缓存 / 下载"     CacheDownloadComposeActivity      Cache
-bash /tmp/locate_and_test.sh "P0 · Native 完整控件层"      FullFeatureNativeActivity         Full
-bash /tmp/locate_and_test.sh "P0 · Wrapper 基础"           BasicWrapperActivity              Wrap
-bash /tmp/locate_and_test.sh "P1 · Native 切换 URL"        SwitchUrlActivity                 SwitchUrl
-bash /tmp/locate_and_test.sh "P5 · Native 前贴片广告"      AdInListComposeActivity           AD          # 16s buffer
-bash /tmp/locate_and_test.sh "P5 · Native Compose 自绘弹幕" DanmakuComposeActivity            Danmaku
-bash /tmp/locate_and_test.sh "P5-2 · 竖屏短视频 (VerticalPager)" VerticalShortVideoComposeActivity Vertical
-bash /tmp/locate_and_test.sh "P5-2 · 图文混排（视频 + WebView）" WebDetailComposeActivity      Web
-bash /tmp/locate_and_test.sh "P5-2 · 自定义主题 Controls"  CustomControlsThemeComposeActivity Theme
+bash doc/test_scripts/ "P0 · Native 详情"            DetailNativeActivity              D2
+bash doc/test_scripts/ "P5 · Native 字幕"            SubtitleComposeActivity           Sub
+bash doc/test_scripts/ "P5 · Native EXO 多源切换"    ExoSwitchSourceComposeActivity    EXO
+bash doc/test_scripts/ "P0 · Native 详情"            DetailNativeActivity              D2-after-EXO   # P0 防回归
+bash doc/test_scripts/ "P5 · Native 滤镜"            DetailFilterComposeActivity       Filter
+bash doc/test_scripts/ "P5 · Native 缓存 / 下载"     CacheDownloadComposeActivity      Cache
+bash doc/test_scripts/ "P0 · Native 完整控件层"      FullFeatureNativeActivity         Full
+bash doc/test_scripts/ "P0 · Wrapper 基础"           BasicWrapperActivity              Wrap
+bash doc/test_scripts/ "P1 · Native 切换 URL"        SwitchUrlActivity                 SwitchUrl
+bash doc/test_scripts/ "P5 · Native 前贴片广告"      AdInListComposeActivity           AD          # 16s buffer
+bash doc/test_scripts/ "P5 · Native Compose 自绘弹幕" DanmakuComposeActivity            Danmaku
+bash doc/test_scripts/ "P5-2 · 竖屏短视频 (VerticalPager)" VerticalShortVideoComposeActivity Vertical
+bash doc/test_scripts/ "P5-2 · 图文混排（视频 + WebView）" WebDetailComposeActivity      Web
+bash doc/test_scripts/ "P5-2 · 自定义主题 Controls"  CustomControlsThemeComposeActivity Theme
 
 # 4. 手动按钮 demo（5 个）：进入页面后找 "▶ 起播" / "播放" 按钮，本地脚本暂未自动化
 #    Audio / LocalFile / MediaCodec / Float / Seamless（item1）
@@ -261,7 +261,7 @@ adb -s emulator-5554 logcat -d         | grep -c "ANR in"             # 应 == 0
 | D2 | DetailNativeActivity | prep=1 play=2 render=9 net=16 | PASS |
 | FullFeature | FullFeatureNativeActivity | prep=1 play=1 render=9 net=15 | PASS |
 | SwitchUrl | SwitchUrlActivity | prep=1 play=2 render=9 net=16 | PASS |
-| EXO | ExoSwitchSourceComposeActivity | prep=1 play=2 render=9 net=0（EXO 不打 Net speed）| PASS |
+| EXO | ExoSwitchSourceComposeActivity | prep=1 play=2 render=9 net=0（EXO 在 16.0.0 通过 NetworkTransferRate 统计 B/s）| PASS |
 | **D2-after-EXO** | DetailNativeActivity | prep=1 play=1 render=5 net=3 Ijk=4 Exo=0 | **P0 防回归 PASS** |
 | Filter | DetailFilterComposeActivity | prep=1 play=1 render=9 net=15 | PASS |
 | Cache | CacheDownloadComposeActivity | prep=1 play=1 render=9 net=16 | PASS |

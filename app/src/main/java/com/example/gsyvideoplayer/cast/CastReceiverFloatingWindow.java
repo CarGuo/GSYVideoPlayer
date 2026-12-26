@@ -3,7 +3,6 @@ package com.example.gsyvideoplayer.cast;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.LayoutInflater;
 import android.view.View;
 
 import androidx.annotation.MainThread;
@@ -95,7 +94,6 @@ public final class CastReceiverFloatingWindow {
         if (player != null) {
             player.release();
         }
-        CastReceiverManager.releaseAll();
         win.hide();
     }
 
@@ -107,7 +105,6 @@ public final class CastReceiverFloatingWindow {
         if (player != null) {
             player.release();
         }
-        CastReceiverManager.releaseAll();
         FloatWindow.destroy(TAG);
     }
 
@@ -163,10 +160,8 @@ public final class CastReceiverFloatingWindow {
 
     private static void ensureBuilt(@NonNull Context appContext) {
         if (FloatWindow.get(TAG) != null) return;
-        View content = LayoutInflater.from(appContext)
-                .inflate(R.layout.layout_cast_receiver_floating, null);
         FloatWindow.with(appContext)
-                .setView(content)
+                .setView(R.layout.layout_cast_receiver_floating)
                 .setWidth(Screen.width, 0.35f)
                 .setHeight(Screen.width, 0.2f)
                 .setX(Screen.width, 0.63f)

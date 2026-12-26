@@ -4,91 +4,85 @@ import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 
-import java.io.ByteArrayOutputStream;
-import java.io.FileNotFoundException;
+import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.ByteBuffer;
 
 import tv.danmaku.ijk.media.player.misc.IMediaDataSource;
 
-
 public class RawDataSourceProvider implements IMediaDataSource {
-    private AssetFileDescriptor mDescriptor;
-
-    private byte[] mMediaBytes;
+    private final AssetFileDescriptor descriptor;
+    private final FileInputStream input;
+    private final long length;
+    private boolean closed;
 
     public RawDataSourceProvider(AssetFileDescriptor descriptor) {
-        this.mDescriptor = descriptor;
+        this.descriptor = descriptor;
+        input = new FileInputStream(descriptor.getFileDescriptor());
+        length = descriptor.getLength();
     }
 
+    // Post-15.0.0 N03: an APK asset is a slice of a file. Never read past its last byte
+    // or rely on getSize() having materialized the entire asset before the first read.
     @Override
-    public int readAt(long position, byte[] buffer, int offset, int size) throws IOException {
-        if (position + 1 >= mMediaBytes.length) {
-            return -1;
+    public synchronized int readAt(long position, byte[] buffer, int offset, int size) throws IOException {
+        if (closed) throw new IOException("Closed data source");
+        if (size == 0) return 0;
+        if (position < 0 || position > Long.MAX_VALUE - descriptor.getStartOffset()) {
+            throw new IOException("Invalid read position");
         }
-
-        int length;
-        if (position + size < mMediaBytes.length) {
-            length = size;
-        } else {
-            length = (int) (mMediaBytes.length - position);
-            if (length > buffer.length)
-                length = buffer.length;
-
-            length--;
+        if (length >= 0) {
+            if (position >= length) return -1;
+            size = (int) Math.min(size, length - position);
         }
-        System.arraycopy(mMediaBytes, (int) position, buffer, offset, length);
-
-        return length;
+        return input.getChannel().read(ByteBuffer.wrap(buffer, offset, size),
+            descriptor.getStartOffset() + position);
     }
 
     @Override
     public long getSize() throws IOException {
-        long length = mDescriptor.getLength();
-        if (mMediaBytes == null) {
-            InputStream inputStream = mDescriptor.createInputStream();
-            mMediaBytes = readBytes(inputStream);
-        }
-
-
         return length;
     }
 
     @Override
-    public void close() throws IOException {
-        if (mDescriptor != null)
-            mDescriptor.close();
-
-        mDescriptor = null;
-        mMediaBytes = null;
-    }
-
-    private byte[] readBytes(InputStream inputStream) throws IOException {
-        ByteArrayOutputStream byteBuffer = new ByteArrayOutputStream();
-
-        int bufferSize = 1024;
-        byte[] buffer = new byte[bufferSize];
-
-        int len = 0;
-        while ((len = inputStream.read(buffer)) != -1) {
-            byteBuffer.write(buffer, 0, len);
+    public synchronized void close() throws IOException {
+        if (closed) return;
+        closed = true;
+        try {
+            input.close();
+        } finally {
+            descriptor.close();
         }
-
-        return byteBuffer.toByteArray();
     }
 
     public static RawDataSourceProvider create(Context context, Uri uri) {
         try {
-            if (uri.getScheme().equals("assets")) {
-                AssetFileDescriptor fileDescriptor = context.getApplicationContext().getResources().getAssets().openFd(uri.getPathSegments().get(0));
-                return new RawDataSourceProvider(fileDescriptor);
+            AssetFileDescriptor descriptor;
+            if ("assets".equals(uri.getScheme())) {
+                String path = resolveAssetPath(uri);
+                if (path == null || path.isEmpty()) return null;
+                descriptor = context.getAssets().openFd(path);
             } else {
-                AssetFileDescriptor fileDescriptor = context.getApplicationContext().getContentResolver().openAssetFileDescriptor(uri, "r");
-                return new RawDataSourceProvider(fileDescriptor);
+                descriptor = context.getContentResolver().openAssetFileDescriptor(uri, "r");
             }
-        } catch (Exception e) {
-            e.printStackTrace();
+            return descriptor == null ? null : new RawDataSourceProvider(descriptor);
+        } catch (IOException | SecurityException error) {
+            return null;
         }
-        return null;
+    }
+
+    public static String resolveAssetPath(Uri uri) {
+        if (uri == null) return null;
+        String authority = uri.getAuthority();
+        String path = uri.getPath();
+        String combined;
+        if (authority != null && !authority.isEmpty()) {
+            combined = authority + (path == null ? "" : path);
+        } else {
+            combined = path;
+        }
+        if (combined == null) return null;
+        while (combined.startsWith("/")) combined = combined.substring(1);
+        return combined;
     }
 }

@@ -1,55 +1,80 @@
 package com.example.gsyvideoplayer.utils;
 
-import com.shuyu.gsyvideoplayer.utils.Debuger;
-import com.zhy.http.okhttp.OkHttpUtils;
-import com.zhy.http.okhttp.callback.Callback;
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+import com.danikula.videocache.ProxyRequest;
+import com.shuyu.gsyvideoplayer.cache.ProxyCacheManager;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
+import okhttp3.Call;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
-public abstract class MemoryCallBack extends Callback<Boolean> {
+/**
+ * 16.0.0：预下载和播放使用同一组请求头及同一缓存服务，各自持有独立订阅。
+ * 后台串行清理，停止后可重新启动，避免每个数据块都往主线程发送进度消息。
+ */
+public final class MemoryCallBack {
+    private static final Executor IO = Executors.newSingleThreadExecutor();
+    private static final OkHttpClient CLIENT = new OkHttpClient();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile boolean cancelled;
+    private volatile Call call;
 
-
-    @Override
-    public Boolean parseNetworkResponse(Response response, int id) throws Exception {
-        return saveFile(response, id);
+    public void start(Context app, String url, Map<String, String> headers, Consumer<Boolean> result) {
+        ProxyRequest request = new ProxyRequest(url, headers);
+        IO.execute(() -> {
+            if (cancelled) return;
+            boolean success;
+            try {
+                success = prefetch(app, request);
+            } catch (IOException | RuntimeException failure) {
+                success = false;
+            } finally {
+                call = null;
+            }
+            boolean completed = success;
+            main.post(() -> {
+                if (!cancelled) result.accept(completed);
+            });
+        });
     }
 
-
-    //// 模拟下载，这样可以和 proxy cache 公用一个本地cache
-    public boolean saveFile(Response response, final int id) throws IOException {
-        InputStream is = null;
-        byte[] buf = new byte[2048];
-        int len = 0;
-        try {
-            is = response.body().byteStream();
-            final long total = response.body().contentLength();
-
-            long sum = 0;
-
-            while ((len = is.read(buf)) != -1) {
-                sum += len;
-                final long finalSum = sum;
-                OkHttpUtils.getInstance().getDelivery().execute(new Runnable() {
-                    @Override
-                    public void run() {
-
-                        Debuger.printfLog("######### inProgress" + finalSum * 1.0f / total);
-                        inProgress(finalSum * 1.0f / total, total, id);
+    private boolean prefetch(Context app, ProxyRequest request) throws IOException {
+        try (ProxyCacheManager.SharedSubscription subscription =
+                     ProxyCacheManager.subscribe(app, null, request, null)) {
+            String route = subscription.getPlaybackUrl();
+            if (cancelled) return false;
+            if (route.startsWith("file:")) return true;
+            call = CLIENT.newCall(new Request.Builder().url(route).build());
+            if (cancelled) return false;
+            try (Response response = call.execute()) {
+                ResponseBody body = response.body();
+                if (!response.isSuccessful() || body == null) return false;
+                try (InputStream input = body.byteStream()) {
+                    byte[] buffer = new byte[32 * 1024];
+                    while (!cancelled && input.read(buffer) != -1) {
+                        // The local proxy persists the bytes.
                     }
-                });
+                }
             }
-            return true;
-
-        } finally {
-            try {
-                response.body().close();
-                if (is != null) is.close();
-            } catch (IOException e) {
-            }
-
+            return !cancelled && subscription.isCached();
         }
+    }
+
+    public void cancel() {
+        cancelled = true;
+        Call active = call;
+        if (active != null) active.cancel();
     }
 }

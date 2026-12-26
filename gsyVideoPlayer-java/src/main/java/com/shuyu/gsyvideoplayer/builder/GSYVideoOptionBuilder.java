@@ -14,6 +14,7 @@ import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 
 import java.io.File;
 import java.util.Map;
+import java.util.HashMap;
 
 /**
  * Created by guoshuyu on 2017/7/3.
@@ -25,7 +26,19 @@ import java.util.Map;
  * 这只是方便使用
  */
 
-public class GSYVideoOptionBuilder {
+public class GSYVideoOptionBuilder implements Cloneable {
+
+    /** 16.0.0: 窗口交接时配置可能延后提交。保留扩展 Builder 类型并隔离请求头。 */
+    public GSYVideoOptionBuilder snapshotForPlayback() {
+        try {
+            GSYVideoOptionBuilder copy = (GSYVideoOptionBuilder) super.clone();
+            copy.mMapHeadData = mMapHeadData == null ? null : new HashMap<>(mMapHeadData);
+            return copy;
+        } catch (CloneNotSupportedException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
 
     //退出全屏显示的案件图片
     protected int mShrinkImageRes = -1;
@@ -615,6 +628,7 @@ public class GSYVideoOptionBuilder {
 
 
     public void build(StandardGSYVideoPlayer gsyVideoPlayer) {
+        if (!gsyVideoPlayer.beginBuilderSetup(mPlayTag, mPlayPosition)) return;
         if (mBottomShowProgressDrawable != null && mBottomShowProgressThumbDrawable != null) {
             gsyVideoPlayer.setBottomShowProgressBarDrawable(mBottomShowProgressDrawable, mBottomShowProgressThumbDrawable);
         }
@@ -637,9 +651,10 @@ public class GSYVideoOptionBuilder {
     }
 
     public void build(GSYBaseVideoPlayer gsyVideoPlayer) {
+        if (!gsyVideoPlayer.beginBuilderSetup(mPlayTag, mPlayPosition)) return;
+
         gsyVideoPlayer.setPlayTag(mPlayTag);
         gsyVideoPlayer.setPlayPosition(mPlayPosition);
-
         gsyVideoPlayer.setThumbPlay(mThumbPlay);
 
         if (mThumbImageView != null) {
@@ -679,7 +694,8 @@ public class GSYVideoOptionBuilder {
         gsyVideoPlayer.setRotateViewAuto(mRotateViewAuto);
         gsyVideoPlayer.setOnlyRotateLand(mIsOnlyRotateLand);
         gsyVideoPlayer.setLockLand(mLockLand);
-        gsyVideoPlayer.setSpeed(mSpeed, mSounchTouch);
+        // 15.0.0 之后：列表预绑定只配置 View，不能改变相邻播放中的会话。
+        gsyVideoPlayer.setSpeed(mSpeed, mSounchTouch, false);
         gsyVideoPlayer.setHideKey(mHideKey);
         gsyVideoPlayer.setIsTouchWiget(mIsTouchWiget);
         gsyVideoPlayer.setIsTouchWigetFull(mIsTouchWigetFull);

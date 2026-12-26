@@ -13,7 +13,7 @@ public class HttpProxyCacheDebuger {
 
     static final String LOG_TAG = "HttpProxyCacheDebuger";
 
-    static boolean DEBUG_TAG = true;
+    static volatile boolean DEBUG_TAG = false;
 
     public static void enable() {
         DEBUG_TAG = true;
@@ -67,7 +67,7 @@ public class HttpProxyCacheDebuger {
         if (DEBUG_TAG) {
             if (!TextUtils.isEmpty(log))
                 Log.e(LOG_TAG, log);
-            e.printStackTrace();
+            Log.e(LOG_TAG, e.getClass().getSimpleName());
         }
     }
 

@@ -12,31 +12,21 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.gsyvideoplayer.databinding.ActivityDanmakuLayoutBinding;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
-import com.example.gsyvideoplayer.video.DanmakuVideoPlayer;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
 import com.shuyu.gsyvideoplayer.listener.LockClickListener;
 import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
-import com.zhy.http.okhttp.OkHttpUtils;
-import com.zhy.http.okhttp.callback.FileCallBack;
-
-import java.io.File;
-
-import okhttp3.Call;
 
 /**
  * Created by guoshuyu on 2017/2/19.
  * 弹幕
  */
 
-
 public class DanmkuVideoActivity extends AppCompatActivity {
-
 
     private boolean isPlay;
     private boolean isPause;
-    private boolean isDestory;
 
     private OrientationUtils orientationUtils;
 
@@ -50,7 +40,6 @@ public class DanmkuVideoActivity extends AppCompatActivity {
 
         View rootView = binding.getRoot();
         setContentView(rootView);
-
 
         //使用自定义的全屏切换图片，!!!注意xml布局中也需要设置为一样的
         //必须在setUp之前设置
@@ -104,7 +93,6 @@ public class DanmkuVideoActivity extends AppCompatActivity {
                 //开始播放了才能旋转和全屏
                 orientationUtils.setEnable(binding.danmakuPlayer.isRotateWithSystem());
                 isPlay = true;
-                getDanmu();
             }
 
             @Override
@@ -177,9 +165,7 @@ public class DanmkuVideoActivity extends AppCompatActivity {
         if (orientationUtils != null)
             orientationUtils.releaseListener();
 
-        isDestory = true;
     }
-
 
     /**
      * orientationUtils 和  detailPlayer.onConfigurationChanged 方法是用于触发屏幕旋转的
@@ -191,28 +177,6 @@ public class DanmkuVideoActivity extends AppCompatActivity {
         if (isPlay && !isPause) {
             binding.danmakuPlayer.onConfigurationChanged(this, newConfig, orientationUtils, true, true);
         }
-    }
-
-
-    private void getDanmu() {
-        //下载demo然后设置
-        OkHttpUtils.get().url("https://comment.bilibili.com/205245882.xml")
-                .build()
-                .execute(new FileCallBack(getApplication().getCacheDir().getAbsolutePath(), "barrage.txt")//
-                {
-                    @Override
-                    public void onError(Call call, Exception e, int id) {
-                    }
-
-                    @Override
-                    public void onResponse(File response, int id) {
-                        if (!isDestory) {
-                            ((DanmakuVideoPlayer) binding.danmakuPlayer.getCurrentPlayer()).setDanmaKuStream(response);
-                        }
-
-                    }
-
-                });
     }
 
     private void resolveNormalVideoUI() {

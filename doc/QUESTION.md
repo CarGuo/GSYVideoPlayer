@@ -2,15 +2,15 @@
 
 **[Click to see the English version](QUESTION_EN.md)**
 
-### v15.0.0 原生播放接入
+### v16.0.0 原生播放接入
 
-- 默认 IJK 三 ABI 为 `arm64-v8a` / `armeabi-v7a` / `x86_64`；FFmpeg n6.1.7，OpenSSL 3.5.10。旧 `armeabi` / `x86` 不在默认整包中，未升级到 FFmpeg 6。
+- 默认 IJK 三 ABI 为 `arm64-v8a` / `armeabi-v7a` / `x86_64`；FFmpeg n6.1.7，OpenSSL 3.5.10。`ex_so` 不含旧版 `armeabi` / `x86` IJK 库。整包通过 Media3 引入的 RTMP 库还提供 `x86`，建议宿主[显式过滤到上述三种 ABI](UPDATE_VERSION.md#v1600-2026-12-26)。
 - ARMv7 HTTPS 证书加载崩溃已修复，不需要删掉 ARMv7 或关闭证书校验。显式 `tls_verify` / `ca_file` 等配置会继承至 HLS 子资源；本版验证范围见[原生库清单](IJK_FFMPEG6_NATIVE.md)。
 - `soundtouch=1` 为 0.25×–4× 软件倍速；`soundtouch=0` 为设备相关平台倍速。切换引擎需要排空旧音频；超出范围或平台拒绝不能视为已经应用请求值。
 - RTSP FORMAT `timeout` 单位为微秒；PLAYER `rtsp-live-max-buffer-ms` 默认 `0`，仅接受 `0` 或 `500..60000` 毫秒。它用于 1× 直播队列恢复，会丢弃旧媒体，不是自动重连开关。
 - RTSP 重定向覆盖初始 OPTIONS/DESCRIBE/SETUP/PLAY，不覆盖播放中 REDIRECT 或任意跨端口多控制连接。终止错误后应 reset 或重新建播放器再 seek/start/pause。
 - Codec2 的补充选择只考虑 API 29+ 平台报告的普通硬件解码器，不把 `c2.android.*` 软件解码器宣传成硬件加速。
-- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见[迁移说明和验证范围](UPDATE_VERSION.md#v1500-2026-12-16)及 [SoundTouch 已知问题 #4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280)。
+- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见 [16.0.0 迁移说明](UPDATE_VERSION.md#v1600-2026-12-26)和[循环、断流与 SoundTouch 整数溢出修复](IJK_FFMPEG6_NATIVE.md)。
 
 
 #### ijkplayer模式的，你可能会需要的option大全 : [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
@@ -21,62 +21,9 @@
 
 
 
-#### 0、依赖不成功的，如果是jitpach的依赖，记得在project下的build.gradle文件jitpack的依赖。（已弃用jitpack）
-```
-allprojects {
-	repositories {
-		...
-		maven { url 'https://jitpack.io' }
-	}
-}
+#### 接入与混淆
 
-> 如果找不到依赖，出现丢包，可以看：https://github.com/CarGuo/GSYVideoPlayer/issues/4144
-```
-#### 1、导入项目不成功？
-
-　项目最外部有一个dependencies.gradle，所有的项目依赖都在这里面，然后参考项目根目录的build.gradle，在最顶部有apply from: 'dependencies.gradle'，这样gsyVideoPlayer就可以找到对应的依赖了。gradle方便可参考察[Android蹲坑的疑难杂症集锦（兼Gradle） 二](http://www.jianshu.com/p/86e4b336c17d)
-
-  v15.0.0 默认 native 整包包含 `arm64-v8a` / `armeabi-v7a` / `x86_64` 三个 ABI。外部项目优先按 [依赖指南](DEPENDENCIES.md) 从 Maven Central 接入；需要控制体积时按目标 ABI 选择独立模块或配置 ABI 过滤，避免重复引入 native 库。
-
-#### 2、ClassNotFoundException和混淆
-
-　确保你的拆包Application配置正常，若是开启混淆，确保混淆已经添加 。
-
-  而且有时候你需要的是clear一下。
-
-```
-# ijk JNI 层：native 侧会反射回调 Java 层，必须整包保留
--keep class tv.danmaku.ijk.media.player.** { *; }
--dontwarn tv.danmaku.ijk.media.player.**
-
-# ---- GSYVideoPlayer 的三处关键反射点，务必保留 ----
-
-# 1) 全屏 / 小窗：GSYBaseVideoPlayer 通过 getConstructor(Context[,Boolean]).newInstance() 复刻自身
--keep class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer {
-    public <init>(android.content.Context);
-    public <init>(android.content.Context, java.lang.Boolean);
-}
-
-# 2) PlayerFactory：通过 Class.newInstance() 反射构造 IPlayerManager 实现
--keep class * implements com.shuyu.gsyvideoplayer.player.IPlayerManager {
-    public <init>();
-}
--keep interface com.shuyu.gsyvideoplayer.player.IPlayerManager { *; }
-
-# 3) CacheFactory：通过 Class.newInstance() 反射构造 ICacheManager 实现
--keep class * implements com.shuyu.gsyvideoplayer.cache.ICacheManager {
-    public <init>();
-}
--keep interface com.shuyu.gsyvideoplayer.cache.ICacheManager { *; }
-
-# Media3 官方 aar 已自带 consumer-rules，业务侧只需抑制警告
--dontwarn androidx.media3.**
--dontwarn com.google.android.exoplayer2.**
-```
-
-> 说明：不要再使用 `-keep class com.shuyu.gsyvideoplayer.** { *; }` 与
-> `-keep class tv.danmaku.ijk.** { *; }` 这类整包保留，它们会把整个播放器锁住导致
-> R8 无法优化。上面的规则只保留反射点，其余交给 R8 做常规裁剪与优化。
+优先使用 Maven Central，源码工程使用 Gradle Wrapper。参见[依赖选择](DEPENDENCIES.md)与 [R8 full mode](R8_ANALYZER_REPORT.md)。
 
 #### 3、找不到对应的so或者链接so错误。
 
@@ -101,7 +48,7 @@ android {
 
             //APP的build.gradle设置支持的SO库架构
 
-            abiFilters 'armeabi', 'armeabi-v7a', 'x86'
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
         }
 
     }
@@ -122,7 +69,7 @@ sourceSets {
 
 #### 4、播放格式与原生模块选择
 
-v15.0.0 的 arm64/armv7a/x64 与 ex_so 使用相同 FFmpeg 6 配置，不再按普通/扩展版的 MPEG 差异选择。先检查媒体容器、编解码器及设备能力，详见 [DECODERS.md](DECODERS.md)。
+v16.0.0 的 arm64/armv7a/x64 与 ex_so 使用相同 FFmpeg 6 配置，不再按普通/扩展版的 MPEG 差异选择。先检查媒体容器、编解码器及设备能力，详见 [DECODERS.md](DECODERS.md)。
 
 如果拍摄的视频播放不了，可以尝试用使用系统录制的项目：[VideoRecord](https://github.com/CarGuo/VideoRecord)
 或者使用JAVACV录制的项目：[FFmpegRecorder](https://github.com/CrazyOrr/FFmpegRecorder )，测试视频是否可以播放。
@@ -132,14 +79,9 @@ https://github.com/Bilibili/ijkplayer/issues/2541
 https://github.com/Bilibili/ijkplayer/pull/1875
 
 
-#### 5、m3u8\HLS的格式视频请关闭cache
+#### 5、HLS 缓存
 
-缓存不支持m3u8\HLS，播放m3u8\HLS格式，需要cacheWithPlay为false
-
-```
-setUp(String url, boolean cacheWithPlay····)
-
-```
+播放 HLS 时关闭普通 HTTP 代理缓存。分片缓存使用 Media3 和 ExoPlayerCacheManager。清单命中不代表全部分片可离线播放。
 
 #### 6、为什么拖动视屏会弹回来，因为ijk的FFMPEG对关键帧问题。
 可以尝试以下设置
@@ -231,7 +173,7 @@ GSYVideoManager.instance().setOptionModelList(list);
 ```
 VideoOptionModel videoOptionModel = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");
 List<VideoOptionModel> list = new ArrayList<>();
-list.add(videoOphtionModel);
+list.add(videoOptionModel);
 GSYVideoManager.instance().setOptionModelList(list);
 ```
 
@@ -247,7 +189,7 @@ mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tc
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_flags", "prefer_tcp");
 
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_media_types", "video"); //根据媒体类型来配置
-// 15.0.0：FFmpeg 6 的 RTSP timeout 单位是微秒：20_000_000 = 20 秒；20_000 只有 20 毫秒。
+// 16.0.0：FFmpeg 6 的 RTSP timeout 单位是微秒：20_000_000 = 20 秒；20_000 只有 20 毫秒。
 // 新版会保留此选项，不再把 RTSP timeout 当作 RTMP 参数删除。请检查旧配置，勿自动换算。
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 20_000_000L);
 mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "buffer_size", 1316);
@@ -293,7 +235,7 @@ VideoOptionModel videoOptionMode15 = new VideoOptionModel(IjkMediaPlayer.OPT_CAT
 list.add(videoOptionMode15);
 VideoOptionModel videoOptionMode16 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");//tcp传输数据
 list.add(videoOptionMode16);
-VideoOptionModel videoOptionMode17 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzedmaxduration", 100);//分析码流时长:默认1024*1000
+VideoOptionModel videoOptionMode17 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzemaxduration", 100);//分析码流时长:默认1024*1000
 list.add(videoOptionMode17);
 
 GSYVideoManager.instance().setOptionModelList(list);
@@ -372,14 +314,11 @@ VideoOptionModel videoOptionModel =
 
 https://stackoverflow.com/questions/6445052/android-context-memory-leak-listview-due-to-audiomanager
 
-#### 22、重连次数
-```
-VideoOptionModel videoOptionModel =
-                new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER,"reconnect",5);
-        List<VideoOptionModel> list = new ArrayList<>();
-        list.add(videoOptionModel);
-        GSYVideoManager.instance().setOptionModelList(list);
-```
+#### 22、IJK 的 HTTP 断流与重连
+
+普通 HTTP 直连默认不重连，响应提前截断时可能报读取错误。FFmpeg 的 [`reconnect`](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/http.c#L174) 是 FORMAT 类别的布尔选项，不能用 PLAYER 类别的数值设置重试次数。
+
+16.0.0 的 IJK 管理器允许支持 Range、返回强 ETag 且内容稳定的渐进式 MP4 显式使用 `ijkhttphook:` 前缀。满足[重试条件](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/IjkPlayerManager.java)时，每个播放器实例的默认回调最多放行一次重试。续传时会核对最终地址、强 ETag、总长度和起始偏移。动态内容、带自定义 Range 或已有重连策略的请求应由接入方自行控制。初次建连和读中断的重试选项相互独立。普通直连显式开启 `reconnect=1` 时，若原文件没有强 ETag，仍不能保证前后是同一文件。宿主还需要配置超时。详情见[弱网测试](../tests/r8-consumer/DEVICE.md)。
 
 #### 22、ijk 模式的 mkv 字幕
 

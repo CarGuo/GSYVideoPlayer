@@ -17,6 +17,8 @@ import android.view.animation.OvershootInterpolator;
 
 import com.shuyu.gsyvideoplayer.R;
 
+import java.util.Locale;
+
 /**
  * Created by codeest on 2016/11/9.
  */
@@ -205,7 +207,7 @@ public class ENDownloadView extends View {
                     mTextPaint.setTextSize(0);
                 }
                 if (mUnit != DownloadUnit.NONE && mCurrentSize > 0) {
-                    canvas.drawText(String.format("%.2f", mCurrentSize) + getUnitStr(mUnit), mCenterX, mCenterY + 1.4f * mBaseLength, mTextPaint);
+                    canvas.drawText(String.format(Locale.getDefault(), "%.2f", mCurrentSize) + getUnitStr(mUnit), mCenterX, mCenterY + 1.4f * mBaseLength, mTextPaint);
                 }
                 canvas.drawLine(mCenterX - mBaseLength * 2.2f + mBaseLength * 1.2f * mFraction, mCenterY,
                         mCenterX - mBaseLength * 0.5f, mCenterY + mBaseLength * 0.5f * mFraction * 1.3f, mPaint);

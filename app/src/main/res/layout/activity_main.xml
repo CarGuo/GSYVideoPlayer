@@ -8,11 +8,11 @@
     <LinearLayout
         android:id="@+id/activity_main"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingLeft="@dimen/activity_horizontal_margin"
+        android:paddingStart="@dimen/activity_horizontal_margin"
         android:paddingTop="@dimen/activity_vertical_margin"
-        android:paddingRight="@dimen/activity_horizontal_margin"
+        android:paddingEnd="@dimen/activity_horizontal_margin"
         android:paddingBottom="@dimen/activity_vertical_margin"
         tools:context="com.example.gsyvideoplayer.MainActivity">
 
@@ -20,49 +20,49 @@
             android:id="@+id/open_simple"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
-            android:text="简单播放" />
+            android:text="@string/demo_simple" />
 
         <Button
             android:id="@+id/open_btn"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="打开Video" />
+            android:text="@string/demo_open_video" />
 
         <Button
             android:id="@+id/open_control"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="带控制DEMO" />
+            android:text="@string/demo_controls" />
 
         <Button
             android:id="@+id/keep_last_frame_demo"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="完成保留最后一帧" />
+            android:text="@string/demo_last_frame" />
 
         <Button
             android:id="@+id/transparent"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="透明" />
+            android:text="@string/demo_transparent" />
 
         <Button
             android:id="@+id/open_btn_empty"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="无UI界面" />
+            android:text="@string/demo_no_controls" />
 
         <Button
             android:id="@+id/open_filter"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="滤镜" />
+            android:text="@string/demo_filters" />
 
 
         <Button
@@ -70,63 +70,63 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="带广告" />
+            android:text="@string/demo_ads_one" />
 
         <Button
             android:id="@+id/open_btn_ad2"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="带广告2" />
+            android:text="@string/demo_ads_two" />
 
         <Button
             android:id="@+id/open_btn_pick"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="无缝切换" />
+            android:text="@string/demo_quality_switch" />
 
         <Button
             android:id="@+id/list_btn"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="List列表" />
+            android:text="@string/demo_list" />
 
         <Button
             android:id="@+id/list_btn_2"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="List全屏和小窗口列表" />
+            android:text="@string/demo_list_full_small" />
 
         <Button
             android:id="@+id/view_pager2_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="ViewPager2列表" />
+            android:text="@string/demo_pager_list" />
 
         <Button
             android:id="@+id/view_pager_demo_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="ViewPager Demo" />
+            android:text="@string/demo_pager" />
 
         <Button
             android:id="@+id/recycler"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="recycler列表" />
+            android:text="@string/demo_recycler" />
 
         <Button
             android:id="@+id/open_btn_auto"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="自动recycler列表" />
+            android:text="@string/demo_recycler_auto" />
 
 
         <Button
@@ -134,35 +134,35 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="recycler全屏和小窗口列表" />
+            android:text="@string/demo_recycler_full_small" />
 
         <Button
             android:id="@+id/list_detail"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Detail模式" />
+            android:text="@string/demo_detail" />
 
         <Button
             android:id="@+id/list_detail_list"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Detail列表模式，切换下一集" />
+            android:text="@string/demo_episode_list" />
 
         <Button
             android:id="@+id/tv_play"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="TV机顶盒播放器" />
+            android:text="@string/demo_tv" />
 
         <Button
             android:id="@+id/web_detail"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Web detail模式" />
+            android:text="@string/demo_web_detail" />
 
 
         <Button
@@ -170,49 +170,49 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="弹幕demo" />
+            android:text="@string/demo_danmaku" />
 
         <Button
             android:id="@+id/fragment_video"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Fragment下使用" />
+            android:text="@string/demo_fragment" />
 
         <Button
             android:id="@+id/more_type"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="多类型模式" />
+            android:text="@string/demo_media_types" />
 
         <Button
             android:id="@+id/input_type"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="输入url" />
+            android:text="@string/demo_input_url" />
 
         <Button
             android:id="@+id/open_scroll"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="联动detail" />
+            android:text="@string/demo_scroll_detail" />
 
         <Button
             android:id="@+id/open_window"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="悬浮窗口" />
+            android:text="@string/demo_floating" />
 
         <Button
             android:id="@+id/open_btn_multi"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="多任务支持" />
+            android:text="@string/demo_multi" />
 
 
         <Button
@@ -220,7 +220,7 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="列表详情切换" />
+            android:text="@string/demo_list_detail" />
 
 
         <Button
@@ -228,7 +228,7 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="列表带广告模式" />
+            android:text="@string/demo_list_ads" />
 
 
         <Button
@@ -236,21 +236,21 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="硬解码支持" />
+            android:text="@string/demo_hw_decode" />
 
         <Button
             android:id="@+id/smart_media_codec"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="智能硬解降级" />
+            android:text="@string/demo_hw_fallback" />
 
         <Button
             android:id="@+id/detail_download_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="缓存下载支持" />
+            android:text="@string/demo_cache_download" />
 
 
         <Button
@@ -258,98 +258,98 @@
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Exo特有缓存下载支持" />
+            android:text="@string/demo_exo_download" />
 
         <Button
             android:id="@+id/detail_normal_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="普通 Activity" />
+            android:text="@string/demo_activity" />
 
         <Button
             android:id="@+id/open_custom_exo"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="自定义Exo" />
+            android:text="@string/demo_custom_exo" />
 
         <Button
             android:id="@+id/open_exo_adaptive"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Exo自适应清晰度" />
+            android:text="@string/demo_exo_adaptive" />
 
         <Button
             android:id="@+id/detail_subtitle_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="自定义Exo支持字幕" />
+            android:text="@string/demo_exo_subtitles" />
 
         <Button
             android:id="@+id/detail_subtitle_common_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="通用字幕非Exo" />
+            android:text="@string/demo_common_subtitles" />
 
         <Button
             android:id="@+id/detail_audio_activity"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="音频" />
+            android:text="@string/demo_audio" />
 
         <Button
             android:id="@+id/change_core"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Ijk 内核" />
+            android:text="@string/demo_engine_ijk" />
 
         <Button
             android:id="@+id/change_cache"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Proxy 缓存" />
+            android:text="@string/demo_cache_proxy" />
 
         <Button
             android:id="@+id/clear_cache"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="clear Cache" />
+            android:text="@string/demo_clear_cache" />
 
         <Button
             android:id="@+id/compose_demo"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Compose Demo 大全" />
+            android:text="@string/demo_compose" />
 
         <Button
             android:id="@+id/cast_demo"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="投屏 Demo (M2c)" />
+            android:text="@string/demo_casting" />
 
         <Button
             android:id="@+id/fold_xml"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="折叠屏 Demo (XML)" />
+            android:text="@string/demo_fold_xml" />
 
         <Button
             android:id="@+id/fold_compose"
             android:layout_width="240dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="折叠屏 Demo (Compose)" />
+            android:text="@string/demo_fold_compose" />
 
     </LinearLayout>
 </ScrollView>

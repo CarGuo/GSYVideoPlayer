@@ -1,7 +1,5 @@
 package com.danikula.videocache.file;
 
-import android.text.TextUtils;
-
 import com.danikula.videocache.ProxyCacheUtils;
 
 /**
@@ -17,7 +15,7 @@ public class Md5FileNameGenerator implements FileNameGenerator {
     public String generate(String url) {
         String extension = getExtension(url);
         String name = ProxyCacheUtils.computeMD5(url);
-        return TextUtils.isEmpty(extension) ? name : name + "." + extension;
+        return extension.isEmpty() ? name : name + "." + extension;
     }
 
     private String getExtension(String url) {

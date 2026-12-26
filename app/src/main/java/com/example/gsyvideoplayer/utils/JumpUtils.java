@@ -64,15 +64,10 @@ public class JumpUtils {
     public static void goToVideoPlayer(Activity activity, View view) {
         Intent intent = new Intent(activity, PlayActivity.class);
         intent.putExtra(PlayActivity.TRANSITION, true);
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            Pair pair = new Pair<>(view, PlayActivity.IMG_TRANSITION);
-            ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
-                    activity, pair);
-            ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
-        } else {
-            activity.startActivity(intent);
-            activity.overridePendingTransition(androidx.appcompat.R.anim.abc_fade_in, androidx.appcompat.R.anim.abc_fade_out);
-        }
+        Pair pair = new Pair<>(view, PlayActivity.IMG_TRANSITION);
+        ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
+                activity, pair);
+        ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
     }
 
     /**
@@ -84,15 +79,10 @@ public class JumpUtils {
     public static void goToTVVideoPlayer(Activity activity, View view) {
         Intent intent = new Intent(activity, PlayTVActivity.class);
         intent.putExtra(PlayTVActivity.TRANSITION, true);
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            Pair pair = new Pair<>(view, PlayTVActivity.IMG_TRANSITION);
-            ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
-                activity, pair);
-            ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
-        } else {
-            activity.startActivity(intent);
-            activity.overridePendingTransition(androidx.appcompat.R.anim.abc_fade_in, androidx.appcompat.R.anim.abc_fade_out);
-        }
+        Pair pair = new Pair<>(view, PlayTVActivity.IMG_TRANSITION);
+        ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
+            activity, pair);
+        ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
     }
     /**
      * 跳转到视频播放
@@ -103,15 +93,10 @@ public class JumpUtils {
     public static void goToVideoPickPlayer(Activity activity, View view) {
         Intent intent = new Intent(activity, PlayPickActivity.class);
         intent.putExtra(PlayActivity.TRANSITION, true);
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            Pair pair = new Pair<>(view, PlayActivity.IMG_TRANSITION);
-            ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
-                    activity, pair);
-            ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
-        } else {
-            activity.startActivity(intent);
-            activity.overridePendingTransition(androidx.appcompat.R.anim.abc_fade_in, androidx.appcompat.R.anim.abc_fade_out);
-        }
+        Pair pair = new Pair<>(view, PlayActivity.IMG_TRANSITION);
+        ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
+                activity, pair);
+        ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
     }
 
     /**
@@ -123,15 +108,10 @@ public class JumpUtils {
     public static void goToPlayEmptyControlActivity(Activity activity, View view) {
         Intent intent = new Intent(activity, PlayEmptyControlActivity.class);
         intent.putExtra(PlayActivity.TRANSITION, true);
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            Pair pair = new Pair<>(view, PlayActivity.IMG_TRANSITION);
-            ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
-                    activity, pair);
-            ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
-        } else {
-            activity.startActivity(intent);
-            activity.overridePendingTransition(androidx.appcompat.R.anim.abc_fade_in, androidx.appcompat.R.anim.abc_fade_out);
-        }
+        Pair pair = new Pair<>(view, PlayActivity.IMG_TRANSITION);
+        ActivityOptionsCompat activityOptions = ActivityOptionsCompat.makeSceneTransitionAnimation(
+                activity, pair);
+        ActivityCompat.startActivity(activity, intent, activityOptions.toBundle());
     }
 
     /**

@@ -28,7 +28,7 @@ references:
 - `setUp(url, false, title)` —— `cacheWithPlay` 必须 `false`。
 - `onResume` / `player.onVideoResume(false)`：**`seek=false` 避免拉流跳变**（见 [GSYVideoView#L549](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java)）。
 - 内核选择：
-  - RTMP / RTSP：**必须 IJK**；System / Exo / Aliyun 各有兼容性差异。
+  - RTMP / RTSP：IJK 与 Media3（`gsyvideoplayer-exo2` + `gsyvideoplayer-rtmp`）均支持；System / Exo / Aliyun 各有兼容性差异。
   - HLS：Exo 更稳；Ijk 需要开启硬解 `GSYVideoType.enableMediaCodec()` 才顺。
 - 关键参数：
   - `builder.setNeedShowWifiTip(false)`（后台 App 不打断）
@@ -41,26 +41,26 @@ references:
 
 - 双 Manager 双 Player：`GSYVideoADManager.instance()` 负责广告 player，`GSYVideoManager.instance()` 负责主片；两者共存不打架。
 - 组件 [GSYADVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYADVideoPlayer.java) 与"广告示例"[GSYSampleADVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYSampleADVideoPlayer.java) 都继承 `StandardGSYVideoPlayer`。
-- Activity 基类：[GSYBaseADActivityDetail](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYBaseADActivityDetail.java)，提供 `getGSYVideoADPlayer()` / `initADVideo()` / `startAD(String adUrl, String url)` / `onADEnd`。
+- Activity 基类：[GSYBaseADActivityDetail](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYBaseADActivityDetail.java)，提供 `getGSYADVideoPlayer()` / `initVideoBuilderMode()` / `startAdPlay()` / `onAutoComplete（广告播完自动切正片）`。
 
 ### `startAD(...)` 关键调用序
 
 1. Activity 里持有主 player + AD player 两个 View；
-2. `initADVideo()` 装配（内部会连锁 `OrientationUtils`）；
+2. `initVideoBuilderMode()` 装配（内部会连锁 `OrientationUtils`）；
 3. `startAD(adUrl, mainUrl)` 播广告；
 4. AD complete → SDK 内部隐藏 AD player、start 主 player；
-5. 用户点"跳过"→ `getGSYVideoADPlayer().onAutoCompletion()`。
+5. 用户点"跳过"→ `getGSYADVideoPlayer().onAutoCompletion()`。
 
 ## 无缝切源 / 切码率
 
-Exo 内核用 `Exo2PlayerManager.setCurrentMediaSource(...)` 或 Demo 里的 `GSYExo2MediaPlayer.setMediaSources(...)`；Ijk 则重新 `setUp` + `startPlayLogic`。切换的过程中要求"不闪黑"，用：
+Exo 内核用 `IjkExo2MediaPlayer.bindMediaSource(ExoPlayer)` 或 Demo 里的 `GSYExo2MediaPlayer.setMediaSources(...)`；Ijk 则重新 `setUp` + `startPlayLogic`。切换的过程中要求"不闪黑"，用：
 
 - [KeepLastFrameVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/KeepLastFrameVideo.java)（Demo 组件）+ [KeepLastFrameDemoActivity](../../app/src/main/java/com/example/gsyvideoplayer/KeepLastFrameDemoActivity.java)；
 - 原理见 [doc/KEEP_LAST_FRAME.md](../../doc/KEEP_LAST_FRAME.md)：新 player 拿到首帧前，把旧 SurfaceTexture 内容以 Bitmap 覆盖在上层。
 
 ## 广告 / 主片全屏切换的两个陷阱
 
-- 主片全屏 → 广告插入：`GSYVideoADManager` 无内部 `OrientationUtils`；`GSYBaseADActivityDetail` 已处理，但**自定义子类需重写 `getGSYVideoADPlayer()` 返回 AD player 才能被基类的旋转/回退纳管**。
+- 主片全屏 → 广告插入：`GSYVideoADManager` 无内部 `OrientationUtils`；`GSYBaseADActivityDetail` 已处理，但**自定义子类需重写 `getGSYADVideoPlayer()` 返回 AD player 才能被基类的旋转/回退纳管**。
 - 广告全屏返回 → 直接销毁 AD player：`onBackPressed` 需要判断 `GSYVideoManager.backFromWindowFull(this) || GSYVideoADManager.backFromWindowFull(this)`。
 
 ## Demo 对照
@@ -70,7 +70,7 @@ Exo 内核用 `Exo2PlayerManager.setCurrentMediaSource(...)` 或 Demo 里的 `GS
 - 列表条目内广告：[ListADVideoActivity](../../app/src/main/java/com/example/gsyvideoplayer/ListADVideoActivity.java) / [ListADVideoActivity2](../../app/src/main/java/com/example/gsyvideoplayer/ListADVideoActivity2.java) / [RequestListADVideoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/video/RequestListADVideoPlayer.java)
 - 智能硬解回退：[SmartMediaCodecFallbackActivity](../../app/src/main/java/com/example/gsyvideoplayer/SmartMediaCodecFallbackActivity.java)
 
-## v14.0.0 RTSP 与倍速
+## v15 / v16 RTSP、FFmpeg 6 与广告生命周期
 
 - FORMAT `timeout` 为微秒（`20_000_000L` = 20 秒），明确配置的 `rtsp_transport` 会透传。
 - PLAYER `rtsp-live-max-buffer-ms` 在 prepare 前设置，`0` 关闭，`500..60000` 毫秒用于正常 1× 直播队列恢复。恢复会丢弃旧媒体并产生跳跃/音频间隙，不是自动重连。
@@ -83,3 +83,8 @@ Exo 内核用 `Exo2PlayerManager.setCurrentMediaSource(...)` 或 Demo 里的 `GS
 - 直播卡顿升级 → 检查是否开启 `cacheWithPlay`（对直播来说必须关）。
 - 广告 `onAutoComplete` 后主片没自动 setUp → 检查是不是把 `setStartAfterPrepared(false)` 传给了主 builder。
 - RTMP 断流回收后重连白屏 → `onVideoResume(false)` + `player.getCurrentPlayer().onVideoReset()` 再 `startPlayLogic()`。
+
+
+## 16.0.0 广告与正片抑制
+
+- 正片切广告请成对调用 `pauseForAd()` / `resumeAfterAd()`（使用 `Suppression.AD`），避免广告结束或前后台切换导致双声。

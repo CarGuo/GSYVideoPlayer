@@ -8,6 +8,8 @@ import androidx.activity.OnBackPressedCallback;
 
 import com.example.gsyvideoplayer.R;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
+import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
+import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 
 /**
  * 可切换列表
@@ -35,9 +37,9 @@ public class SwitchListVideoActivity extends AppCompatActivity {
 
             @Override
             public void onScroll(AbsListView view, int firstVisibleItem, int visibleItemCount, int totalItemCount) {
-                int lastVisibleItem = firstVisibleItem + visibleItemCount;
+                int lastVisibleItem = firstVisibleItem + visibleItemCount - 1;
                 //大于0说明有播放
-                if (GSYVideoManager.instance().getPlayPosition() >= 0) {
+                if (ownsPlayback() && GSYVideoManager.instance().getPlayPosition() >= 0) {
                     //当前播放的位置
                     int position = GSYVideoManager.instance().getPlayPosition();
                     //对应的播放列表TAG
@@ -65,21 +67,15 @@ public class SwitchListVideoActivity extends AppCompatActivity {
         });
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        //GSYVideoManager.onPause();
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        //GSYVideoManager.onResume();
+    private boolean ownsPlayback() {
+        GSYMediaPlayerListener current = GSYVideoManager.instance().listener();
+        return current instanceof SwitchVideo
+                && CommonUtil.scanForActivity(((SwitchVideo) current).getContext()) == this;
     }
 
     @Override
     protected void onDestroy() {
+        if (ownsPlayback()) GSYVideoManager.releaseAllVideos();
         super.onDestroy();
-        GSYVideoManager.releaseAllVideos();
     }
 }

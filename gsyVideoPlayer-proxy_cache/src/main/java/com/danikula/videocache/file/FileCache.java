@@ -6,6 +6,11 @@ import com.danikula.videocache.ProxyCacheException;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Map;
 
 /**
  * {@link Cache} that uses file for storing data.
@@ -16,7 +21,17 @@ public class FileCache implements Cache {
 
     private static final String TEMP_POSTFIX = ".download";
 
+    // A directory may be shared by several player sessions. Never unlink an active
+    // writer, its validator, or a file handed to a player for direct reads.
+    private static final Map<File, Integer> ACTIVE = new HashMap<>();
+    // 16.0.0: publish from the writer/lease, never from delayed UI callbacks.
+    // All disk observations, deletion and publication are serialized by ACTIVE.
+    // UI queries read the bounded set without waiting for the disk lock.
+    private static final Set<File> KNOWN_COMPLETE = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final int MAX_KNOWN_COMPLETE = 4096;
     private final DiskUsage diskUsage;
+    private final Lease lease;
+    private boolean closed;
     public File file;
     private RandomAccessFile dataFile;
 
@@ -32,18 +47,83 @@ public class FileCache implements Cache {
             this.diskUsage = diskUsage;
             File directory = file.getParentFile();
             Files.makeDir(directory);
-            boolean completed = file.exists();
-            this.file = completed ? file : new File(file.getParentFile(), file.getName() + TEMP_POSTFIX);
-            this.dataFile = new RandomAccessFile(this.file, completed ? "r" : "rw");
+            synchronized (ACTIVE) {
+                boolean completed = refreshCompletion(file);
+                if (!completed && ACTIVE.containsKey(file.getAbsoluteFile())) {
+                    throw new ProxyCacheException("Cache already has an active writer");
+                }
+                this.file = completed ? file : new File(directory, file.getName() + TEMP_POSTFIX);
+                this.dataFile = new RandomAccessFile(this.file, completed ? "r" : "rw");
+                lease = new Lease(file);
+            }
         } catch (IOException e) {
             throw new ProxyCacheException("Error using file " + file + " as disc cache", e);
+        }
+    }
+
+    public static final class Lease implements AutoCloseable {
+        private final File target;
+        private boolean released;
+
+        private Lease(File file) {
+            target = file.getAbsoluteFile();
+            Integer count = ACTIVE.get(target);
+            ACTIVE.put(target, count == null ? 1 : count + 1);
+        }
+
+        @Override public void close() {
+            synchronized (ACTIVE) {
+                if (released) return;
+                released = true;
+                int count = ACTIVE.get(target);
+                if (count == 1) ACTIVE.remove(target);
+                else ACTIVE.put(target, count - 1);
+            }
+        }
+    }
+
+    public static boolean isKnownComplete(File file) {
+        return KNOWN_COMPLETE.contains(file.getAbsoluteFile());
+    }
+
+    private static void markComplete(File file) {
+        if (KNOWN_COMPLETE.size() >= MAX_KNOWN_COMPLETE) KNOWN_COMPLETE.clear();
+        KNOWN_COMPLETE.add(file.getAbsoluteFile());
+    }
+
+    public static boolean refreshCompletion(File file) {
+        synchronized (ACTIVE) {
+            boolean complete = file.isFile() && file.length() > 0;
+            if (complete) markComplete(file);
+            else KNOWN_COMPLETE.remove(file.getAbsoluteFile());
+            return complete;
+        }
+    }
+
+    public static Lease retainIfComplete(File file) {
+        synchronized (ACTIVE) {
+            return refreshCompletion(file) ? new Lease(file) : null;
+        }
+    }
+
+    public static boolean deleteIfIdle(File file) {
+        synchronized (ACTIVE) {
+            String name = file.getName();
+            if (name.endsWith(TEMP_POSTFIX + ".etag")) name = name.substring(0, name.length() - 5);
+            if (name.endsWith(TEMP_POSTFIX)) name = name.substring(0, name.length() - TEMP_POSTFIX.length());
+            File target = new File(file.getParentFile(), name).getAbsoluteFile();
+            if (ACTIVE.containsKey(target)) return false;
+            boolean deleted = file.isFile() && file.delete();
+            if (deleted || !file.exists()) KNOWN_COMPLETE.remove(file.getAbsoluteFile());
+            return deleted;
         }
     }
 
     @Override
     public synchronized long available() throws ProxyCacheException {
         try {
-            return (int) dataFile.length();
+            // Post-15.0.0 #3568: preserve offsets across the 2 GiB boundary.
+            return dataFile.length();
         } catch (IOException e) {
             throw new ProxyCacheException("Error reading length of file " + file, e);
         }
@@ -57,6 +137,16 @@ public class FileCache implements Cache {
         } catch (IOException e) {
             String format = "Error reading %d bytes with offset %d from file[%d bytes] to buffer[%d bytes]";
             throw new ProxyCacheException(String.format(format, length, offset, available(), buffer.length), e);
+        }
+    }
+
+    /** Only the proxy writer may reset an unverified partial response. */
+    public synchronized void resetPartial() throws ProxyCacheException {
+        if (isCompleted()) throw new ProxyCacheException("Cannot reset a complete file");
+        try {
+            dataFile.setLength(0L);
+        } catch (IOException e) {
+            throw new ProxyCacheException("Cannot restart partial cache", e);
         }
     }
 
@@ -76,11 +166,17 @@ public class FileCache implements Cache {
 
     @Override
     public synchronized void close() throws ProxyCacheException {
+        if (closed) return;
+        closed = true;
         try {
-            dataFile.close();
+            try {
+                dataFile.close();
+            } finally {
+                lease.close();
+            }
             diskUsage.touch(file);
         } catch (IOException e) {
-            throw new ProxyCacheException("Error closing file " + file, e);
+            throw new ProxyCacheException("Error closing cache file", e);
         }
     }
 
@@ -90,19 +186,27 @@ public class FileCache implements Cache {
             return;
         }
 
-        close();
+        // Do not queue eviction of the temporary file while renaming it.
+        try {
+            dataFile.close();
+        } catch (IOException e) {
+            throw new ProxyCacheException("Cannot close partial cache", e);
+        }
         String fileName = file.getName().substring(0, file.getName().length() - TEMP_POSTFIX.length());
         File completedFile = new File(file.getParentFile(), fileName);
-        boolean renamed = file.renameTo(completedFile);
-        if (!renamed) {
-            throw new ProxyCacheException("Error renaming file " + file + " to " + completedFile + " for completion!");
+        synchronized (ACTIVE) {
+            if (!file.renameTo(completedFile)) {
+                throw new ProxyCacheException("Error renaming file " + file + " to " + completedFile + " for completion!");
+            }
+            markComplete(completedFile);
         }
+        File validator = new File(file.getPath() + ".etag");
+        if (validator.exists()) validator.delete();
         file = completedFile;
         try {
             dataFile = new RandomAccessFile(file, "r");
-            diskUsage.touch(file);
         } catch (IOException e) {
-            throw new ProxyCacheException("Error opening " + file + " as disc cache", e);
+            throw new ProxyCacheException("Cannot reopen cache", e);
         }
     }
 
