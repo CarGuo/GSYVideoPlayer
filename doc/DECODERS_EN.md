@@ -1,4 +1,4 @@
-# v15.0.0 codec configuration and IJK options
+# v16.0.0 codec configuration and IJK options
 
 [中文](DECODERS.md)
 

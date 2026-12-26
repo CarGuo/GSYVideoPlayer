@@ -39,7 +39,7 @@ android {
     def keyPwd = providers.environmentVariable("GSY_KEY_PASSWORD").orNull
     def hasAllSigningEnv = signingFile && storePwd && keyAliasVal && keyPwd
     if (hasAllSigningEnv) {
-        def resolvedStoreFile = file(signingFile).isAbsolute() ? file(signingFile) : rootProject.file(signingFile)
+        def resolvedStoreFile = new File(signingFile).isAbsolute() ? file(signingFile) : rootProject.file(signingFile)
         signingConfigs {
             release {
                 storeFile resolvedStoreFile

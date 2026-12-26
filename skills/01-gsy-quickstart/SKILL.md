@@ -61,8 +61,8 @@ references:
 ## 最小调用序（Activity 生命周期）
 
 1. `onCreate` → `player.setUp(...)` → 可选 `player.setThumb...`、`setPlayTag()` → `player.startPlayLogic()`
-2. `onPause` → `player.getCurrentPlayer().onVideoPause()`
-3. `onResume` → `player.getCurrentPlayer().onVideoResume()`（直播传 `false`）
+2. `onPause` → `player.getCurrentPlayer().onHostPause()`
+3. `onResume` → `player.getCurrentPlayer().onHostResume()`（直播或手动控制场景亦可按需调用 `onVideoResume(false)`）
 4. `onBackPressed` → 若在全屏：`GSYVideoManager.backFromWindowFull(this)` 返回 true 就吞掉事件
 5. `onDestroy` → `player.getCurrentPlayer().release()` + `GSYVideoManager.releaseAllVideos()`
 

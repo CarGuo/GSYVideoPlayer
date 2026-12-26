@@ -82,7 +82,7 @@ fun MyVideoScreen(url: String) {
 
 特性：
 - **一行 Composable 拿到 GSY 全部内置 UI**（全屏切换、手势、字幕、弹幕、滤镜……）
-- 自动桥接 `Lifecycle.Event.ON_PAUSE → GSYVideoManager.onPause()`、`ON_RESUME → onResume()`
+- 自动桥接 `Lifecycle.Event.ON_PAUSE → player.onHostPause()`、`ON_RESUME → player.onHostResume()`（保留用户手动暂停）
 - 离开 Composition 时自动 `release()`（可关闭）
 
 如果需要使用其它 `NormalGSYVideoPlayer` 子类（例如 `ListGSYVideoPlayer`、`SampleControlVideo`），用通用版本：

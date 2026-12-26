@@ -214,6 +214,42 @@ class GSYPlayerLifecyclePauseTest {
         }
     }
 
+    @Test
+    fun seekOnStartIsOneShotAndExplicitBuilderOverridesDirectSetters() {
+        val controller = GSYPlayerController()
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            controller.attachHost(player)
+            controller.setSeekOnStart(1_250L)
+            controller.setUp("file:///v1", autoPlay = true)
+            main.idle()
+            player.onPrepared()
+            assertEquals(listOf(1_250L), backend.seekTargets)
+
+            controller.setUp("file:///v2", autoPlay = true)
+            main.idle()
+            player.onPrepared()
+            assertEquals(listOf(1_250L), backend.seekTargets)
+
+            controller.setLooping(true)
+            controller.setOverrideExtension("m3u8")
+            controller.setUp(
+                GSYVideoOptionBuilder()
+                    .setUrl("file:///v3")
+                    .setLooping(false)
+                    .setOverrideExtension("mpd")
+                    .setSeekOnStart(800L),
+                autoPlay = true,
+            )
+            main.idle()
+            assertEquals(Source("file:///v3", false, false, null, "mpd"), backend.sources.last())
+            player.onPrepared()
+            assertEquals(listOf(1_250L, 800L), backend.seekTargets)
+        } finally {
+            controller.dispose()
+        }
+    }
+
     private fun bufferStart() {
         player.onInfo(MediaPlayer.MEDIA_INFO_BUFFERING_START, 0)
     }

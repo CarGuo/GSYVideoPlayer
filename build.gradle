@@ -16,6 +16,8 @@ buildscript {
 
 apply plugin: 'io.github.gradle-nexus.publish-plugin'
 
+version = project.findProperty("PROJ_VERSION") ?: "16.0.0"
+
 nexusPublishing {
     packageGroup = project.findProperty("PROJ_GROUP_MAVEN_CENTRAL") ?: "io.github.carguo"
     repositories {

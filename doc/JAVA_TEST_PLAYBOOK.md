@@ -113,7 +113,7 @@ after:  `progress 80 currentPosition 1458000`
 
 ### D. 切换内核（IJK ↔ EXO ↔ System）
 
-代码入口：[MainActivity.java#L229-L240](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L229-L240) 的 `R.id.change_core` 三态轮询：
+代码入口：[MainActivity.java#L207-L218](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L207-L218) 的 `R.id.change_core` 三态轮询：
 
 ```java
 case R.id.change_core:
@@ -178,7 +178,7 @@ case R.id.change_core:
 | 状态 | 数量 | 备注 |
 |---|---|---|
 | PASS（点击成功进入新 Activity 且无 FATAL/ANR） | 38 | 见下表 |
-| FAIL：never left MainActivity | 1 | "缓存下载支持"（[MainActivity#L240-L248](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L240-L248) 是 toggle CacheFactory 不开页） |
+| FAIL：never left MainActivity | 1 | "缓存下载支持"（[MainActivity#L218-L226](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java#L218-L226) 是 toggle CacheFactory 不开页） |
 
 详细 PASS 列表：
 

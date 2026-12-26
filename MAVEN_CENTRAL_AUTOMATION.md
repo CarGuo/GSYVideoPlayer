@@ -23,7 +23,7 @@
 ./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=mavenCentral
 ```
 
-这些命令不上传远端。上传/close/release 任务应按双渠道指南显式指定目标。旧 `test-maven-publish.ps1` / `mc.ps1` 为历史辅助脚本，未按当前双目标签名流程更新，不作为本版推荐验证入口。
+这些命令不上传远端。上传/close/release 任务应按双渠道指南显式指定目标。`test-maven-publish.ps1` / `mc.ps1` 为 Windows PowerShell 辅助脚本，跨平台请使用上方标准 Gradle 命令。
 
 ## 发布结果确认
 

@@ -228,7 +228,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
         mMediaSource = null;
         mHeaders.clear();
         mCurrentPosition = mVideoBufferedPosition = 0;
-        netSpeedLong = -1;
+        netSpeedLong = 0;
         isPreparing = true;
         isWaitOnSeekComplete = false;
         mSurface = null;
@@ -483,7 +483,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
         });
     }
 
-    private long netSpeedLong = -1;
+    private long netSpeedLong = 0;
 
     /**
      * 原视频Info
@@ -493,8 +493,8 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
             return;
         }
         if (infoBean.getCode() == InfoCode.CurrentDownloadSpeed) {
-            //当前下载速度
-            netSpeedLong = infoBean.getExtraValue();
+            // Aliyun InfoCode.CurrentDownloadSpeed is reported in bits/s (bps); normalize to B/s.
+            netSpeedLong = Math.max(0L, infoBean.getExtraValue()) / 8L;
             //Log.e(TAG, "sourceVideoPlayerInfo CurrentDownloadSpeed = " + netSpeedLong);
         } else if (infoBean.getCode() == InfoCode.BufferedPosition) {
             //更新bufferedPosition

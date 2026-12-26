@@ -501,7 +501,7 @@ GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 
 ### v16.0.0 IJK integration
 
-Use the same version of GSY for every module and replace all three native libraries per ABI. Check the [migration notes](UPDATE_VERSION_EN.md#v1500-2026-12-16) for extensionless HLS playlists and MP4 rotation.
+Use the same version of GSY for every module and replace all three native libraries per ABI. See [v16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-26), and check [v15.0.0 notes](UPDATE_VERSION_EN.md#v1500-2026-12-16) for extensionless HLS playlists and MP4 rotation.
 
 ### v14.0.0 integration updates
 
@@ -590,7 +590,7 @@ cast.disconnect();
 cast.stopDiscovery();
 ```
 
-Reference the demo in [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) and [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java). Protocol details and the overall architecture live in [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) and [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md).
+Reference the demo in [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) and [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java). Protocol details and the overall architecture live in [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) and [CAST_RECEIVER_DESIGN.md](CAST_RECEIVER_DESIGN.md).
 
 ### Advanced Customization
 

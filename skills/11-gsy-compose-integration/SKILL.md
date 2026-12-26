@@ -35,7 +35,7 @@ references:
 | `setUp` | `(StandardGSYVideoPlayer) -> Unit` | 等价 `GSYVideoOptionBuilder.build(player)` |
 | `setUpKey` | `Any?` = null | 非空时其变化会重新调用 `setUp`（典型：传 url） |
 | `autoReleaseOnDispose` | Boolean = true | 离屏自动 `player.release()` |
-| `autoPauseResume` | Boolean = true | 自动桥 Lifecycle：`ON_PAUSE→GSYVideoManager.onPause()`、`ON_RESUME→onResume()` |
+| `autoPauseResume` | Boolean = true | 自动桥 Lifecycle：`ON_PAUSE→player.onHostPause()`、`ON_RESUME→player.onHostResume()` |
 | `onPlayerCreated` | `(StandardGSYVideoPlayer) -> Unit` | 拿到 player 实例的回调 |
 
 ## Wrapper API：`GSYAnyVideoPlayerView<T : NormalGSYVideoPlayer>`

@@ -146,7 +146,7 @@ python3 tests/r8-consumer/run-installed.py --legacy --runs 2
 | 验证 | 实际记录 |
 |---|---|
 | 主机会话 | 48 个历史用例和 40 个当前用例通过。含释放回执、队列已接收后退出、旧回调、连续定位、重播、预热取消、回退和输出归属 |
-| Debug 与 Release | 每种构建 242 项。Java 28、Media3 20、代理 18、投屏 18、Compose 与跨模块 123、示例 35。两轮共 484 次，失败和跳过均为 0 |
+| Debug 与 Release | 每种构建 245 项。Java 28、Media3 20、代理 18、投屏 18、Compose 与跨模块 126、示例 35。两轮共 490 次，失败和跳过均为 0 |
 | 复核问题 | 额外原样重跑上轮 14 个失败用例和 6 个对照，20 项通过。当前契约测试还加入永久失焦，共 21 项。仓库回归覆盖[拒绝切源与 HTTP 收包](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/RequestHeaderTest.kt)、[延迟请求和宿主移交](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/ControllerHandoffTest.kt)、[初始化、音量与焦点](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/PlaybackAudioTest.java)、[清晰度](../app/src/test/java/com/example/gsyvideoplayer/video/QualitySourceTest.java)和[播放列表缓存](../app/src/test/java/com/example/gsyvideoplayer/exo/PlaylistSourceTest.java) |
 | 终态与并发 | 连续定位 2000、8300 时，旧完成事件或 ±38 不得结束第二次等待。代理回环验证跳读复用、截断恢复、未知长度和末块并发。请求头使用合成标记核对实际 HTTP 收包和缓存身份 |
 | 公开接口 | 使用同一工具链对照 v15 七库。236 个公开非合成类、2,797 个公开或受保护成员，未发现描述符丢失、访问收窄或可重写方法变为 final。泛型、合成方法及宿主对回调的强转需要独立核查 |

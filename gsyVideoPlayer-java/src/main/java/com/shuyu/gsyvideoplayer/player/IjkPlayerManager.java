@@ -7,6 +7,7 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
@@ -22,6 +23,7 @@ import com.shuyu.gsyvideoplayer.utils.StreamDataSourceProvider;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
@@ -187,7 +189,8 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
                 Os.lseek(source.getFileDescriptor(), 0, OsConstants.SEEK_CUR);
             } catch (ErrnoException error) {
                 if (error.errno != OsConstants.ESPIPE) throw new IOException("Cannot inspect content descriptor", error);
-                return new StreamDataSourceProvider(new BufferedInputStream(source.createInputStream()), context.getCacheDir());
+                return new StreamDataSourceProvider(new BufferedInputStream(openPipeInputStream(source)),
+                    context != null ? context.getCacheDir() : null);
             }
             return new RawDataSourceProvider(source);
         } catch (IOException | RuntimeException failure) {
@@ -198,6 +201,68 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
             }
             throw failure;
         }
+    }
+
+    // 16.0.0: AssetFileDescriptor.AutoCloseInputStream calls FileInputStream.skip() on
+    // declared-length descriptors, which invokes lseek64 and fails with ESPIPE on pipes,
+    // and truncates lengths >= 2 GiB on API <= 33. Drain startOffset via read and track
+    // remaining bytes in 64-bit arithmetic instead.
+    static InputStream openPipeInputStream(final AssetFileDescriptor source) {
+        final InputStream raw = new ParcelFileDescriptor.AutoCloseInputStream(source.getParcelFileDescriptor());
+        final long declared = source.getDeclaredLength();
+        final boolean bounded = declared >= 0L;
+        final long startOffset = Math.max(0L, source.getStartOffset());
+        return new InputStream() {
+            private long skipRemaining = startOffset;
+            private long remaining = declared;
+            private byte[] scratch;
+            private boolean closed;
+
+            private boolean ensureSkipped() throws IOException {
+                if (skipRemaining <= 0L) return true;
+                if (scratch == null) scratch = new byte[8192];
+                while (skipRemaining > 0L) {
+                    int toRead = (int) Math.min(scratch.length, skipRemaining);
+                    int n = raw.read(scratch, 0, toRead);
+                    if (n < 0) return false;
+                    skipRemaining -= n;
+                }
+                return true;
+            }
+
+            @Override
+            public int read() throws IOException {
+                if (closed) throw new IOException("Closed pipe stream");
+                if (bounded && remaining <= 0L) return -1;
+                if (!ensureSkipped()) return -1;
+                int value = raw.read();
+                if (value >= 0 && bounded) remaining--;
+                return value;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                if (closed) throw new IOException("Closed pipe stream");
+                if (len == 0) return 0;
+                if (bounded && remaining <= 0L) return -1;
+                if (!ensureSkipped()) return -1;
+                int allowed = bounded ? (int) Math.min(len, remaining) : len;
+                int n = raw.read(b, off, allowed);
+                if (n > 0 && bounded) remaining -= n;
+                return n;
+            }
+
+            @Override
+            public void close() throws IOException {
+                if (closed) return;
+                closed = true;
+                try {
+                    raw.close();
+                } finally {
+                    source.close();
+                }
+            }
+        };
     }
 
     @Override

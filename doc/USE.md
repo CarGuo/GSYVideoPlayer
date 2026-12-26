@@ -534,7 +534,7 @@ GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 
 ### v16.0.0 IJK 接入
 
-所有 GSY 模块统一版本，每种 ABI 的三份原生库成套更新。无后缀 HLS 播放列表和 MP4 旋转信息的处理见[迁移说明](UPDATE_VERSION.md#v1500-2026-12-16)。
+所有 GSY 模块统一版本，每种 ABI 的三份原生库成套更新。16.0.0 变更见[迁移说明](UPDATE_VERSION.md#v1600-2026-12-26)，无后缀 HLS 播放列表和 MP4 旋转信息的处理见 [v15.0.0 说明](UPDATE_VERSION.md#v1500-2026-12-16)。
 
 ### v14.0.0 接入更新
 
@@ -623,7 +623,7 @@ cast.disconnect();
 cast.stopDiscovery();
 ```
 
-Demo 参考 [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) 与 [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java)。投屏协议细节和整体架构见 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) 与 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md)。
+Demo 参考 [SampleCastControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCastControlVideo.java) 与 [CastDemoActivity](../app/src/main/java/com/example/gsyvideoplayer/CastDemoActivity.java)。投屏协议细节和整体架构见 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) 与 [CAST_RECEIVER_DESIGN.md](CAST_RECEIVER_DESIGN.md)。
 
 ### 高级自定义
 

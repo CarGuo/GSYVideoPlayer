@@ -440,4 +440,19 @@ public class PlaybackAudioTest {
         assertEquals(3, host.size());
         assertEquals(1, host.get(1).getValueInt());
     }
+
+    @Test public void aliNetSpeedDefaultsToZeroAndConvertsBpsToBytesPerSecond() throws Exception {
+        AliMediaPlayer ali = new AliMediaPlayer(context);
+        assertEquals(0L, ali.getNetSpeed());
+        com.aliyun.player.bean.InfoBean bean = new com.aliyun.player.bean.InfoBean();
+        bean.setCode(com.aliyun.player.bean.InfoCode.CurrentDownloadSpeed);
+        bean.setExtraValue(8_000_000L);
+        java.lang.reflect.Method onInfo = AliMediaPlayer.class.getDeclaredMethod("sourceVideoPlayerInfo",
+            com.aliyun.player.bean.InfoBean.class);
+        onInfo.setAccessible(true);
+        onInfo.invoke(ali, bean);
+        assertEquals(1_000_000L, ali.getNetSpeed());
+        ali.reset();
+        assertEquals(0L, ali.getNetSpeed());
+    }
 }

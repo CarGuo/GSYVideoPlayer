@@ -50,7 +50,7 @@
 |---|---|---|
 | **请求头与账号隔离** | 设置全局头或切源后再设置 | 每次配置地址前给出本次请求头，即使 URL 相同。普通 `setUp` 可用 View 的 `setMapHeadData` 预置，拒绝时仅同址重试沿用。显式重载、Lazy、Builder、列表均使用本次传入的头，传空表示无头。Compose 的 `setHeaders` 只交给下一次 `setUp`。 |
 | **IJK 断流** | 重试回调可能反复放行，断流可能触发重播 | 终止读取错误在循环模式下也会报错。对支持 Range、返回强 ETag 的稳定资源可显式使用 `ijkhttphook:`。默认回调在每个播放器内最多批准一次符合条件的重连，已有 FFmpeg 重连策略优先。宿主仍需配置超时并处理失败。详见[弱网测试](../tests/r8-consumer/DEVICE.md)。 |
-| **IJK 初始化** | 直接强转回调参数 | IJK 初始化回调通过代理记录左右声道。用回调参数的 `setVolume` 或 `IPlayerManager.setVolume` 调整音量。调用 IJK 专用方法前先用 `IPlayerInitSuccessListener.unwrap(player)` 获取原对象。旧代码可在注册时传入 `IPlayerInitSuccessListener.withRawPlayer(oldListener)`。解包后直接改原生音量无法读回。 |
+| **IJK 初始化** | 直接强转或 `instanceof IjkMediaPlayer` | IJK 初始化回调通过代理记录左右声道，`player instanceof IjkMediaPlayer`（Kotlin `is IjkMediaPlayer`）会返回 `false`。用回调参数的 `setVolume` 或 `IPlayerManager.setVolume` 调整音量。调用 IJK 专用方法前先用 `IPlayerInitSuccessListener.unwrap(player)` 获取原对象。旧代码可在注册时传入 `IPlayerInitSuccessListener.withRawPlayer(oldListener)`。解包后直接改原生音量无法读回。 |
 | **清晰度切换** | 依赖原管理器上的初始化回调 | `tmpInstance` 创建的候选在接管前跟随原管理器的回调变更。候选显式设置回调或传入 null 后独立管理。接管后保留当时的注册。初始化逻辑可能在候选准备时执行，请按传入的播放器区分实例。 |
 | **Google Cast** | 通过聚合包间接导入 Cast 类型 | 如使用 Media3 Cast，添加 `implementation("androidx.media3:media3-cast:1.10.1")`。其 Cast Framework 22.1.0 带 Kotlin 2.1 元数据，直接接入时需兼容的编译器。独立 DLNA 模块的接入方式不变。 |
 | **Compose 换位** | 退出详情时重新配置同一视频 | 保持同一个 controller，仅替换 `GSYPlayerSurface`。切换媒体才调用 `setUp`。用户暂停与宿主暂时离开分别处理。 |

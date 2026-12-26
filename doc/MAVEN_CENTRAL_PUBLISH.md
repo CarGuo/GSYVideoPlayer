@@ -12,7 +12,7 @@
 | [gradle.properties](../gradle.properties) | `PROJ_VERSION` 与两组 GROUP ID |
 | [maven-central-publish.gradle](../gradle/maven-central-publish.gradle) | `PUBLISH_TARGET=mavenCentral` 时创建 `mavenCentral` publication 并签名 |
 | [publish.gradle](../gradle/publish.gradle) | 默认 `PUBLISH_TARGET=github` 时创建 `release` publication |
-| [publish-maven-central.yml](../.github/workflows/publish-maven-central.yml) | JDK 21、导入 GPG、上传和 close/release |
+| [publish-maven-central.yml](../.github/workflows/publish-maven-central.yml) | JDK 21、base64 私钥校验、Gradle 内存 GPG 签名、上传和 close/release |
 
 两组 publication 在不同 Gradle 调用中生成，版本相同、group 不同。模块同时应用两个脚本，不用替换旧脚本破坏另一渠道。
 
@@ -52,7 +52,7 @@ gpg --armor --export-secret-keys YOUR_KEY_ID > private-key.asc
 ./gradlew signMavenCentralPublication -PPUBLISH_TARGET=mavenCentral
 ```
 
-`GPG_PASSPHRASE` 单独存在不会创建 signing 配置；私钥与口令须同时提供。旧 `signReleasePublication` 不是当前 Central 目标的签名任务。历史 PowerShell 辅助脚本未适配此流程，使用以上准确命令。
+`GPG_PASSPHRASE` 单独存在不会创建 signing 配置；私钥与口令须同时提供。旧 `signReleasePublication` 不是当前 Central 目标的签名任务。Windows 辅助脚本 `test-maven-publish.ps1` 已切换为 `signMavenCentralPublication -PPUBLISH_TARGET=mavenCentral`（仅限 Windows PowerShell 环境）。
 
 ## 发布
 
