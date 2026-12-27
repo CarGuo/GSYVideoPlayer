@@ -10,3 +10,8 @@ android {
     }
     namespace = 'shuyu.com.androidvideocache'
 }
+
+dependencies {
+    api project(':gsyVideoPlayer-core')
+    testImplementation rootProject.ext.testDependencies.robolectric
+}

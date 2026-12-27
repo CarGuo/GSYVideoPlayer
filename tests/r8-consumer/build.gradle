@@ -7,10 +7,14 @@ def composeSmoke = providers.gradleProperty("gsyComposeSmoke").isPresent()
 def playbackLab = providers.gradleProperty("gsyPlaybackLab").isPresent()
 // 16.0.0: one common Java API surface for the two versions, separate from the smoke APKs.
 if (playbackLab) {
+    if (providers.gradleProperty("gsyDeviceTargets").isPresent()) {
+        apply from: rootProject.file("tests/api-coverage/device.gradle")
+    }
     if (composeSmoke) throw new GradleException("Select one device fixture")
     layout.buildDirectory.set(layout.projectDirectory.dir("build/playback-lab"))
     android.sourceSets.main {
-        java.setSrcDirs(["src/playbackLab/java"])
+        // 17.0.0: share only the test session probe, never the backend-specific consumer source.
+        java.setSrcDirs(["src/playbackLab/java", rootProject.file("tests/session-consumer/src/shared/java")])
         res.srcDir("src/playbackLab/res")
         manifest.srcFile("src/playbackLab/AndroidManifest.xml")
     }
@@ -61,6 +65,31 @@ def copyFixture = tasks.register("copyFixture", Copy) {
     into(layout.buildDirectory.dir("generated/smoke-assets"))
 }
 tasks.named("preBuild").configure { dependsOn(copyFixture) }
+if (playbackLab) {
+    // 17.0.0. A constant LUT makes the expected color independent of the GPU's source conversion.
+    def lutAssets = layout.buildDirectory.dir("generated/lab-lut")
+    def generateLabLut = tasks.register("generateLabLut") {
+        outputs.dir(lutAssets)
+        doLast {
+            File directory = lutAssets.get().asFile
+            directory.mkdirs()
+            def image = new java.awt.image.BufferedImage(512, 512, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            int[] row = new int[512]
+            Arrays.fill(row, 0x1ab35c)
+            for (int y = 0; y < 512; ++y) image.setRGB(0, y, 512, 1, row, 0, 512)
+            javax.imageio.ImageIO.write(image, "png", new File(directory, "lab-lut.png"))
+        }
+    }
+    android.sourceSets.main.assets.srcDir(lutAssets.get().asFile)
+    tasks.named("preBuild").configure { dependsOn(generateLabLut) }
+    // Keep the old assets untouched. The new probe exercises android.resource URI handling.
+    def sessionSamples = tasks.register("copyLabSessionSamples", Sync) {
+        from(rootProject.file("app/src/main/res/raw")) { include "dual_audio_test.mp4", "test4.mp4" }
+        into(layout.buildDirectory.dir("generated/lab-session-res/raw"))
+    }
+    android.sourceSets.main.res.srcDir(layout.buildDirectory.dir("generated/lab-session-res").get().asFile)
+    tasks.named("preBuild").configure { dependsOn(sessionSamples) }
+}
 
 // A separate Gradle invocation can resolve the actual packaged AARs and their metadata.
 // Only GSY coordinates use the isolated local repository, never a remote fallback.
@@ -171,7 +200,7 @@ afterEvaluate {
             if (!packaged) throw new GradleException("verifyKotlinHost requires gsyConsumerRepository")
             def runtime = consumerRuntimeCp.get().files
             def cast = runtime.findAll { it.name.startsWith("play-services-cast-framework-") }
-            if (cast.size() != (host == "compose" ? 0 : 1)) {
+            if (!cast.isEmpty()) {
                 throw new GradleException("Unexpected Cast runtime for ${host}: ${cast}")
             }
             // AGP 8 can align compile with runtime. A newer stdlib on runtime alone
@@ -196,7 +225,8 @@ afterEvaluate {
 
     // Retain the 12 narrower checks for Compose AAR metadata and alternate host standard libraries.
     tasks.register("verifyKotlinConsumerMatrix") {
-        dependsOn(":gsyVideoPlayer-compose:assembleRelease", ":gsyVideoPlayer-java:assembleRelease", ":gsyVideoPlayer-base:assembleRelease")
+        dependsOn(":gsyVideoPlayer-compose:assembleRelease", ":gsyVideoPlayer-java:assembleRelease", ":gsyVideoPlayer-base:assembleRelease",
+                ":gsyVideoPlayer-core:assembleRelease", ":gsyVideoPlayer-ui:assembleRelease", ":gsyVideoPlayer-ui-compose:assembleRelease")
         inputs.file(verifierScript)
         inputs.files(consumerCompileCp)
         inputs.files(consumerRuntimeCp)

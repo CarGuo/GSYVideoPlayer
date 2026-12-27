@@ -95,13 +95,20 @@ public class AnimatedGifEncoder {
      * Sets the transparent color for the last added frame and any subsequent
      * frames. Since all colors are subject to modification in the quantization
      * process, the color in the final palette for each frame closest to the given
-     * color becomes the transparent color for that frame. May be set to null to
-     * indicate no transparent color.
+     * color becomes the transparent color for that frame. Call
+     * {@link #clearTransparent()} to disable transparency.
      *
      * @param c Color to be treated as transparent on display.
      */
     public void setTransparent(int c) {
-        transparent = c;
+        // 17.0.0. GIF palettes store RGB. Android Color.WHITE is -1 in ARGB,
+        // which previously collided with the unconfigured sentinel.
+        transparent = c & 0x00ffffff;
+    }
+
+    /** Disable the palette color key for subsequent frames. */
+    public void clearTransparent() {
+        transparent = -1;
     }
 
     /**

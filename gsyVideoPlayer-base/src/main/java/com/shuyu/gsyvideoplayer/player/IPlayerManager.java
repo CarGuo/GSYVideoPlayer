@@ -17,6 +17,11 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
 
 public interface IPlayerManager {
 
+    /** 17.0.0. Return a per-session factory when direct transport is available. */
+    default android.os.Looper requiredLooper() { return null; }
+
+    default com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory sessionFactory() { return null; }
+
     IMediaPlayer getMediaPlayer();
 
     /**
@@ -75,6 +80,9 @@ public interface IPlayerManager {
     boolean isSurfaceSupportLockCanvas();
 
     void setSpeed(float speed, boolean soundTouch);
+
+    /** 17.0.0. A controller changing only the rate must not select a different audio engine. */
+    default void setPlaybackRate(float speed) { setSpeedPlaying(speed, false); }
 
     void start();
 

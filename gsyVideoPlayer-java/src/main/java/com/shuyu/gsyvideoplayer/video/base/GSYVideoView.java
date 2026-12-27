@@ -21,11 +21,15 @@ import android.view.InflateException;
 import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
+import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
 
 import com.shuyu.gsyvideoplayer.R;
 import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.player.SystemPlayerManager;
+import com.shuyu.gsyvideoplayer.render.GSYRenderView;
+import com.shuyu.gsyvideoplayer.render.glrender.GSYVideoGLViewBaseRender;
+import com.shuyu.gsyvideoplayer.render.view.GSYVideoGLView;
 import com.shuyu.gsyvideoplayer.PlaybackSnapshot;
 import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
 import com.shuyu.gsyvideoplayer.listener.VideoAllCallBack;
@@ -281,6 +285,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
     /** 16.0.0: 列表播放只在进入全屏后申请有声播放。不会写入用户偏好。 */
     public void setMuteWhenInline(boolean enabled) {
         muteWhenInline = enabled;
+        if (widget != null) widget.setMuteWhenInline(enabled);
     }
 
     protected final void updateWindowAudio() {
@@ -329,6 +334,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     public void setPauseWhenAudioDucked(boolean pauseWhenAudioDucked) {
         this.mPauseWhenAudioDucked = pauseWhenAudioDucked;
+        if (widget != null) widget.setPauseWhenAudioDucked(pauseWhenAudioDucked);
     }
 
     // 16.0.0: let Android combine requests from visible views. A Window flag cannot be
@@ -423,6 +429,8 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     @Override
     public int getCurrentVideoWidth() {
+        if (widget != null) return widget.getController() == null || widget.getController().isReleased()
+            ? 0 : widget.getController().state().width;
         if (getGSYVideoManager() != null) {
             return getGSYVideoManager().getVideoWidth();
         }
@@ -431,6 +439,8 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     @Override
     public int getCurrentVideoHeight() {
+        if (widget != null) return widget.getController() == null || widget.getController().isReleased()
+            ? 0 : widget.getController().state().height;
         if (getGSYVideoManager() != null) {
             return getGSYVideoManager().getVideoHeight();
         }
@@ -439,6 +449,10 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     @Override
     public int getVideoSarNum() {
+        if (widget != null) {
+            PlaybackMetrics metrics = widget.metrics();
+            return metrics == null ? 0 : metrics.getVideoSarNum();
+        }
         if (getGSYVideoManager() != null) {
             return getGSYVideoManager().getVideoSarNum();
         }
@@ -447,6 +461,10 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     @Override
     public int getVideoSarDen() {
+        if (widget != null) {
+            PlaybackMetrics metrics = widget.metrics();
+            return metrics == null ? 0 : metrics.getVideoSarDen();
+        }
         if (getGSYVideoManager() != null) {
             return getGSYVideoManager().getVideoSarDen();
         }
@@ -585,17 +603,21 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         clearStagedHeaders();
         acquireScreen();
         mBackUpPlayingBufferState = -1;
+        // 17.0.0. An extension may prepare, fail or replace its source synchronously.
+        // Establish the phase first so a synchronous event is not dropped or overwritten.
+        setStateAndUi(CURRENT_STATE_PREPAREING);
+        if (binding != mPlaybackBinding || !isCurrentMediaListener()) return;
         prepareSource(manager, copyHeaders(mMapHeadData));
         if (binding != mPlaybackBinding || !isCurrentMediaListener()) return;
         if (manager instanceof GSYVideoBaseManager) {
             if (inline) ((GSYVideoBaseManager) manager).setSessionMuted(true);
             if (mSoundTouch) manager.setSpeed(mSpeed, true);
-            ((GSYVideoBaseManager) manager).setViewStartPending(mStartAfterPrepared && !focusDenied && !hostPaused);
+            ((GSYVideoBaseManager) manager).setViewStartPending(mStartAfterPrepared && !focusDenied
+                && !hostPaused && !adPaused && !mPauseBeforePrepared && mCurrentState != CURRENT_STATE_PAUSE);
             suppressPlayback(PlaybackSnapshot.Suppression.PRELOAD, !mStartAfterPrepared);
             suppressPlayback(PlaybackSnapshot.Suppression.HOST, hostPaused);
             suppressPlayback(PlaybackSnapshot.Suppression.AUDIO_FOCUS, focusDenied);
         }
-        setStateAndUi(CURRENT_STATE_PREPAREING);
     }
 
     /** 15.0.0 之后：自定义列表和字幕只替换数据源提交，共用请求校验、焦点与回收。 */
@@ -655,6 +677,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     /** 将焦点交给独立的广告播放器，避免广告结束时仍在等临时焦点恢复。 */
     public void pauseForAd() {
+        if (widget != null) { widget.setAdPaused(true); return; }
         if (!isCurrentMediaListener() || adPaused) return;
         // 16.0.0: a pre-roll owns the first start even for a preloaded stream. A
         // mid-roll may resume only the playback it actually interrupted.
@@ -670,6 +693,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
     }
 
     public void resumeAfterAd() {
+        if (widget != null) { widget.setAdPaused(false); return; }
         if (!adPaused || !isCurrentMediaListener()) return;
         adPaused = false;
         suppressPlayback(PlaybackSnapshot.Suppression.AD, false);
@@ -681,6 +705,11 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     /** 仅解除由宿主生命周期施加的暂停，保留用户和广告的选择。 */
     public void onHostPause() {
+        if (widget != null) {
+            hostPaused = true;
+            widget.setHostPaused(true);
+            return;
+        }
         if (hostPaused) return;
         hostPaused = true;
         if (!isCurrentMediaListener()) return;
@@ -691,6 +720,11 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
     }
 
     public void onHostResume() {
+        if (widget != null) {
+            hostPaused = false;
+            widget.setHostPaused(false);
+            return;
+        }
         resumeAfterHostPause(true);
     }
 
@@ -800,6 +834,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * @return
      */
     protected boolean setUp(String url, boolean cacheWithPlay, File cachePath, String title, boolean changeState) {
+        if (widget != null && (url == null || url.trim().isEmpty())) return false;
         SourceHeaders explicit = pendingHeaders;
         pendingHeaders = null;
         SourceHeaders staged = stagedHeaders;
@@ -829,6 +864,13 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         mCurrentState = CURRENT_STATE_NORMAL;
         this.mUrl = url;
         this.mTitle = title;
+        if (widget != null) {
+            // 17.0.0. Every accepted request owns a fresh header snapshot, including same-URL changes.
+            wantsHostResume = false;
+            if (!widget.setUp(url, cacheWithPlay, cachePath, mMapHeadData, title)) return false;
+            sourceAccepted();
+            return true;
+        }
         Object committed = mPlaybackBinding;
         if (changeState) setStateAndUi(CURRENT_STATE_NORMAL);
         if (committed != mPlaybackBinding) return false;
@@ -846,6 +888,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 重置
      */
     public void onVideoReset() {
+        if (widget != null) { release(); return; }
         mSourceBinding = new Object();
         clearStagedHeaders();
         invalidateBinding();
@@ -857,6 +900,11 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     @Override
     public void onVideoPause() {
+        if (widget != null) {
+            wantsHostResume = false;
+            widget.onVideoPause();
+            return;
+        }
         if (getGSYVideoManager().listener() != null && !isCurrentMediaListener()) return;
         wantsFocusResume = wantsHostResume = wantsAdResume = false;
         if (networkRetry != null) {
@@ -893,6 +941,10 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     @Override
     public void onVideoResume() {
+        if (widget != null) {
+            widget.onVideoResume();
+            return;
+        }
         onVideoResume(true);
     }
 
@@ -903,6 +955,10 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     @Override
     public void onVideoResume(boolean seek) {
+        if (widget != null) {
+            widget.onVideoResume(seek);
+            return;
+        }
         if (!isCurrentMediaListener() || hostPaused || adPaused) return;
         mPauseBeforePrepared = false;
         if (retryOnResume) {
@@ -1207,6 +1263,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 获取当前播放进度
      */
     public long getCurrentPositionWhenPlaying() {
+        if (widget != null) return widget.getCurrentPositionWhenPlaying();
         long position = 0;
         if (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PAUSE
             || mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START) {
@@ -1227,6 +1284,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 获取当前总时长
      */
     public long getDuration() {
+        if (widget != null) return widget.getDuration();
         long duration = 0;
         try {
             duration = getGSYVideoManager().getDuration();
@@ -1241,6 +1299,14 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 释放吧
      */
     public void release() {
+        if (widget != null) {
+            clearStagedHeaders();
+            wantsHostResume = false;
+            mSourceBinding = new Object();
+            invalidateBinding();
+            widget.release();
+            return;
+        }
         mSourceBinding = new Object();
         clearStagedHeaders();
         invalidateBinding();
@@ -1257,6 +1323,11 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * prepared成功之后会开始播放
      */
     public void startAfterPrepared() {
+        if (widget != null) {
+            if (widget.getController() == null) startPlayLogic();
+            else onVideoResume();
+            return;
+        }
 
         if (!mHadPrepared) {
             prepareVideo();
@@ -1395,7 +1466,8 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     protected void releaseNetWorkState() {
         if (mNetInfoModule != null) {
-            mNetInfoModule.onHostPause();
+            // 17.0.0: detach the view listener as well as the registered broadcast receiver.
+            mNetInfoModule.onHostDestroy();
             mNetInfoModule = null;
         }
     }
@@ -1443,6 +1515,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 获取当前播放状态
      */
     public int getCurrentState() {
+        if (widget != null) return widget.getCurrentState();
         return mCurrentState;
     }
 
@@ -1450,6 +1523,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 根据状态判断是否播放中
      */
     public boolean isInPlayingState() {
+        if (widget != null) return widget.isInPlayingState();
         return (mCurrentState >= 0 && mCurrentState != CURRENT_STATE_NORMAL
             && mCurrentState != CURRENT_STATE_AUTO_COMPLETE && mCurrentState != CURRENT_STATE_ERROR);
     }
@@ -1468,6 +1542,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setPlayTag(String playTag) {
         this.mPlayTag = playTag;
+        if (widget != null) widget.setPlayTag(playTag);
     }
 
 
@@ -1480,6 +1555,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setPlayPosition(int playPosition) {
         this.mPlayPosition = playPosition;
+        if (widget != null) widget.setPlayPosition(playPosition);
     }
 
     /**
@@ -1488,6 +1564,10 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * 再打开已经缓存的本地文件，网络速度才会回0.因为是播放本地文件了
      */
     public long getNetSpeed() {
+        if (widget != null) {
+            PlaybackMetrics metrics = widget.metrics();
+            return metrics == null ? 0 : metrics.getNetSpeed();
+        }
         return getGSYVideoManager().getNetSpeed();
     }
 
@@ -1512,19 +1592,23 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setSeekOnStart(long seekOnStart) {
         this.mSeekOnStart = seekOnStart;
+        if (widget != null) widget.setSeekOnStart(seekOnStart);
     }
 
     /**
      * 缓冲进度/缓存进度
      */
     public int getBuffterPoint() {
-        return mBufferPoint;
+        PlaybackMetrics metrics = widget == null ? null : widget.metrics();
+        int polled = metrics == null ? -1 : metrics.getBufferedPercentage();
+        return polled >= 0 ? polled : mBufferPoint;
     }
 
     /**
      * 是否全屏
      */
     public boolean isIfCurrentIsFullscreen() {
+        if (widget != null) return widget.isIfCurrentIsFullscreen();
         return mIfCurrentIsFullscreen;
     }
 
@@ -1541,6 +1625,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setLooping(boolean looping) {
         this.mLooping = looping;
+        if (widget != null) widget.setLooping(looping);
     }
 
 
@@ -1551,9 +1636,11 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setVideoAllCallBack(VideoAllCallBack mVideoAllCallBack) {
         this.mVideoAllCallBack = mVideoAllCallBack;
+        if (widget != null) widget.setVideoAllCallBack(mVideoAllCallBack);
     }
 
     public float getSpeed() {
+        if (widget != null) return widget.getSpeed();
         return mSpeed;
     }
 
@@ -1585,6 +1672,10 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         if (!GSYModel.isValidSpeed(speed)) return;
         this.mSpeed = speed;
         this.mSoundTouch = soundTouch;
+        if (widget != null) {
+            if (workRightNow || widget.getController() == null) widget.setSpeed(speed);
+            return;
+        }
         if (workRightNow && isCurrentMediaListener()) {
             getGSYVideoManager().setSpeed(speed, soundTouch);
         }
@@ -1600,6 +1691,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         if (!GSYModel.isValidSpeed(speed)) return;
         // 16.0.0: 更新配置一次，只下发播放期命令，避免 IJK / Media3 / Ali 重复变速。
         setSpeed(speed, soundTouch, false);
+        if (widget != null) { widget.setSpeed(speed); return; }
         if (isCurrentMediaListener()) getGSYVideoManager().setSpeedPlaying(speed, soundTouch);
     }
 
@@ -1624,6 +1716,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      * seekto what you want
      */
     public void seekTo(long position) {
+        if (widget != null) { widget.seekTo(position); return; }
         try {
             if (isCurrentMediaListener() && position >= 0) {
                 getGSYVideoManager().seekTo(position);
@@ -1648,6 +1741,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setStartAfterPrepared(boolean startAfterPrepared) {
         this.mStartAfterPrepared = startAfterPrepared;
+        if (widget != null) widget.setStartAfterPrepared(startAfterPrepared);
     }
 
     public boolean isReleaseWhenLossAudio() {
@@ -1688,6 +1782,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
      */
     public void setOverrideExtension(String overrideExtension) {
         this.mOverrideExtension = overrideExtension;
+        if (widget != null) widget.setOverrideExtension(overrideExtension);
     }
 
     /**
@@ -1706,5 +1801,131 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
             mAudioFocusManager.release();
             mAudioFocusManager = null;
         }
+    }
+
+    // 17.0.0. A session provided by a host (including Compose) has its own output
+    // lifetime. It does not participate in the single-active-listener View policy.
+    protected com.shuyu.gsyvideoplayer.video.SessionWidget widget;
+    public com.shuyu.gsyvideoplayer.core.PlaybackController getController() {
+        if (widget != null) return widget.getController();
+        GSYVideoViewBridge owner = getGSYVideoManager();
+        return owner instanceof GSYVideoBaseManager && owner.listener() == this
+            ? ((GSYVideoBaseManager) owner).getController() : null;
+    }
+    protected com.shuyu.gsyvideoplayer.video.SessionWidget sessionWidget() {
+        if (widget == null) {
+            if (isCurrentMediaListener()) release();
+            widget = new com.shuyu.gsyvideoplayer.video.SessionWidget(getContext());
+            widget.setCallbackOwner(this);
+            widget.setVideoAllCallBack(mVideoAllCallBack);
+            widget.setHostPaused(hostPaused);
+            widget.setPauseWhenAudioDucked(mPauseWhenAudioDucked);
+            widget.setMuteWhenInline(muteWhenInline);
+            if (requestedOutput != null) widget.setVideoOutput(requestedOutput);
+            else applySessionRenderOptions();
+            for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(GONE);
+            addView(widget, new android.widget.FrameLayout.LayoutParams(-1,-1));
+        }
+        return widget;
+    }
+    public void setController(com.shuyu.gsyvideoplayer.core.PlaybackController external) {
+        if (external == null && widget == null) return;
+        if (external != null && external.isReleased()) throw new IllegalArgumentException("Released session");
+        if (external != null && widget == null && getController() == external) return;
+        wantsHostResume = false;
+        sessionWidget().setController(external);
+    }
+    public void setEngineFactory(com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory factory) {
+        if (factory == null) throw new IllegalArgumentException("Missing engine factory");
+        sessionWidget().setEngineFactory(factory);
+    }
+    private com.shuyu.gsyvideoplayer.ui.VideoOutput requestedOutput;
+    private com.shuyu.gsyvideoplayer.ui.VideoSurface sessionSurface;
+
+    @Override public GSYRenderView getRenderProxy() {
+        return widget == null ? super.getRenderProxy() : widget.getRenderProxy();
+    }
+
+    private void applySessionRenderOptions() {
+        if (widget != null && requestedOutput == null)
+            widget.setRenderOptions(this, mRotate, mEffectFilter, mMatrixGL, mRenderer, mMode);
+    }
+
+    @Override public void setEffectFilter(GSYVideoGLView.ShaderInterface filter) {
+        super.setEffectFilter(filter);
+        applySessionRenderOptions();
+    }
+
+    @Override public void setCustomGLRenderer(GSYVideoGLViewBaseRender renderer) {
+        super.setCustomGLRenderer(renderer);
+        applySessionRenderOptions();
+    }
+
+    @Override public void setMatrixGL(float[] matrix) {
+        super.setMatrixGL(matrix == null ? null : matrix.clone());
+        applySessionRenderOptions();
+    }
+
+    @Override public void setGLRenderMode(int mode) {
+        super.setGLRenderMode(mode);
+        applySessionRenderOptions();
+    }
+
+    /** 17.0.0. Changing output does not select a backend or replace the host controls. */
+    public void setVideoOutput(com.shuyu.gsyvideoplayer.ui.VideoOutput output) {
+        if (output == null) throw new IllegalArgumentException("Missing output");
+        requestedOutput = output;
+        if (widget != null) widget.setVideoOutput(output);
+        else if (sessionSurface != null) sessionSurface.setVideoOutput(output);
+        else if (getController() != null && mTextureViewContainer != null) addTextureView();
+    }
+
+    @Override protected void inheritRenderConfig(GSYTextureRenderView source) {
+        super.inheritRenderConfig(source);
+        if (source instanceof GSYVideoView) requestedOutput = ((GSYVideoView) source).requestedOutput;
+    }
+
+    @Override protected void addTextureView() {
+        if (widget != null) return;
+        com.shuyu.gsyvideoplayer.core.PlaybackController active =
+            requestedOutput == null ? null : getController();
+        if (active == null || mTextureViewContainer == null) {
+            super.addTextureView();
+            return;
+        }
+        releaseRenderViewForTransfer();
+        sessionSurface = new com.shuyu.gsyvideoplayer.ui.VideoSurface(getContext(), requestedOutput);
+        mTextureViewContainer.removeAllViews();
+        mTextureViewContainer.addView(sessionSurface, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        sessionSurface.setController(active);
+    }
+
+    private void detachSessionOutput() {
+        if (sessionSurface == null) return;
+        com.shuyu.gsyvideoplayer.ui.VideoSurface previous = sessionSurface;
+        sessionSurface = null;
+        previous.setController(null);
+        if (previous.getParent() instanceof ViewGroup) ((ViewGroup) previous.getParent()).removeView(previous);
+    }
+    @Override protected void releaseRenderView() {
+        detachSessionOutput();
+        super.releaseRenderView();
+    }
+    @Override protected void releaseRenderViewForTransfer() {
+        detachSessionOutput();
+        super.releaseRenderViewForTransfer();
+    }
+
+    /** The optional session UI, or null for a normal/custom layout. Reading never switches modes. */
+    public com.shuyu.gsyvideoplayer.ui.PlayerView getPlayerView() {
+        return widget == null ? null : widget.getPlayerView();
+    }
+    public boolean backFromWindowFull() {
+        return widget != null && widget.backFromWindowFull();
+    }
+    public void setNeedMute(boolean value) {
+        if (widget != null) widget.setNeedMute(value);
+        else if (getGSYVideoManager() instanceof GSYVideoBaseManager)
+            ((GSYVideoBaseManager) getGSYVideoManager()).setNeedMute(value);
     }
 }

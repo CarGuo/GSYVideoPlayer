@@ -9,22 +9,7 @@ android {
 dependencies {
     testImplementation rootProject.ext.testDependencies.robolectric
 
-    api rootProject.ext.viewDependencies.media
-
-    // 16.0.0: GSY exposes no Cast SDK API. Cast Framework 22.1.0 embeds Kotlin 2.1
-    // module metadata even though its classes do not reference the Kotlin runtime.
-    // Older AGP also aligns compile with runtime, so scope alone cannot isolate the
-    // stdlib request. Leave the actual versions to Media3, Compose and the app.
-    runtimeOnly(rootProject.ext.viewDependencies.mediaCast) {
-        exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib'
-    }
-
-    api(rootProject.ext.viewDependencies.mediaRtmp) {
-        exclude group: 'io.antmedia', module: 'rtmp-client'
-    }
-    // 2026-08-19: Keep the 16 KB-compatible RTMP native client in the normal
-    // GSY module/publication graph instead of resolving a repository-local AAR.
-    api project(":gsyVideoPlayer-rtmp")
-
+    // Explicit source and JVM compatibility. Ordinary sessions depend directly on media3.
+    api project(":gsyVideoPlayer-media3")
     api project(":gsyVideoPlayer-base")
 }

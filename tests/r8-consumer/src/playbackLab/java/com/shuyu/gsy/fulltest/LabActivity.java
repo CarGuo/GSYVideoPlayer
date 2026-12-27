@@ -18,32 +18,32 @@ import android.widget.FrameLayout;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.shuyu.gsyvideoplayer.GSYVideoManager;
-import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
-import com.shuyu.gsyvideoplayer.player.IjkPlayerManager;
-import com.shuyu.gsyvideoplayer.player.PlayerFactory;
-import com.shuyu.gsyvideoplayer.player.SystemPlayerManager;
+import android.graphics.SurfaceTexture;
+import com.shuyu.gsyvideoplayer.ijk.IjkPlaybackEngine;
+import com.shuyu.gsyvideoplayer.media3.Media3Engine;
+import com.shuyu.gsyvideoplayer.system.SystemPlaybackEngine;
+import com.shuyu.gsyvideoplayer.core.PlaybackController;
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
+import com.shuyu.gsyvideoplayer.ui.VideoOutput;
+import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack;
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Collections;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import tv.danmaku.ijk.media.exo2.Exo2PlayerManager;
-import tv.danmaku.ijk.media.player.IMediaPlayer;
-import tv.danmaku.ijk.media.player.IjkMediaPlayer;
-
-/** 16.0.0: the benchmark intentionally uses only public APIs shared with 15.0.0. */
+/** 17.0.0. Exercise the standard API with a real TextureView in each window. */
 public final class LabActivity extends AppCompatActivity {
     private boolean firstRow = true;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private FrameLayout root;
-    private Host host;
+    private StandardGSYVideoPlayer host;
+    private Output inline, expanded;
+    private PlaybackController lastClosed;
     private String mode, path, alternate;
     private int engine, count, sample, starts, loops, seconds;
     private long started, prepared, rendered, first, seek, sought, moved, lastUpdate, maxGap;
@@ -54,8 +54,6 @@ public final class LabActivity extends AppCompatActivity {
     private int runId;
 
     private static long now() { return SystemClock.elapsedRealtime(); }
-    private static GSYVideoManager manager() { return GSYVideoManager.instance(); }
-    // Do not depend on logcat capacity. R8/decoder diagnostics can evict the measurements.
     private void log(String s) {
         long elapsed = now();
         io.execute(() -> write(elapsed, s));
@@ -71,49 +69,39 @@ public final class LabActivity extends AppCompatActivity {
         }
     }
 
-    public static final class Host extends StandardGSYVideoPlayer {
-        private int updates;
+    private final class Output extends TextureView implements TextureView.SurfaceTextureListener {
+        private final VideoOutput.Callback target;
+        private int updates, videoFrames;
         private long timestamp, lastVideoFrame;
-        private int videoFrames;
-        public Host(Context context) { super(context); }
-        public Host(Context context, Boolean full) { super(context, full); }
-        private LabActivity owner() { return (LabActivity) getContext(); }
-
-        @Override public void onPrepared() {
-            LabActivity a = owner();
-            if (this == a.host || manager().listener() == this) {
-                a.prepared = now();
-                a.starts++;
-            }
-            super.onPrepared();
+        private Surface surface;
+        Output(Context context, VideoOutput.Callback target) {
+            super(context);
+            this.target = target;
+            setSurfaceTextureListener(this);
         }
-        @Override public void onInfo(int what, int extra) {
-            if (what == IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && owner().rendered == 0) {
-                owner().rendered = now();
-            }
-            super.onInfo(what, extra);
+        @Override public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
+            surface = new Surface(texture);
+            target.available(surface);
         }
-        @Override public void onSurfaceUpdated(Surface surface) {
-            super.onSurfaceUpdated(surface);
-            LabActivity a = owner();
-            if (a.done || manager().listener() != this) return;
+        @Override public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {}
+        @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+            target.destroyed(surface);
+            surface.release();
+            return true;
+        }
+        @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
+            LabActivity a = LabActivity.this;
+            if (done || host == null || this != (host.isIfCurrentIsFullscreen() ? expanded : inline)) return;
+            long pts = texture.getTimestamp();
+            if (pts <= 0 || pts == timestamp) return;
             updates++;
             long t = now();
-            // 16.0.0: a layout change can trigger a texture update without a new buffer.
-            if ("switch".equals(a.mode) && getRenderProxy() != null
-                    && getRenderProxy().getShowView() instanceof TextureView) {
-                android.graphics.SurfaceTexture buffer =
-                        ((TextureView) getRenderProxy().getShowView()).getSurfaceTexture();
-                long pts = buffer == null ? 0 : buffer.getTimestamp();
-                if (pts > 0 && pts != timestamp) {
-                    timestamp = pts;
-                    lastVideoFrame = t;
-                    videoFrames++;
-                }
-            }
-            if ("loop".equals(a.mode) && a.lastUpdate > 0 && t - a.lastUpdate >= 350) {
+            timestamp = pts;
+            lastVideoFrame = t;
+            videoFrames++;
+            if ("loop".equals(mode) && a.lastUpdate > 0 && t - a.lastUpdate >= 350) {
                 a.log("GAP millis=" + (t - a.lastUpdate) + " prior=" + a.prior
-                        + " position=" + getCurrentPositionWhenPlaying());
+                        + " position=" + host.getCurrentPositionWhenPlaying());
             }
             if (a.lastUpdate != 0) a.maxGap = Math.max(a.maxGap, t - a.lastUpdate);
             a.lastUpdate = t;
@@ -121,15 +109,14 @@ public final class LabActivity extends AppCompatActivity {
             if (a.first == 0 && hasImage()) a.first = t;
             // 16.0.0: a stale non-black frame and an advancing audio clock do not prove recovery.
             if (a.returned && a.frames >= a.resumeFrames + 2 && a.recoveredFrame == 0
-                    && getCurrentPositionWhenPlaying() > Math.max(15000, a.coverPosition + 500)
+                    && host.getCurrentPositionWhenPlaying() > Math.max(15000, a.coverPosition + 500)
                     && hasImage()) a.recoveredFrame = a.frames;
-            if (a.seek > 0 && a.moved == 0 && getCurrentPositionWhenPlaying() >= 5600 && hasImage()) {
+            if (a.seek > 0 && a.moved == 0 && host.getCurrentPositionWhenPlaying() >= 5600 && hasImage()) {
                 a.moved = t;
             }
         }
         boolean hasImage() {
-            if (getRenderProxy() == null || !(getRenderProxy().getShowView() instanceof TextureView)) return false;
-            TextureView v = (TextureView) getRenderProxy().getShowView();
+            TextureView v = this;
             if (!v.isAvailable()) return false;
             Bitmap frame = v.getBitmap(16, 16);
             if (frame == null) return false;
@@ -140,21 +127,8 @@ public final class LabActivity extends AppCompatActivity {
                 return false;
             } finally { frame.recycle(); }
         }
-        @Override public void onSeekComplete() {
-            if (owner().seek > 0 && owner().sought == 0) owner().sought = now();
-            super.onSeekComplete();
-        }
-        @Override public void onError(int what, int extra) {
-            super.onError(what, extra);
-            owner().fail("engine-" + what + "-" + extra);
-        }
-        @Override public void onAutoCompletion() {
-            super.onAutoCompletion();
-            owner().fail("unexpected-end");
-        }
     }
 
-    // A second Activity produces real pause/stop/resume without changing device settings.
     public static final class Cover extends Activity {
         @Override protected void onCreate(Bundle state) {
             super.onCreate(state);
@@ -173,7 +147,6 @@ public final class LabActivity extends AppCompatActivity {
         setContentView(root);
         runId = getIntent().getIntExtra("run", 0);
         mode = getIntent().getStringExtra("mode");
-        boolean videoOnly = getIntent().getBooleanExtra("videoOnly", false);
         boolean httpHook = getIntent().getBooleanExtra("httpHook", false);
         loopOnError = getIntent().getBooleanExtra("loopOnError", false);
         engine = getIntent().getIntExtra("engine", 0);
@@ -181,7 +154,6 @@ public final class LabActivity extends AppCompatActivity {
         count = getIntent().getIntExtra("count", 1);
         if ((httpHook && (engine != 0 || !("slow".equals(mode) || "broken".equals(mode))))
                 || (loopOnError && (engine != 0 || !"broken".equals(mode)))
-                || (videoOnly && (engine != 0 || !"loop".equals(mode)))
                 || engine < 0 || engine > 2 || count < 1 || count > 200 || seconds < 10 || seconds > 43200
                 || !("bench".equals(mode) || "loop".equals(mode) || "switch".equals(mode)
                 || network())) {
@@ -199,17 +171,8 @@ public final class LabActivity extends AppCompatActivity {
             }
             main.post(() -> {
                 if (done) return;
-                // Reset all per-run options. Muting alone still exercises the full audio pipeline.
-                manager().setOptionModelList(Collections.emptyList());
-                if (videoOnly) {
-                    manager().setOptionModelList(Collections.singletonList(
-                            new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "an", 1)));
-                    log("DIAGNOSTIC audioDecode=off");
-                }
                 if ("rtsp".equals(mode) || "redirect".equals(mode)) {
                     path = "rtsp://127.0.0.1:18745/" + mode;
-                    if (engine == 0) manager().setOptionModelList(Collections.singletonList(
-                            new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp")));
                 } else if (network()) {
                     String leaf = "hls".equals(mode) ? "index.m3u8" : "dash".equals(mode) ? "index.mpd" : "video.mp4";
                     path = "http://127.0.0.1:18744/" + mode + "/" + runId + "/" + leaf;
@@ -242,26 +205,37 @@ public final class LabActivity extends AppCompatActivity {
 
     private void open() {
         if (done) return;
-        if (engine == 0) PlayerFactory.setPlayManager(IjkPlayerManager.class);
-        if (engine == 1) PlayerFactory.setPlayManager(Exo2PlayerManager.class);
-        if (engine == 2) PlayerFactory.setPlayManager(SystemPlayerManager.class);
-        manager().setNeedMute(true);
-        manager().setTimeOut(25000, true);
+        PlaybackEngine.Factory[] factories = { IjkPlaybackEngine::new, Media3Engine::new, SystemPlaybackEngine::new };
         starts = 0;
         prepared = rendered = first = seek = sought = moved = lastUpdate = maxGap = frames = prior = 0;
         verified = false;
         started = lastProgress = lastTick = now();
-        host = new Host(this);
+        host = new StandardGSYVideoPlayer(this);
+        host.setEngineFactory(factories[engine]);
+        host.setNeedMute(true);
+        inline = expanded = null;
+        host.setVideoOutput((ctx, callback) -> {
+            Output output = new Output(ctx, callback);
+            if (inline == null) inline = output;
+            else expanded = output;
+            return output;
+        });
+        host.setVideoAllCallBack(new GSYSampleCallBack() {
+            @Override public void onPrepared(String url, Object... args) { starts++; prepared = now(); }
+            @Override public void onPlayError(String url, Object... args) { fail("playback"); }
+            @Override public void onAutoComplete(String url, Object... args) { fail("unexpected-end"); }
+        });
         root.addView(host, new FrameLayout.LayoutParams(-1, 640));
-        host.setShowFullAnimation(false);
-        host.setNeedOrientationUtils(false);
-        host.setRotateViewAuto(false);
         String source = alternate != null && sample % 2 == 1 ? alternate : path;
         if (!host.setUp(source, false, "")) { fail("setup"); return; }
         // 16.0.0: an I/O error must not follow the normal EOF path and restart the movie.
         host.setLooping("loop".equals(mode) || loopOnError);
         if (loopOnError) log("LOOPING enabled");
         host.startPlayLogic();
+        host.getController().addObserver(s -> {
+            if (s.firstFrameMs >= 0 && rendered == 0) rendered = now();
+            if (seek > 0 && !s.seeking && sought == 0 && s.seekError == null) sought = now();
+        });
         main.postDelayed(this::tick, 30);
     }
 
@@ -282,14 +256,9 @@ public final class LabActivity extends AppCompatActivity {
         }
         if (!verified) {
             verified = true;
-            Object player = manager().getPlayer();
-            if ((engine == 0 && !(player instanceof IjkPlayerManager))
-                    || (engine == 1 && !(player instanceof Exo2PlayerManager))
-                    || (engine == 2 && !(player instanceof SystemPlayerManager))) {
-                fail("backend");
-                return;
-            }
-            if (starts != 1 || manager().listener() != host) { fail("ownership"); return; }
+            Class<?>[] types = { IjkPlaybackEngine.class, Media3Engine.class, SystemPlaybackEngine.class };
+            if (host.getController().capability(types[engine]) == null) { fail("backend"); return; }
+            if (starts != 1 || host.getPlayerView().getController() != host.getController()) { fail("ownership"); return; }
             if (!"bench".equals(mode)) log("PLAY engine=" + engine + " first=" + (first - started));
         }
         if ("bench".equals(mode)) {
@@ -324,7 +293,7 @@ public final class LabActivity extends AppCompatActivity {
                 fail("stalled");
                 return;
             }
-            if (("rtsp".equals(mode) || "redirect".equals(mode)) && p > 8000 && frames >= 100 && host.hasImage()) {
+            if (("rtsp".equals(mode) || "redirect".equals(mode)) && p > 8000 && frames >= 100 && inline.hasImage()) {
                 log("LIVE age=" + age + " maxGap=" + maxGap + " position=" + p + " frames=" + frames);
                 pass();
                 return;
@@ -333,7 +302,7 @@ public final class LabActivity extends AppCompatActivity {
                 coverPending = true;
                 startActivity(new Intent(this, Cover.class));
             }
-            if (network() && recoveredFrame > 0 && p > 15000 && p > coverPosition + 500 && host.hasImage()) {
+            if (network() && recoveredFrame > 0 && p > 15000 && p > coverPosition + 500 && inline.hasImage()) {
                 log("RECOVERED age=" + age + " maxGap=" + maxGap + " position=" + p + " frames=" + frames
                         + " newFrames=" + (recoveredFrame - resumeFrames));
                 pass();
@@ -344,7 +313,7 @@ public final class LabActivity extends AppCompatActivity {
                 // 20.833 s fixture. A fast loop, repeated reset or slow drift must also be visible.
                 if (seconds >= 60 && (loops < age / 22000 || loops > age / 20000
                         || t - previousLoop > 26000)) { fail("loop-count"); return; }
-                if (!host.hasImage()) { fail("last-frame"); return; }
+                if (!inline.hasImage()) { fail("last-frame"); return; }
                 log("LOOP elapsed=" + age + " loops=" + loops + " frames=" + frames + " maxGap=" + maxGap
                         + " maxProgressGap=" + maxProgressGap + " maxTickGap=" + maxTickGap);
                 pass();
@@ -356,7 +325,7 @@ public final class LabActivity extends AppCompatActivity {
         main.postDelayed(this::tick, "bench".equals(mode) ? 20 : 150);
     }
 
-    private boolean freshFrames(String stage, Host view, int before, long position) {
+    private boolean freshFrames(String stage, Output view, int before, long position) {
         long age = now() - view.lastVideoFrame;
         int count = view.videoFrames - before;
         android.util.Log.i("GSYDeviceTest", "WINDOW sample=" + sample + " engine=" + engine
@@ -367,26 +336,29 @@ public final class LabActivity extends AppCompatActivity {
     }
 
     private void fullscreen() {
-        int width = manager().getVideoWidth(), height = manager().getVideoHeight();
+        PlaybackController session = host.getController();
+        int width = session.state().width, height = session.state().height;
+        long selection = session.state().sessionId;
         if (width <= 0 || height <= 0 || (height > width) != (sample % 2 == 1)) { fail("source"); return; }
         long origin = host.getCurrentPositionWhenPlaying();
-        Host full = (Host) host.startWindowFullscreen(this, false, false);
+        host.startWindowFullscreen(this, false, false);
+        Output full = expanded;
         if (full == null) { fail("full-create"); return; }
         main.postDelayed(() -> {
             if (done) return;
-            if (manager().listener() != full || full.updates < 2 || !full.hasImage()) { fail("full-frame"); return; }
-            long at = full.getCurrentPositionWhenPlaying();
+            if (host.getPlayerView().getController() != session || !host.isIfCurrentIsFullscreen() || full.updates < 2 || !full.hasImage()) { fail("full-frame"); return; }
+            long at = session.getCurrentPosition();
             if (!freshFrames("full", full, 0, at)) { fail("full-stale"); return; }
             if (at <= origin) { fail("full-progress"); return; }
-            int before = host.updates;
-            int priorVideoFrames = host.videoFrames;
-            if (!GSYVideoManager.backFromWindowFull(this)) { fail("full-exit"); return; }
+            int before = inline.updates;
+            int priorVideoFrames = inline.videoFrames;
+            if (!host.backFromWindowFull()) { fail("full-exit"); return; }
             main.postDelayed(() -> {
                 if (done) return;
                 long pos = host.getCurrentPositionWhenPlaying();
-                if (!freshFrames("back", host, priorVideoFrames, pos)) { fail("back-stale"); return; }
-                if (manager().listener() != host || pos <= at || host.updates < before + 2 || !host.hasImage()
-                        || findViewById(full.getId()) != null || starts != 1) {
+                if (!freshFrames("back", inline, priorVideoFrames, pos)) { fail("back-stale"); return; }
+                if (host.getPlayerView().getController() != session || session.state().sessionId != selection || pos <= at || inline.updates < before + 2 || !inline.hasImage()
+                        || full.isAttachedToWindow() || starts != 1) {
                     fail("restore");
                     return;
                 }
@@ -394,7 +366,7 @@ public final class LabActivity extends AppCompatActivity {
                 sample++;
                 log("SWITCH sample=" + sample + " engine=" + engine + " position=" + pos
                         + " video=" + width + "x" + height + " fullUpdates=" + full.updates
-                        + " backUpdates=" + (host.updates - before) + " maxGap=" + maxGap);
+                        + " backUpdates=" + (inline.updates - before) + " maxGap=" + maxGap);
                 if (now() - lastReport > 30000) report(now(), pos);
                 closePlayer();
                 if (switchedAt - sessionStart >= seconds * 1000L) { pass(); return; }
@@ -438,7 +410,7 @@ public final class LabActivity extends AppCompatActivity {
         if (!covered || done) return;
         covered = false;
         long gap = Math.abs(host.getCurrentPositionWhenPlaying() - coverPosition);
-        if (manager().isPlaying() || gap > 500) { fail("background-progress"); return; }
+        if (host.isInPlayingState() || gap > 500) { fail("background-progress"); return; }
         resumeFrames = frames;
         returned = true;
         host.onVideoResume(false);
@@ -447,10 +419,10 @@ public final class LabActivity extends AppCompatActivity {
 
     private void closePlayer() {
         if (host == null) return;
-        Host old = host;
+        StandardGSYVideoPlayer old = host;
+        lastClosed = old.getController();
         host = null;
         old.release();
-        GSYVideoManager.releaseAllVideos();
         root.removeView(old);
     }
 
@@ -469,8 +441,8 @@ public final class LabActivity extends AppCompatActivity {
         boolean soak = "loop".equals(mode) || "switch".equals(mode);
         if (soak) main.postDelayed(() -> memory(now(), "DRAIN seconds=1"), 1000);
         main.postDelayed(() -> {
-            if (manager().listener() != null || manager().isPlaying() || root.getChildCount() != 0
-                    || (soak && manager().getPlayer() != null)) {
+            if (host != null || root.getChildCount() != 0 || lastClosed == null || !lastClosed.isReleased()
+                    || inline.isAttachedToWindow() || (expanded != null && expanded.isAttachedToWindow())) {
                 log("FAIL reason=not-released");
             } else {
                 if (soak) memory(now(), "DRAIN seconds=30");

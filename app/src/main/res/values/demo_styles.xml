@@ -1,0 +1,21 @@
+<resources>
+    <style name="DemoAction">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:minHeight">64dp</item>
+        <item name="android:padding">18dp</item>
+        <item name="android:background">@drawable/demo_action</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="android:textSize">17sp</item>
+        <item name="android:textColor">#153642</item>
+    </style>
+    <style name="DemoLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">#486273</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+    </style>
+</resources>

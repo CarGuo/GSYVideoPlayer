@@ -34,15 +34,6 @@ import androidx.compose.ui.semantics.stateDescription
 import com.shuyu.gsyvideoplayer.compose.R
 import java.util.Locale
 
-/**
- * 顶层封装：画面 + 默认控制条。
- *
- * 用户也可以拆开使用：
- *   Box {
- *      GSYPlayerSurface(controller, ...)
- *      MyCustomControls(controller, ...)
- *   }
- */
 @Composable
 fun GSYComposePlayer(
     controller: GSYPlayerController,
@@ -57,10 +48,6 @@ fun GSYComposePlayer(
     }
 }
 
-/**
- * 默认控制条：顶部空、中间播放按钮（暂停/缓冲）、底部进度 + 时长。
- * 完全 Compose 实现，可作为参考；用户可替换为自己的实现。
- */
 @Composable
 fun GSYDefaultControls(
     controller: GSYPlayerController,
@@ -68,8 +55,6 @@ fun GSYDefaultControls(
 ) {
     val snap by controller.snapshot
 
-    // 拖拽中本地预览：dragging != null 时 UI 跟随手指，但不真正 seek；
-    // 抬手（onValueChangeFinished）才一次性提交 seekTo，避免每帧 seek 卡顿。
     var dragging by remember(controller, snap.duration) { mutableStateOf<Float?>(null) }
     val positionText = formatTime(displayPositionMs(snap.currentPosition, snap.duration, dragging))
     val durationText = formatTime(snap.duration)
@@ -77,7 +62,7 @@ fun GSYDefaultControls(
     val seekStatus = stringResource(R.string.gsy_compose_position, positionText, durationText)
 
     Box(modifier) {
-        // 中央按钮 / loading
+
         Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
             when (snap.state) {
                 GSYPlayState.Preparing, GSYPlayState.Buffering -> {
@@ -106,12 +91,11 @@ fun GSYDefaultControls(
                     }
                 }
                 GSYPlayState.Playing -> {
-                    // 播放中不显示中央按钮，留白即可
+
                 }
             }
         }
 
-        // 底部控制条
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -137,16 +121,15 @@ fun GSYDefaultControls(
             Box(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 val durationMs: Long = snap.duration.coerceAtLeast(0L)
                 val livedProgress: Float = if (durationMs > 0L) {
-                    // 用 Double 计算，避免 Long 很大时 Float 精度丢失
+
                     (snap.currentPosition.toDouble() / durationMs.toDouble())
                         .toFloat()
                         .coerceIn(0f, 1f)
                 } else 0f
-                // 拖拽中以本地预览覆盖，松开后回到真实播放进度
+
                 val progress: Float = dragging ?: livedProgress
                 val bufferProgress: Float = (snap.bufferPercent / 100f).coerceIn(0f, 1f)
 
-                // 缓冲进度条放在 Slider 之下作为背景，避免遮挡 Slider 的拖拽手势
                 LinearProgressIndicator(
                     progress = { bufferProgress },
                     modifier = Modifier
@@ -165,17 +148,17 @@ fun GSYDefaultControls(
                     enabled = durationMs > 0L && !snap.isLocked,
                     value = progress,
                     onValueChange = { v ->
-                        // 拖拽期间：仅更新本地预览状态，不调用 seekTo
+
                         dragging = v.coerceIn(0f, 1f)
                     },
                     onValueChangeFinished = {
-                        // 抬手：一次性提交 seek，并清除预览覆盖（让回写的真实进度接管）
+
                         val v = dragging
                         dragging = null
                         if (v != null && durationMs > 0L) {
                             val ratio = v.coerceIn(0f, 1f).toDouble()
                             val target = (ratio * durationMs).toLong().coerceIn(0L, durationMs)
-                            controller.seekTo(target)
+                            controller.seekFromControls(target)
                         }
                     },
                     valueRange = 0f..1f,
@@ -196,9 +179,6 @@ private fun formatTime(ms: Long): String {
     else String.format(Locale.US, "%02d:%02d", m, s)
 }
 
-/**
- * 拖拽中：以本地预览比例 dragging * duration 显示；非拖拽：使用真实 currentPosition。
- */
 private fun displayPositionMs(currentPosition: Long, duration: Long, dragging: Float?): Long {
     if (dragging == null) return currentPosition
     val safeDuration = duration.coerceAtLeast(0L)

@@ -48,7 +48,8 @@ public class GSYRenderView {
     }
 
     public float getRotation() {
-        return mShowView.getRenderView().getRotation();
+        // 17.0.0. A shared host can be queried before its first output is attached.
+        return mShowView == null ? 0f : mShowView.getRenderView().getRotation();
     }
 
     public void setRotation(float rotation) {
@@ -76,7 +77,7 @@ public class GSYRenderView {
     }
 
     public ViewGroup.LayoutParams getLayoutParams() {
-        return mShowView.getRenderView().getLayoutParams();
+        return mShowView == null ? null : mShowView.getRenderView().getLayoutParams();
     }
 
     public void setLayoutParams(ViewGroup.LayoutParams layoutParams) {

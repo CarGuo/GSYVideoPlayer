@@ -94,8 +94,9 @@ public class ENDownloadView extends View {
         }
     }
 
+    // 17.0.0. Programmatic controls need the same paints and paths as XML inflation.
     public ENDownloadView(Context context) {
-        super(context);
+        this(context, null);
     }
 
     public ENDownloadView(Context context, AttributeSet attrs) {

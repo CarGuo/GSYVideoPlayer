@@ -1,0 +1,12 @@
+<resources>
+    <string name="gsy_compose_play">Play</string>
+    <string name="gsy_compose_pause">Pause</string>
+    <string name="gsy_compose_replay">Replay</string>
+    <string name="gsy_compose_retry">Retry</string>
+    <string name="gsy_compose_error">Playback failed</string>
+    <string name="gsy_compose_mute">Mute</string>
+    <string name="gsy_compose_unmute">Unmute</string>
+    <string name="gsy_compose_seek">Seek</string>
+    <string name="gsy_compose_loading">Loading</string>
+    <string name="gsy_compose_progress">%1$s / %2$s</string>
+</resources>

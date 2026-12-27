@@ -1,8 +1,0 @@
-<resources>
-    <string name="gsy_compose_play">Play</string>
-    <string name="gsy_compose_pause">Pause</string>
-    <string name="gsy_compose_replay">Replay</string>
-    <string name="gsy_compose_loading">Buffering</string>
-    <string name="gsy_compose_seek">Playback position</string>
-    <string name="gsy_compose_position">%1$s of %2$s</string>
-</resources>

@@ -6,6 +6,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.os.Looper;
 
 import com.shuyu.gsyvideoplayer.cast.CastMediaInfo;
+import com.shuyu.gsyvideoplayer.cast.CastSession;
 import com.shuyu.gsyvideoplayer.cast.CastState;
 import com.shuyu.gsyvideoplayer.cast.SessionListener;
 
@@ -125,6 +126,63 @@ public class JupnpDlnaSessionTest {
         assertEquals(CastState.PLAYING, session.getState());
     }
 
+    // 17.0.0. Exercise the published interface against the DLNA command queue and cached readings.
+    @Test public void acknowledgedTransportAndPositionReachOnlySubscribedListeners() {
+        CastSession remote = session;
+        List<String> seen = new ArrayList<>();
+        SessionListener observer = new SessionListener() {
+            @Override public void onStateChanged(CastState state) { seen.add(state.name()); }
+            @Override public void onPositionChanged(long ms, long total) { seen.add(ms + "/" + total); }
+            @Override public void onError(Throwable error) { seen.add("rejected"); }
+        };
+        remote.addListener(observer);
+        remote.addListener(observer);
+        remote.setMediaItem(new CastMediaInfo("https://example.org/video", "A", "video/mp4", 48000));
+        assertEquals(CastState.LOADING, remote.getState());
+        assertEquals(48000, remote.getDurationMs());
+        tv.reply.accept(true);
+        tv.reply.accept(true);
+        assertEquals(0, timer.next());
+        tv.position.accept(new PositionInfo(1, "00:01:00", "", "", "00:00:05", "00:00:05", 0, 0));
+        tv.transport.accept(new TransportInfo(TransportState.PLAYING));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(5000, remote.getPositionMs());
+        assertEquals(60000, remote.getDurationMs());
+        assertEquals(Arrays.asList("LOADING", "5000/60000", "PLAYING"), seen);
+        remote.setVolume(.51f);
+        tv.reply.accept(false);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(Arrays.asList("LOADING", "5000/60000", "PLAYING", "rejected"), seen);
+        remote.removeListener(observer);
+        remote.pause();
+        tv.reply.accept(true);
+        remote.seekTo(12345);
+        tv.reply.accept(true);
+        remote.play();
+        tv.reply.accept(true);
+        remote.stop();
+        tv.reply.accept(true);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(CastState.STOPPED, remote.getState());
+        assertEquals(Arrays.asList("A", "play", "volume 51", "pause", "seek 12345", "play", "stop"), tv.writes);
+        assertEquals(4, seen.size());
+        assertTrue(states.contains(CastState.STOPPED));
+        remote.release();
+        remote.play();
+        assertEquals(7, tv.writes.size());
+        assertTrue(timer.isShutdown());
+    }
+
+    @Test public void pausedHandoffNeverSubmitsPlayAndRetainsInitialSeekUntilRemoteResume() {
+        session.setMediaItem(new CastMediaInfo("https://example.org/video", "A", "video/mp4", 60_000, 4500), false);
+        tv.reply.accept(true);
+        assertEquals(CastState.PAUSED, session.getState());
+        assertEquals(Arrays.asList("A"), tv.writes);
+        session.play();
+        tv.reply.accept(true);
+        assertEquals(Arrays.asList("A", "play", "seek 4500"), tv.writes);
+    }
+
     @Test public void pauseDuringUriAndLatestSeekOverrideInitialAutoplayAndPosition() {
         load("A", 5000);
         session.pause();
@@ -191,7 +249,7 @@ public class JupnpDlnaSessionTest {
         assertEquals(1000, timer.next());
         tv.transport.accept(new TransportInfo(TransportState.STOPPED));
         assertEquals(10_000, timer.next());
-        tv.position.accept(new PositionInfo(1, "0:01:00", "0:00:05"));
+        tv.position.accept(new PositionInfo(1, "00:01:00", "", "", "00:00:05", "00:00:05", 0, 0));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, positions);
         assertEquals(0, errors);

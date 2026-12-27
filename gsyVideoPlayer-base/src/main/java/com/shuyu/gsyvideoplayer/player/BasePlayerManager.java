@@ -50,6 +50,10 @@ public abstract class BasePlayerManager implements IPlayerManager {
         public static final class Target {
             private volatile Levels levels;
 
+            public void copyFrom(Target source) {
+                levels = source.levels;
+            }
+
             public Target snapshot() {
                 Target copy = new Target();
                 copy.levels = levels;
@@ -64,12 +68,24 @@ public abstract class BasePlayerManager implements IPlayerManager {
         }
 
         private volatile Target target = new Target();
-        private boolean muted, ducked;
+        private boolean muted, ducked, outputMuted;
+        private Levels appliedLevels;
+        private float gainLeft = 1f, gainRight = 1f;
+
+        /** 17.0.0. Controller gain never writes back into the user or initialization target. */
+        public final void setOutputGain(boolean mute, float left, float right) {
+            if (appliedLevels == target.levels && outputMuted == mute && gainLeft == left && gainRight == right) return;
+            outputMuted = mute;
+            gainLeft = left;
+            gainRight = right;
+            if (getMediaPlayer() != null) writeVolume();
+        }
 
         @Override
         protected void initSuccess(GSYModel model) {
             IMediaPlayer player = getMediaPlayer();
             if (player instanceof Controlled) ((Controlled) player).setVolumeManager(this);
+            if (outputMuted || gainLeft != 1f || gainRight != 1f || target.levels != null) writeVolume();
             super.initSuccess(model);
         }
 
@@ -81,7 +97,7 @@ public abstract class BasePlayerManager implements IPlayerManager {
             muted = mute;
             ducked = duck;
             // 刚刚通过初始化回调写入的值已生效，首次绑定不重复写一次。
-            if (restore || changed || mute || duck) writeVolume();
+            if ((restore || changed || mute || duck) && getMediaPlayer() != null) writeVolume();
         }
 
         /** 同一会话的软解回退也会更换内核。旧引用不再有权修改会话目标。 */
@@ -123,10 +139,11 @@ public abstract class BasePlayerManager implements IPlayerManager {
         }
 
         private void writeVolume() {
-            float scale = muted ? 0f : ducked ? 0.2f : 1f;
+            float scale = muted || outputMuted ? 0f : ducked ? 0.2f : 1f;
             Levels levels = target.levels;
-            writePlayerVolume(levels == null ? scale : levels.left * scale,
-                    levels == null ? scale : levels.right * scale);
+            writePlayerVolume((levels == null ? 1f : levels.left) * gainLeft * scale,
+                    (levels == null ? 1f : levels.right) * gainRight * scale);
+            appliedLevels = levels;
         }
 
         protected void writePlayerVolume(float left, float right) {

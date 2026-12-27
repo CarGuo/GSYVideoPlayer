@@ -83,12 +83,15 @@ public class JupnpDlnaSession implements CastSession {
         this.timer = timer;
     }
 
-    @Override public synchronized void setMediaItem(CastMediaInfo media) {
+    @Override public void setMediaItem(CastMediaInfo media) { setMediaItem(media, true); }
+
+    @Override public synchronized void setMediaItem(CastMediaInfo media, boolean playWhenReady) {
         if (released) return;
         resetMedia();
         nextMedia = unconfirmedMedia = media;
         awaitingUri = awaitingPlay = true;
-        nextTransport = Command.PLAY;
+        // 17.0.0. A paused handoff must never submit a Play before Pause.
+        nextTransport = playWhenReady ? Command.PLAY : null;
         if (media.getStartPositionMs() > 0) nextSeek = media.getStartPositionMs();
         positionMs = 0;
         durationMs = media.getDurationMs();

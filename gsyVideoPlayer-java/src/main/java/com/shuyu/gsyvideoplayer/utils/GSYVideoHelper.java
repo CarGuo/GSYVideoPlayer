@@ -74,6 +74,9 @@ public class GSYVideoHelper {
      * 播放配置
      */
     private GSYVideoHelperBuilder mVideoOptionBuilder;
+    private GSYVideoHelperBuilder configured;
+    private FrameLayout animationHost;
+    private boolean leaving;
     /**
      * 上下文
      */
@@ -82,6 +85,7 @@ public class GSYVideoHelper {
      * 播放的位置
      */
     private int mPlayPosition = -1;
+    private boolean rowOverride;
     /**
      * 可视保存
      */
@@ -114,8 +118,9 @@ public class GSYVideoHelper {
 
     public GSYVideoHelper(Context context, StandardGSYVideoPlayer player) {
         mGsyVideoPlayer = player;
-        this.mContext = context;
-        this.mWindowViewContainer = (ViewGroup) (CommonUtil.scanForActivity(context)).findViewById(Window.ID_ANDROID_CONTENT);
+        Activity owner = CommonUtil.scanForActivity(context);
+        this.mContext = owner != null ? owner : context;
+        if (owner != null) this.mWindowViewContainer = owner.findViewById(Window.ID_ANDROID_CONTENT);
 
     }
 
@@ -140,7 +145,7 @@ public class GSYVideoHelper {
         mGsyVideoPlayer.getBackButton().setVisibility(View.VISIBLE);
         //设置旋转
         mOrientationUtils = new OrientationUtils((Activity) mContext, mGsyVideoPlayer, mOrientationOption);
-        mOrientationUtils.setEnable(mVideoOptionBuilder.isRotateViewAuto());
+        mOrientationUtils.setEnable(mGsyVideoPlayer.isNeedOrientationUtils() && mVideoOptionBuilder.isRotateViewAuto());
         mGsyVideoPlayer.getBackButton().setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -169,12 +174,13 @@ public class GSYVideoHelper {
                 mFullViewContainer.setBackgroundColor(Color.BLACK);
             }
         }
-        resolveChangeFirstLogic(0);
         if (mFullViewContainer != null) {
             mFullViewContainer.addView(mGsyVideoPlayer);
         } else {
             mWindowViewContainer.addView(mGsyVideoPlayer);
         }
+        // The callback may release the helper. Never add the output again afterwards.
+        resolveChangeFirstLogic(0);
     }
 
     /**
@@ -183,9 +189,10 @@ public class GSYVideoHelper {
     private void resolveMaterialAnimation() {
         mNormalItemRect = new int[2];
         mNormalItemSize = new int[2];
-        saveLocationStatus(mContext, mVideoOptionBuilder.isHideActionBar(), mVideoOptionBuilder.isHideStatusBar());
+        saveLocationStatus(mContext, mVideoOptionBuilder.isHideStatusBar(), mVideoOptionBuilder.isHideActionBar());
         FrameLayout.LayoutParams lpParent = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         FrameLayout frameLayout = new FrameLayout(mContext);
+        animationHost = frameLayout;
         frameLayout.setBackgroundColor(Color.BLACK);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(mNormalItemSize[0], mNormalItemSize[1]);
         lp.setMargins(mNormalItemRect[0], mNormalItemRect[1], 0, 0);
@@ -237,32 +244,26 @@ public class GSYVideoHelper {
         mHandler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                isFull = false;
-                removeWindowContainer();
-                if (mFullViewContainer != null) {
-                    mFullViewContainer.removeAllViews();
-                }
-                if (mGsyVideoPlayer.getParent() != null) {
-                    ((ViewGroup) mGsyVideoPlayer.getParent()).removeView(mGsyVideoPlayer);
-                }
+                isFull = leaving = false;
+                detachPlayer();
                 mOrientationUtils.setEnable(false);
                 mGsyVideoPlayer.setIfCurrentIsFullscreen(false);
                 if (mFullViewContainer != null) {
                     mFullViewContainer.setBackgroundColor(Color.TRANSPARENT);
                 }
-                mParent.addView(mGsyVideoPlayer, mNormalParams);
+                if (mParent != null) mParent.addView(mGsyVideoPlayer, mNormalParams);
                 mGsyVideoPlayer.getFullscreenButton().setImageResource(mGsyVideoPlayer.getEnlargeImageRes());
                 mGsyVideoPlayer.getBackButton().setVisibility(View.GONE);
                 mGsyVideoPlayer.setIfCurrentIsFullscreen(false);
                 mGsyVideoPlayer.restartTimerTask();
-                if (mVideoOptionBuilder.getVideoAllCallBack() != null) {
-                    Debuger.printfLog("onQuitFullscreen");
-                    mVideoOptionBuilder.getVideoAllCallBack().onQuitFullscreen(mVideoOptionBuilder.getUrl(), mVideoOptionBuilder.getVideoTitle(), mGsyVideoPlayer);
-                }
                 if (mVideoOptionBuilder.isHideKey()) {
                     showNavKey(mContext, mSystemUiVisibility);
                 }
                 CommonUtil.showSupportActionBar(mContext, mVideoOptionBuilder.isHideActionBar(), mVideoOptionBuilder.isHideStatusBar());
+                if (mVideoOptionBuilder.getVideoAllCallBack() != null) {
+                    Debuger.printfLog("onQuitFullscreen");
+                    mVideoOptionBuilder.getVideoAllCallBack().onQuitFullscreen(mVideoOptionBuilder.getUrl(), mVideoOptionBuilder.getVideoTitle(), mGsyVideoPlayer);
+                }
             }
         }, delay);
     }
@@ -306,7 +307,7 @@ public class GSYVideoHelper {
      * 是否全屏一开始马上自动横屏
      */
     private void resolveChangeFirstLogic(int time) {
-        if (mVideoOptionBuilder.isLockLand()) {
+        if (mGsyVideoPlayer.isNeedOrientationUtils() && mVideoOptionBuilder.isLockLand()) {
             if (time > 0) {
                 mHandler.postDelayed(new Runnable() {
                     @Override
@@ -362,19 +363,22 @@ public class GSYVideoHelper {
      * 是否当前播放
      */
     private boolean isPlayView(int position, String tag) {
-        return mPlayPosition == position && TAG.equals(tag);
+        return mPlayPosition == position && android.text.TextUtils.equals(TAG, tag);
     }
 
     private boolean isCurrentViewPlaying(int position, String tag) {
         return isPlayView(position, tag);
     }
 
-    private boolean removeWindowContainer() {
-        if (mWindowViewContainer != null && mWindowViewContainer.indexOfChild(mGsyVideoPlayer) != -1) {
-            mWindowViewContainer.removeView(mGsyVideoPlayer);
-            return true;
+    /** Only detach the player and wrapper that this helper owns. */
+    private void detachPlayer() {
+        if (mGsyVideoPlayer.getParent() instanceof ViewGroup) {
+            ((ViewGroup) mGsyVideoPlayer.getParent()).removeView(mGsyVideoPlayer);
         }
-        return false;
+        if (animationHost != null && animationHost.getParent() instanceof ViewGroup) {
+            ((ViewGroup) animationHost.getParent()).removeView(animationHost);
+        }
+        animationHost = null;
     }
 
     /**
@@ -390,10 +394,10 @@ public class GSYVideoHelper {
                                ViewGroup container, View playBtn) {
         container.removeAllViews();
         if (isCurrentViewPlaying(position, tag)) {
-            if (!isFull) {
+            if (!isFull()) {
                 ViewGroup viewGroup = (ViewGroup) mGsyVideoPlayer.getParent();
                 if (viewGroup != null)
-                    viewGroup.removeAllViews();
+                    viewGroup.removeView(mGsyVideoPlayer);
                 container.addView(mGsyVideoPlayer);
                 playBtn.setVisibility(View.INVISIBLE);
             }
@@ -413,6 +417,7 @@ public class GSYVideoHelper {
     public void setPlayPositionAndTag(int playPosition, String tag) {
         this.mPlayPosition = playPosition;
         this.TAG = tag;
+        rowOverride = playPosition >= 0;
     }
 
     /**
@@ -424,17 +429,21 @@ public class GSYVideoHelper {
             smallVideoToNormal();
         }
 
+        if (configured == null) throw new IllegalStateException("Set a video option builder before starting");
+        if (configured.getUrl() == null || configured.getUrl().trim().isEmpty()) return;
+        // 17.0.0. Freeze the actually admitted item, including the list's identity.
+        // A recycled builder must not change fullscreen callbacks for a playing row.
+        GSYVideoHelperBuilder request = (GSYVideoHelperBuilder) configured.snapshotForPlayback();
+        if (rowOverride) request.setPlayPosition(mPlayPosition).setPlayTag(TAG);
         mGsyVideoPlayer.release();
-
-
-        if (mVideoOptionBuilder == null) {
-            throw new NullPointerException("mVideoOptionBuilder can't be null");
-        }
-
-        // 16.0.0: Builder 拒绝本次请求时，不能重新启动上一个列表项。
         long revision = mGsyVideoPlayer.getSourceRevision();
-        mVideoOptionBuilder.build(mGsyVideoPlayer);
+        request.build(mGsyVideoPlayer);
         if (mGsyVideoPlayer.getSourceRevision() == revision) return;
+        mVideoOptionBuilder = request;
+        if (!rowOverride) {
+            mPlayPosition = request.getPlayPosition() >= 0 ? request.getPlayPosition() : -1;
+            TAG = request.getPlayPosition() >= 0 ? request.getPlayTag() : "NULL";
+        }
 
         //增加title
         if (mGsyVideoPlayer.getTitleTextView() != null) {
@@ -462,42 +471,48 @@ public class GSYVideoHelper {
      * 全屏按键逻辑
      */
     public void doFullBtnLogic() {
-        if (!isFull) {
+        if (mVideoOptionBuilder == null || leaving) return;
+        if (isFull()) {
+            backFromFull();
+        } else if (mGsyVideoPlayer.getPlayerView() != null && mFullViewContainer == null) {
+            mGsyVideoPlayer.startWindowFullscreen(mContext,
+                mVideoOptionBuilder.isHideActionBar(), mVideoOptionBuilder.isHideStatusBar());
+        } else if (mGsyVideoPlayer.getParent() != null && mWindowViewContainer != null) {
             resolveToFull();
-        } else {
-            resolveMaterialToNormal(mGsyVideoPlayer);
         }
     }
 
-
-    /**
-     * 处理返回正常逻辑
-     */
     public boolean backFromFull() {
-        boolean isFull = false;
-        if (mFullViewContainer != null && mFullViewContainer.getChildCount() > 0) {
-            isFull = true;
-            resolveMaterialToNormal(mGsyVideoPlayer);
-        } else if (mWindowViewContainer != null && mWindowViewContainer.indexOfChild(mGsyVideoPlayer) != -1) {
-            isFull = true;
+        if (!isFull) return mGsyVideoPlayer.getPlayerView() != null && mGsyVideoPlayer.backFromWindowFull();
+        if (!leaving) {
+            leaving = true;
             resolveMaterialToNormal(mGsyVideoPlayer);
         }
-        return isFull;
+        return true;
     }
 
-    /**
-     * 释放持有的视频
-     */
+    /** 17.0.0. Releasing a row must retire playback as well as remove its output. */
     public void releaseVideoPlayer() {
-        removeWindowContainer();
-        ViewGroup viewGroup = (ViewGroup) mGsyVideoPlayer.getParent();
-        if (viewGroup != null)
-            viewGroup.removeAllViews();
+        mHandler.removeCallbacksAndMessages(null);
+        if (isFull && mVideoOptionBuilder != null) {
+            if (mVideoOptionBuilder.isHideKey()) showNavKey(mContext, mSystemUiVisibility);
+            CommonUtil.showSupportActionBar(mContext, mVideoOptionBuilder.isHideActionBar(),
+                mVideoOptionBuilder.isHideStatusBar());
+            mGsyVideoPlayer.setIfCurrentIsFullscreen(false);
+        }
+        if (isSmall) smallVideoToNormal();
+        if (mOrientationUtils != null) {
+            mOrientationUtils.releaseListener();
+            mOrientationUtils = null;
+        }
+        isFull = leaving = false;
+        rowOverride = false;
         mPlayPosition = -1;
         TAG = "NULL";
-        if (mOrientationUtils != null)
-            mOrientationUtils.releaseListener();
-
+        mParent = null;
+        mVideoOptionBuilder = null;
+        detachPlayer();
+        mGsyVideoPlayer.release();
     }
 
     /**
@@ -545,18 +560,18 @@ public class GSYVideoHelper {
      * 是否全屏
      */
     public boolean isFull() {
-        return isFull;
+        return isFull || mGsyVideoPlayer.getPlayerView() != null && mGsyVideoPlayer.isIfCurrentIsFullscreen();
     }
 
     /**
      * 设置配置
      */
     public void setGsyVideoOptionBuilder(GSYVideoHelperBuilder mVideoOptionBuilder) {
-        this.mVideoOptionBuilder = mVideoOptionBuilder;
+        this.configured = mVideoOptionBuilder;
     }
 
     public GSYVideoOptionBuilder getGsyVideoOptionBuilder() {
-        return mVideoOptionBuilder;
+        return configured;
     }
 
     public int getPlayPosition() {
@@ -592,6 +607,11 @@ public class GSYVideoHelper {
         }
 
         public GSYVideoHelperBuilder setHideActionBar(boolean hideActionBar) {
+            return setFullHideActionBar(hideActionBar);
+        }
+
+        @Override public GSYVideoHelperBuilder setFullHideActionBar(boolean hideActionBar) {
+            super.setFullHideActionBar(hideActionBar);
             this.mHideActionBar = hideActionBar;
             return this;
         }
@@ -601,6 +621,11 @@ public class GSYVideoHelper {
         }
 
         public GSYVideoHelperBuilder setHideStatusBar(boolean hideStatusBar) {
+            return setFullHideStatusBar(hideStatusBar);
+        }
+
+        @Override public GSYVideoHelperBuilder setFullHideStatusBar(boolean hideStatusBar) {
+            super.setFullHideStatusBar(hideStatusBar);
             this.mHideStatusBar = hideStatusBar;
             return this;
         }

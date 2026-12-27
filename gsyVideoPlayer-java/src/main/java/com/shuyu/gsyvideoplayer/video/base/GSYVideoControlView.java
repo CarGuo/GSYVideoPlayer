@@ -1482,6 +1482,11 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
      * 设置封面
      */
     public void setThumbImageView(View view) {
+        // 17.0.0. A recycled row may clear the old cover through either public API.
+        if (view == null) {
+            clearThumbImageView();
+            return;
+        }
         if (mThumbImageViewLayout != null) {
             mThumbImageView = view;
             resolveThumbImage(view);
@@ -1492,6 +1497,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
      * 清除封面
      */
     public void clearThumbImageView() {
+        mThumbImageView = null;
         if (mThumbImageViewLayout != null) {
             mThumbImageViewLayout.removeAllViews();
         }

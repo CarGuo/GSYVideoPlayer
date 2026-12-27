@@ -29,6 +29,7 @@ import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.OrientationOption;
 import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 import com.shuyu.gsyvideoplayer.view.SmallVideoTouch;
+import com.shuyu.gsyvideoplayer.video.SessionWidget;
 
 import java.lang.reflect.Constructor;
 
@@ -162,7 +163,36 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
 
     @Override
     public void onBackFullscreen() {
+        if (widget != null) { widget.backFromWindowFull(); return; }
         clearFullscreenLayout();
+    }
+
+    // 17.0.0. The public subtitle APIs and session output follow the same clock
+    // even while the inline layout is hidden or a different window owns playback.
+    @Override protected SessionWidget sessionWidget() {
+        boolean first = widget == null;
+        SessionWidget value = super.sessionWidget();
+        if (first) {
+            value.setSubtitleOverlay(mSubtitleController, mSubtitleView);
+            value.setBackListener(mBackFromFullScreenListener);
+            value.setThumbPlay(mThumbPlay);
+        }
+        return value;
+    }
+
+    @Override public void setThumbPlay(boolean enabled) {
+        super.setThumbPlay(enabled);
+        if (widget != null) widget.setThumbPlay(enabled);
+    }
+
+    @Override protected void initSubtitleView(Context context) {
+        super.initSubtitleView(context);
+        if (widget != null) widget.setSubtitleOverlay(mSubtitleController, mSubtitleView);
+    }
+
+    @Override protected void releaseSubtitleController() {
+        if (widget != null) widget.setSubtitleOverlay(null, null);
+        super.releaseSubtitleController();
     }
 
     /**
@@ -583,12 +613,14 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
                 lp.gravity = Gravity.NO_GRAVITY;
                 gsyVideoPlayer.setLayoutParams(lp);
 
-                mInnerHandler.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (fullscreenWindow != window) return;
-                        if (oldF == vp.findViewById(getFullId())) resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
-                        else window.finish();
+                mInnerHandler.postDelayed(() -> {
+                    if (fullscreenWindow != window) {
+                        return;
+                    }
+                    if (oldF == vp.findViewById(getFullId())) {
+                        resolveNormalVideoShow(oldF, vp, gsyVideoPlayer);
+                    } else {
+                        window.finish();
                     }
                 }, 400);
             } else {
@@ -886,6 +918,10 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      */
     @SuppressWarnings("ResourceType, unchecked")
     public GSYBaseVideoPlayer showSmallVideo(Point size, final boolean actionBar, final boolean statusBar) {
+        if (widget != null) {
+            widget.showSmallVideo(size, actionBar, statusBar);
+            return this;
+        }
 
         final ViewGroup vp = getViewGroup();
 
@@ -949,6 +985,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      */
     @SuppressWarnings("ResourceType")
     public void hideSmallVideo() {
+        if (widget != null) { widget.hideSmallVideo(); return; }
         final ViewGroup vp = getViewGroup();
         GSYVideoPlayer gsyVideoPlayer = (GSYVideoPlayer) vp.findViewById(getSmallId());
         if (gsyVideoPlayer == null || getGSYVideoManager().listener() != gsyVideoPlayer) return;
@@ -983,6 +1020,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
 
     @Override
     public void release() {
+        if (widget != null) { super.release(); return; }
         FullscreenWindow window = fullscreenWindow;
         if (window != null && window.clone != null && window.clone != this) {
             super.release();
@@ -1121,6 +1159,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      */
     @SuppressWarnings("ResourceType")
     public GSYVideoPlayer getSmallWindowPlayer() {
+        if (widget != null) return widget.isSmallWindow() && this instanceof GSYVideoPlayer ? (GSYVideoPlayer) this : null;
         Activity activity = CommonUtil.scanForActivity(getContext());
         if (activity == null) {
             return null;
@@ -1153,6 +1192,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
      */
     public void setBackFromFullScreenListener(OnClickListener backFromFullScreenListener) {
         this.mBackFromFullScreenListener = backFromFullScreenListener;
+        if (widget != null) widget.setBackListener(backFromFullScreenListener);
     }
 
     public void setFullHideActionBar(boolean actionBar) {
@@ -1276,12 +1316,17 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
         }
     }
 
+    private boolean appliesSystemBarInsets;
+
     public void setAdaptToEdgeToEdge(boolean enabled) {
         if (enabled) {
             adaptToEdgeToEdge();
         } else {
+            // 17.0.0. Padding must stay cleared after rotation and the next insets dispatch.
+            if (appliesSystemBarInsets) ViewCompat.setOnApplyWindowInsetsListener(this, null);
             resetPadding();
         }
+        appliesSystemBarInsets = enabled;
     }
 
     private void adaptToEdgeToEdge() {

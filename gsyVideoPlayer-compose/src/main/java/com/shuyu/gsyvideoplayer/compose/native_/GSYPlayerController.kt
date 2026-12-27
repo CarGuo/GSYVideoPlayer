@@ -1,19 +1,26 @@
 package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.app.Activity
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import com.shuyu.gsyvideoplayer.GSYVideoManager
-import com.shuyu.gsyvideoplayer.GSYVideoBaseManager
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.shuyu.gsyvideoplayer.PlaybackSnapshot
-import com.shuyu.gsyvideoplayer.utils.CommonUtil
 import com.shuyu.gsyvideoplayer.builder.ControllerOptions
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
+import com.shuyu.gsyvideoplayer.compose.native_.GSYPlayerEvent as Event
+import com.shuyu.gsyvideoplayer.core.PlaybackController
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine
+import com.shuyu.gsyvideoplayer.core.PlaybackMetrics
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack
 import com.shuyu.gsyvideoplayer.listener.VideoAllCallBack
-import com.shuyu.gsyvideoplayer.video.base.GSYVideoView
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import com.shuyu.gsyvideoplayer.GSYVideoManager
+import com.shuyu.gsyvideoplayer.player.ManagerPlaybackEngine
+import com.shuyu.gsyvideoplayer.utils.CommonUtil
+import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,985 +28,534 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 
+/**
+ * 17.0.0. A Compose owner for a single PlaybackController. The View is only a visible output.
+ * Replacing that output keeps the session, queued media, callbacks and user pause intent.
+ */
 class GSYPlayerController internal constructor() {
+    private var context: Context? = null
+    private var factory = configuredFactory
+    private var current: PlaybackController? = null
+    private var previous: PlaybackController.State? = null
+    private var request: GSYVideoOptionBuilder? = null
+    private var options = ControllerOptions()
+    private var disposed = false
+    private var admitted = false
+    private var starting: GSYVideoOptionBuilder? = null
+    private var hostPaused = false
+    private var intended = false
+    private var locked = false
+    private var startPosition = 0L
+    private var awaitingStart = false
+    private var applyingStartPosition = false
+    private var userCallback: VideoAllCallBack? = null
+    private var prepared: (() -> Unit)? = null
+    private var complete: (() -> Unit)? = null
+    private var failure: ((Int, Int) -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val observable = mutableStateOf(GSYPlayerSnapshot())
+    private val updates = MutableStateFlow(observable.value)
+    private val notifications = MutableSharedFlow<Event>(
+        extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
+    internal constructor(context: Context, factory: PlaybackEngine.Factory) : this() {
+        this.context = context.applicationContext
+        this.factory = factory
+    }
+
+    val snapshot: State<GSYPlayerSnapshot> = observable
+    val stateFlow: StateFlow<GSYPlayerSnapshot> = updates.asStateFlow()
+    val events: SharedFlow<Event> = notifications.asSharedFlow()
+    val playbackSnapshot: PlaybackSnapshot? get() = current?.takeUnless { it.isReleased }?.playbackSnapshot
     internal var host: GSYComposeHostPlayer? = null
         private set
+    var isFullscreen by mutableStateOf(false)
+        private set
+    internal var hideActionBar = true
+        private set
+    internal var hideStatusBar = true
+        private set
 
-    private val handler = Handler(Looper.getMainLooper())
-
-    @Volatile
-    private var ticking: Boolean = false
-
-    @Volatile
-    private var released: Boolean = false
-
-    /**
-     * host 是否仍挂在 window 上（即 [GSYPlayerSurface] 的 AndroidView 尚未走 onRelease）。
-     *
-     * 设计动机（GitHub issue #4259）：Compose 的清理顺序是 **子节点先于父节点**——
-     * `AndroidView.onRelease` 会先于 `rememberGSYPlayerController` 的
-     * `DisposableEffect.onDispose` 触发。因此不能在 [detachHost] 里把 [host] 直接置空，
-     * 否则 [dispose] 阶段的 `host?.let { it.release() }` 会被跳过，内核永远拿不到 release。
-     *
-     * 因此把「View 从 window 摘下」与「host 引用释放」这两件事解耦：
-     * - [attached] 表示 View 是否仍附着在 window（真正能被内核操作）；
-     * - [host] 仅在 [dispose] 里释放并置空，保证内核 release 一定被调用。
-     */
-    @Volatile
-    private var attached: Boolean = false
-
-    private val tickRunnable = object : Runnable {
-        override fun run() {
-            if (!ticking || released) return
-            activeHost()?.let { syncFromHost(it) }
-            if (ticking && !released) {
-                handler.postDelayed(this, 500)
-            }
-        }
-    }
-
-    private val _snapshot = mutableStateOf(GSYPlayerSnapshot())
-
-    /**
-     * Compose 友好的状态读取入口（保留兼容性）。
-     *
-     * 该字段同时被 [stateFlow] 镜像。两者数据来源同一处 [syncFromHost]，
-     * 在 Compose 上下文里按需直接消费 `snapshot`；在协程上下文里推荐 [stateFlow]。
-     */
-    val snapshot: State<GSYPlayerSnapshot> = _snapshot
-
-    private val _stateFlow = MutableStateFlow(GSYPlayerSnapshot())
-
-    /**
-     * 与 [snapshot] 等价的 Coroutine 形态。订阅者总能拿到最新状态，
-     * 适合在 ViewModel / 业务层用 `collect` 跟踪播放状态。
-     */
-    val stateFlow: StateFlow<GSYPlayerSnapshot> = _stateFlow.asStateFlow()
-
-    /**
-     * 一次性"边沿事件"流：onPrepared / onAutoComplete / onPlayError /
-     * onEnterFullscreen / onQuitFullscreen。
-     *
-     * - replay = 0：订阅前发生的事件不会重放（错过即错过，这是边沿事件的语义）。
-     * - extraBufferCapacity = 16 + DROP_OLDEST：避免 emit 阻塞，极端情况只会丢老的。
-     * - 调用 `controller.events.collect { event -> ... }` 即可订阅。
-     *
-     * 与已废弃的 [setOnError] / [setOnComplete] / [setOnPrepared] 互不冲突，
-     * 同一事件会同时触发"setter 单 listener"与"flow 多订阅者"两边。
-     */
-    private val _events = MutableSharedFlow<GSYPlayerEvent>(
-        replay = 0,
-        extraBufferCapacity = 16,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST,
-    )
-    val events: SharedFlow<GSYPlayerEvent> = _events.asSharedFlow()
-
-    // 16.0.0: A source request ends at admission. A one-shot play command ends at dispatch.
-    // Moving an already playing session must never re-run either one.
-    private class Setup(
-        val builder: GSYVideoOptionBuilder,
-        var play: Boolean,
-        var previousSource: Any?,
-        var seekOverride: Long? = null,
-    )
-
-    private var request: Setup? = null
-    private var admittedSource: Any? = null
-    private var locked: Boolean = false
-    private var lastError: GSYPlayerEvent.Error? = null
-    private var pendingSetup: Runnable? = null
-    private var pendingStart: Start? = null
-    private var hostPaused = false
-
-    /** 当前会话的只读诊断信息。未绑定、自定义 Manager 不支持时返回 null。 */
-    val playbackSnapshot: PlaybackSnapshot?
+    val session: PlaybackController
         get() {
-            val player = activeHost() ?: return null
-            val manager = player.gsyVideoManager as? GSYVideoBaseManager ?: return null
-            return if (manager.listener() === player) manager.playbackSnapshot else null
+            checkMain()
+            check(!disposed) { "Controller has been disposed" }
+            current?.let { if (!it.isReleased) return it }
+            val app = checkNotNull(context) { "Attach a surface before accessing the session" }
+            val owner = PlaybackController.Builder(app, factory).withAudioFocus().build()
+            current = owner
+            previous = null
+            owner.setPrepareTimeoutMs(25_000)
+            owner.setPlayWhenReady(false)
+            owner.addObserver { update(owner, it) }
+            host?.setController(owner)
+            return owner
         }
 
-    internal fun onHostPause() {
-        hostPaused = true
-        if (!released) host?.activeWindow()?.onHostPause()
+    private fun checkMain() {
+        check(Looper.myLooper() === Looper.getMainLooper()) { "GSYPlayerController requires the main thread" }
     }
 
-    internal fun onHostResume() {
-        hostPaused = false
-        val player = activeHost() ?: return
-        player.onHostResume()
-        postStartIfReady()
+    private fun emit(event: Event, dispatch: VideoAllCallBack.(String, String, Any) -> Unit) {
+        notifications.tryEmit(event)
+        val callback = request?.videoAllCallBack ?: userCallback ?: return
+        val url = current?.currentItem?.url ?: request?.toMediaItem()?.url ?: ""
+        callback.dispatch(url, request?.videoTitle.orEmpty(), host ?: this)
     }
 
-    private inner class Start(val binding: Any, val resume: Boolean) : Runnable {
+    private fun publish(value: GSYPlayerSnapshot) {
+        observable.value = value
+        updates.value = value
+    }
+
+    private val tick = object : Runnable {
         override fun run() {
-            if (pendingStart !== this || hostPaused) return
-            val player = activeHost() ?: return
-            pendingStart = null
-            // Keep the original binding across a background interval or a Surface move.
-            if (binding !== player.playbackBinding()) return
-            if (resume) player.onVideoResume() else player.startPlayLogic()
+            val owner = current ?: return
+            if (!owner.isReleased && host != null) sample(owner, owner.state())
         }
     }
 
-    private fun cancelStart() {
-        pendingStart?.let(handler::removeCallbacks)
-        pendingStart = null
+    private fun sample(owner: PlaybackController, state: PlaybackController.State) {
+        main.removeCallbacks(tick)
+        val phase = when {
+            state.error != null -> GSYPlayState.Error
+            state.ended -> GSYPlayState.Completed
+            state.index < 0 -> GSYPlayState.Idle
+            !state.ready -> GSYPlayState.Preparing
+            !state.requested || !state.active -> GSYPlayState.Paused
+            state.buffering -> GSYPlayState.Buffering
+            else -> GSYPlayState.Playing
+        }
+        val visible = host?.takeIf { it.controller === owner && state.index >= 0 && state.ready }
+        // Never sample another widget's global manager. Metrics belong to this exact selection.
+        val metrics = if (state.ready && state.index >= 0) owner.capability(PlaybackMetrics::class.java) else null
+        val speed = metrics?.netSpeed ?: 0L
+        val duration = if (state.ready) owner.duration.coerceAtLeast(0L) else 0L
+        val position = if (state.ready) owner.currentPosition.coerceAtLeast(0L) else 0L
+        val buffer = resolveBufferPercent(phase, metrics?.bufferedPercentage ?: -1,
+            visible?.pushedBufferPoint() ?: 0)
+        if (buffer > 0 && buffer != observable.value.bufferPercent) notifications.tryEmit(Event.BufferingProgress(buffer))
+        // 17.0.0. Keep legacy StateFlow and Compose errors aligned with the common
+        // engine contract, including application-supplied drivers. A retry clears both.
+        val details = state.error as? PlaybackEngine.CodedFailure
+        publish(GSYPlayerSnapshot(
+            errorWhat = details?.what() ?: 0, errorExtra = details?.extra() ?: 0,
+            state = phase, currentPosition = if (duration == 0L) position else minOf(position, duration),
+            duration = duration, bufferPercent = buffer, isPlaying = state.active && state.ready,
+            videoWidth = state.width, videoHeight = state.height, videoSarNum = metrics?.videoSarNum ?: 0,
+            videoSarDen = metrics?.videoSarDen ?: 0, netSpeed = speed, netSpeedText = CommonUtil.getTextSpeed(speed),
+            isCacheReady = metrics?.isCacheFile == true,
+            speed = state.speed, isLocked = locked,
+        ))
+        if (state.active && host != null) main.postDelayed(tick, 300)
     }
 
-    private fun postStartIfReady() {
-        val start = pendingStart ?: return
-        handler.removeCallbacks(start)
-        if (attached && !hostPaused) handler.post(start)
-    }
-
-    private fun start(player: GSYComposeHostPlayer, resume: Boolean = false, post: Boolean = false) {
-        cancelStart()
-        val command = Start(player.playbackBinding(), resume)
-        pendingStart = command
-        if (post || hostPaused) postStartIfReady() else command.run()
-    }
-
-    private var onErrorListener: ((what: Int, extra: Int) -> Unit)? = null
-    private var onCompleteListener: (() -> Unit)? = null
-    private var onPreparedListener: (() -> Unit)? = null
-
-    /**
-     * 用户注入的 [VideoAllCallBack]，与内部 dispatcher 链式分发（详见 [installInternalCallback]）。
-     *
-     * 设计要点：内部 dispatcher 永远占据 host 的 `mVideoAllCallBack` 槽位，
-     * 用户回调通过 [setUserVideoAllCallBack] 走入本字段，由 dispatcher 转发。
-     * 这样既保留了 events SharedFlow 的事件流，又避免互相覆盖。
-     */
-    @Volatile
-    private var userCallback: VideoAllCallBack? = null
-
-    /**
-     * 与 [installInternalCallback] 配对的稳定 dispatcher 实例。
-     * 一次构造、跨 attach/detach 复用——避免 host 被克隆（全屏）后丢失内部 callback。
-     */
-    private val internalDispatcher: VideoAllCallBack = object : GSYSampleCallBack() {
-        override fun onStartPrepared(url: String?, vararg objects: Any?) {
-            lastError = null
-            activeHost()?.let { player ->
-                // 16.0.0: lazy 在真正准备时会重新绑定。业务回调中设置的位置仍属于本次起播。
-                if (objects.lastOrNull() === player) admittedSource = player.sourceBinding()
-                syncFromHost(player)
+    private fun update(owner: PlaybackController, state: PlaybackController.State) {
+        if (owner !== current || owner.isReleased) return
+        val before = previous
+        previous = state
+        sample(owner, state)
+        if (state.index < 0) return
+        val selected = before?.selection != state.selection
+        // A pause from the bound View is also a user pause. A host suspension
+        // temporarily masks that intent and must not overwrite it.
+        if (!hostPaused && admitted && !applyingStartPosition && state.error == null && !state.ended) intended = state.requested
+        if (state.error != null && state.error !== before?.error) {
+            intended = false
+            val cause = state.error
+            val error = if (cause is PlaybackEngine.CodedFailure) Event.Error(cause.what(), cause.extra())
+                else Event.Error.fromCallback(emptyArray())
+            emit(error) { url, title, source ->
+                if (error.hasBackendCodes) onPlayError(url, title, source, error.what, error.extra)
+                else onPlayError(url, title, source, cause)
             }
-            _events.tryEmit(GSYPlayerEvent.StartPrepared)
-            try { userCallback?.onStartPrepared(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onPrepared(url: String?, vararg objects: Any?) {
-            activeHost()?.let { syncFromHost(it) }
-            _events.tryEmit(GSYPlayerEvent.Prepared)
-            onPreparedListener?.invoke()
-            try { userCallback?.onPrepared(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onAutoComplete(url: String?, vararg objects: Any?) {
-            activeHost()?.let { syncFromHost(it) }
-            _events.tryEmit(GSYPlayerEvent.AutoComplete)
-            onCompleteListener?.invoke()
-            try { userCallback?.onAutoComplete(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onPlayError(url: String?, vararg objects: Any?) {
-            val error = GSYPlayerEvent.Error.fromCallback(objects)
-            lastError = error
-            activeHost()?.let { syncFromHost(it) }
-            _events.tryEmit(error)
-            onErrorListener?.invoke(error.what, error.extra)
-            try { userCallback?.onPlayError(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onEnterFullscreen(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.EnterFull)
-            try { userCallback?.onEnterFullscreen(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onQuitFullscreen(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.QuitFull)
-            try { userCallback?.onQuitFullscreen(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickStartIcon(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickStartIcon)
-            try { userCallback?.onClickStartIcon(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickStartError(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickStartError)
-            try { userCallback?.onClickStartError(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickStop(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickStop)
-            try { userCallback?.onClickStop(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickStopFullscreen(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickStopFullscreen)
-            try { userCallback?.onClickStopFullscreen(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickResume(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickResume)
-            try { userCallback?.onClickResume(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickResumeFullscreen(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickResumeFullscreen)
-            try { userCallback?.onClickResumeFullscreen(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickSeekbar(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickSeekbar)
-            try { userCallback?.onClickSeekbar(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickSeekbarFullscreen(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickSeekbarFullscreen)
-            try { userCallback?.onClickSeekbarFullscreen(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onQuitSmallWidget(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.QuitSmall)
-            try { userCallback?.onQuitSmallWidget(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onEnterSmallWidget(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.EnterSmall)
-            try { userCallback?.onEnterSmallWidget(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onTouchScreenSeekVolume(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.TouchScreenSeekVolume)
-            try { userCallback?.onTouchScreenSeekVolume(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onTouchScreenSeekPosition(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.TouchScreenSeekPosition)
-            try { userCallback?.onTouchScreenSeekPosition(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onTouchScreenSeekLight(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.TouchScreenSeekLight)
-            try { userCallback?.onTouchScreenSeekLight(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickStartThumb(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickStartThumb)
-            try { userCallback?.onClickStartThumb(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickBlank(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickBlank)
-            try { userCallback?.onClickBlank(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onClickBlankFullscreen(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.ClickBlankFullscreen)
-            try { userCallback?.onClickBlankFullscreen(url, *objects) } catch (_: Throwable) {}
-        }
-
-        override fun onComplete(url: String?, vararg objects: Any?) {
-            _events.tryEmit(GSYPlayerEvent.Complete)
-            try { userCallback?.onComplete(url, *objects) } catch (_: Throwable) {}
-        }
-    }
-
-    fun setUp(builder: GSYVideoOptionBuilder, autoPlay: Boolean = false) {
-        if (released) return
-        cancelStart()
-        cancelSetup()
-        // 16.0.0: 等待退出窗口时也要冻结本次请求，禁止下一条 URL 借用上一条的鉴权头。
-        val frozen = options.snapshot(builder)
-        this.request = Setup(frozen, autoPlay, host?.activeWindow()?.sourceBinding())
-        activeHost()?.let(::configureHost)
-    }
-
-    fun setUp(
-        url: String,
-        cacheWithPlay: Boolean = false,
-        title: String = "",
-        autoPlay: Boolean = false,
-    ) {
-        if (released) return
-        val b = GSYVideoOptionBuilder()
-            .setUrl(url)
-            .setCacheWithPlay(cacheWithPlay)
-            .setVideoTitle(title)
-        setUp(b, autoPlay)
-    }
-
-    @Deprecated(
-        message = "改用响应式 events: SharedFlow<GSYPlayerEvent>。" +
-            "示例：LaunchedEffect(controller) { controller.events.collect { if (it is GSYPlayerEvent.Error) ... } }",
-        replaceWith = ReplaceWith("events.collect { if (it is GSYPlayerEvent.Error) listener(it.what, it.extra) }"),
-    )
-    fun setOnError(listener: ((what: Int, extra: Int) -> Unit)?) {
-        onErrorListener = listener
-    }
-
-    @Deprecated(
-        message = "改用响应式 events: SharedFlow<GSYPlayerEvent>。" +
-            "示例：LaunchedEffect(controller) { controller.events.collect { if (it is GSYPlayerEvent.AutoComplete) ... } }",
-        replaceWith = ReplaceWith("events.collect { if (it is GSYPlayerEvent.AutoComplete) listener?.invoke() }"),
-    )
-    fun setOnComplete(listener: (() -> Unit)?) {
-        onCompleteListener = listener
-    }
-
-    @Deprecated(
-        message = "改用响应式 events: SharedFlow<GSYPlayerEvent>。" +
-            "示例：LaunchedEffect(controller) { controller.events.collect { if (it is GSYPlayerEvent.Prepared) ... } }",
-        replaceWith = ReplaceWith("events.collect { if (it is GSYPlayerEvent.Prepared) listener?.invoke() }"),
-    )
-    fun setOnPrepared(listener: (() -> Unit)?) {
-        onPreparedListener = listener
-    }
-
-    /**
-     * 注入用户级 [VideoAllCallBack]，与内部 dispatcher **链式分发**：
-     * - events SharedFlow 仍照常 emit；
-     * - [setOnPrepared] / [setOnComplete] / [setOnError] 三个老 setter 仍照常触发；
-     * - 你这里给的回调会在内部回调之后被调用，能拿到原始 22 项语义事件。
-     *
-     * 与历史 API 的差异：**禁止**直接在 host 上 `setVideoAllCallBack(yourCb)`——那会把
-     * dispatcher 顶掉，导致 events / setOnXxx 全部失效。请改用本入口。
-     *
-     * 传 `null` 表示卸载用户回调，dispatcher 自身仍然挂在 host 上。
-     *
-     * @param callback 用户实现的 [VideoAllCallBack]（可继承 [GSYSampleCallBack] 只重写关心的项）
-     */
-    fun setUserVideoAllCallBack(callback: VideoAllCallBack?) {
-        userCallback = callback
-    }
-
-    /**
-     * **逃生口（Escape Hatch）**：以"主线程 + released 安全 + null 安全"的方式
-     * 直接访问底层 [com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer] 实例，
-     * 调用 Compose 端尚未封装的方法（字幕 / 镜像 / 滤镜 / setSeekOnStart / 列表小窗 / 截图 / GIF 等）。
-     *
-     * **使用约束**：
-     * - 必须在主线程调用（内部不再切线程，避免与 GSY 内核线程模型冲突）；
-     * - controller 已永久销毁或已解绑时返回 `null`，block 不会执行；
-     * - **禁止**在 block 里调用 `player.setVideoAllCallBack(...)`——会把链式 dispatcher
-     *   顶掉，导致 events / setOnXxx 全部失效。需要回调请改用 [setUserVideoAllCallBack]。
-     *
-     * 用法示例：
-     * ```kotlin
-     * // 设置外挂字幕（Compose 端尚未封装直 setter）
-     * controller.withHost { player ->
-     *     player.setSubTitle("https://example.com/sub.srt")
-     * }
-     *
-     * // 拍快照
-     * val bmp = controller.withHost { player -> player.bitmap }
-     * ```
-     *
-     * @return block 的返回值；若 controller 已 released 或 host 尚未 attach 则返回 `null`
-     */
-    fun <R> withHost(block: (com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer) -> R): R? {
-        if (Looper.myLooper() !== Looper.getMainLooper()) {
-            throw IllegalStateException(
-                "GSYPlayerController.withHost 必须在主线程调用：" +
-                    "GSYVideoView 内核 (Surface / Handler / OrientationUtils) 都在主线程操作。",
-            )
-        }
-        if (released) return null
-        // View 已从 window 摘下（AndroidView.onRelease 已跑）时，禁止业务再操作 host——
-        // 内核 Surface 可能已经 detach，这里返回 null 让调用方按 no-op 处理，避免闪退。
-        if (!attached) return null
-        val player = activeHost() ?: return null
-        return block(player)
-    }
-
-    internal fun attachHost(player: GSYComposeHostPlayer) {
-        if (released) return
-        if (host === player && attached) return
-        val old = host
-        if (old !== player) old?.returnToInline()
-        if (released || host !== old) return
-        cancelSetup()
-        old?.let(::removeCallbacks)
-        val previous = old?.activeWindow()
-        val waiting = currentRequest(previous)
-        val move = old != null && previous === old && waiting == null &&
-            player.gsyVideoManager === old.gsyVideoManager &&
-            (old.gsyVideoManager.listener() === old || admittedSource === old.sourceBinding())
-        host = player
-        attached = true
-        if (old !== player) waiting?.previousSource = player.sourceBinding()
-        if (old != null && old !== player) {
-            if (move) {
-                old.moveTo(player)
-            } else {
-                cancelStart()
-                admittedSource = null
-                releaseHost(old)
-            }
-        }
-        if (host !== player) return
-        val current = activeHost() ?: return
-        installInternalCallback(player)
-        if (current !== player) installInternalCallback(current)
-        installLowLevelHooks(current)
-        if (hostPaused) current.onHostPause()
-        if (waiting != null && request === waiting) {
-            configureHost(current)
-            if (!hostPaused && activeHost() === current) current.onHostResume()
-        } else {
-            if (!move && old !== player) options.applyTo(current)
-            if (!hostPaused) {
-                if (move) current.resumeInline() else current.onHostResume()
-            }
-            if (activeHost() !== current) return
-            syncFromHost(current)
-            startTicking()
-            postStartIfReady()
-        }
-    }
-
-    private fun removeCallbacks(old: GSYComposeHostPlayer) {
-        old.activeWindow().setVideoAllCallBack(null)
-        old.setVideoAllCallBack(null)
-        old.setBufferingHook(null)
-        old.setSeekCompleteHook(null)
-    }
-
-    /**
-     * 把稳定的 [internalDispatcher] 挂到 host 上。
-     *
-     * 注意：dispatcher 是单例字段，既不会在 `setUp` / `attachHost` 反复 new，
-     * 也不会因为外部调 `host.setVideoAllCallBack(null)` 而被重建——
-     * 只是会被剥离一次后等下一次 `attachHost` / `setUp` 重新挂回。
-     */
-    private fun installInternalCallback(player: GSYComposeHostPlayer) {
-        player.setVideoAllCallBack(internalDispatcher)
-    }
-
-    /**
-     * 安装 [GSYComposeHostPlayer] 的两个底层 hook，把 [com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener]
-     * 中 VideoAllCallBack 不覆盖的 buffer / seek 边沿信号，转成 [GSYPlayerEvent.BufferingProgress] /
-     * [GSYPlayerEvent.SeekComplete] 两类事件 emit 到 [events]。
-     *
-     * Hook 在 [attachHost] 时安装，[detachHost] 时清理。全屏和小窗共享订阅，
-     * 由当前 Manager 的 listener 分发。
-     */
-    private fun installLowLevelHooks(player: GSYComposeHostPlayer) {
-        player.setBufferingHook { percent ->
-            _events.tryEmit(GSYPlayerEvent.BufferingProgress(percent.coerceIn(0, 100)))
-        }
-        player.setSeekCompleteHook {
-            _events.tryEmit(GSYPlayerEvent.SeekComplete)
-        }
-    }
-
-    /**
-     * View 端信号：[GSYPlayerSurface] 的 AndroidView 已从 composition 中移除。
-     *
-     * 该回调**只做 UI 侧解耦**：停 tick、卸 dispatcher、卸 hook；
-     * 但 **保留 [host] 引用**，交给 [dispose] 统一释放内核。
-     *
-     * 原因见 [attached] 的说明：Compose 会先卸 AndroidView 再卸父 DisposableEffect，
-     * 若这里就把 host 置空，[dispose] 里的 `host?.let { release() }` 会被跳过——
-     * 内核 MediaPlayer / Surface / 音频焦点都得不到释放（issue #4259）。
-     */
-    internal fun detachHost() {
-        pendingStart?.let(handler::removeCallbacks)
-        cancelSetup()
-        attached = false
-        stopTicking()
-        host?.let { old ->
-            if (old.activeWindow() === old) {
-                old.onHostPause()
-                syncFromHost(old)
-            }
-            removeCallbacks(old)
-        }
-    }
-
-    private fun currentRequest(player: GSYComposeHostPlayer?): Setup? {
-        val setup = request ?: return null
-        // Natural completion only retires a playback attempt. A direct View release,
-        // reset or successful replacement invalidates the source itself.
-        if (setup.previousSource == null || setup.previousSource === player?.sourceBinding()) return setup
-        request = null
-        cancelSetup()
-        return null
-    }
-
-    private fun cancelSetup() {
-        pendingSetup?.let(handler::removeCallbacks)
-        pendingSetup = null
-    }
-
-    private fun configureHost(player: GSYComposeHostPlayer) {
-        val setup = currentRequest(player) ?: return
-        val revision = player.sourceRevision
-        setup.builder.build(player)
-        if (activeHost() !== player || request !== setup) return
-        if (player.sourceRevision == revision) {
-            val delay = player.setupDelayMs
-            if (delay > 0 && currentRequest(player) === setup) {
-                val task = object : Runnable {
-                    override fun run() {
-                        if (pendingSetup !== this) return
-                        pendingSetup = null
-                        if (request === setup) activeHost()?.let(::configureHost)
-                    }
-                }
-                pendingSetup = task
-                handler.postDelayed(task, delay)
-            } else {
-                request = null
-            }
+            if (owner === current && owner.state().selection == state.selection) failure?.invoke(error.what, error.extra)
             return
         }
-        request = null
-        admittedSource = player.sourceBinding()
-        // build 触发的同步状态回调也能更改进度，此时 Builder 可能已把原值交给 View。
-        setup.seekOverride?.let(player::setSeekOnStart)
-        lastError = null
-        installInternalCallback(player)
-        installLowLevelHooks(player)
-        syncFromHost(player)
-        startTicking()
-        if (setup.play) start(player, post = true)
-    }
-
-    private fun startTicking() {
-        if (released) return
-        if (ticking) return
-        ticking = true
-        handler.removeCallbacks(tickRunnable)
-        handler.post(tickRunnable)
-    }
-
-    private fun stopTicking() {
-        ticking = false
-        handler.removeCallbacks(tickRunnable)
-    }
-
-    private fun syncFromHost(player: GSYComposeHostPlayer) {
-        val state = when (player.currentState) {
-            GSYVideoView.CURRENT_STATE_NORMAL -> GSYPlayState.Idle
-            GSYVideoView.CURRENT_STATE_PREPAREING -> GSYPlayState.Preparing
-            GSYVideoView.CURRENT_STATE_PLAYING -> GSYPlayState.Playing
-            GSYVideoView.CURRENT_STATE_PLAYING_BUFFERING_START -> GSYPlayState.Buffering
-            GSYVideoView.CURRENT_STATE_PAUSE -> GSYPlayState.Paused
-            GSYVideoView.CURRENT_STATE_AUTO_COMPLETE -> GSYPlayState.Completed
-            GSYVideoView.CURRENT_STATE_ERROR -> GSYPlayState.Error
-            else -> GSYPlayState.Idle
+        if (state.ready && (selected || before?.ready != true)) {
+            emit(Event.Prepared) { url, title, source -> onPrepared(url, title, source) }
+            if (owner !== current || owner.state().selection != state.selection) return
+            prepared?.invoke()
         }
-        val manager = player.gsyVideoManager
-        val listener = manager.listener()
-        val ownsMetrics = listener == null || listener === player
-        val duration = if (ownsMetrics) player.duration.coerceAtLeast(0L) else 0L
-        val position = if (ownsMetrics) player.currentPositionWhenPlaying.coerceAtLeast(0L) else 0L
-        val cur = if (duration > 0L) position.coerceAtMost(duration) else position
-        // Exo2PlayerManager / AliPlayerManager 等内核不触发 onBufferingUpdate 回调，
-        // 而是通过 getBufferedPercentage() 轮询返回 0..100（Ijk / System 返回 -1）。
-        val managerBuffer = if (ownsMetrics) runCatching { manager.bufferedPercentage }.getOrDefault(-1) else -1
-        val buffer = resolveBufferPercent(state, managerBuffer, player.buffterPoint)
-        if (managerBuffer > 0 && buffer != _snapshot.value.bufferPercent && buffer > 0) {
-            _events.tryEmit(GSYPlayerEvent.BufferingProgress(buffer))
+        if (owner !== current || owner.state().selection != state.selection) return
+        if (!selected && before?.seeking == true && !state.seeking && state.seekError == null) {
+            notifications.tryEmit(Event.SeekComplete)
+            host?.onSeekComplete()
         }
-        // P1-4 扩展字段：SAR / 网速 / 缓存命中。这些 API 在 host detached / 内核未就绪时
-        // 可能抛或返回 0，以 runCatching 兜底，保证 tick 不被 player 内部状态错位带崩。
-        val sarNum = if (ownsMetrics) runCatching { player.videoSarNum }.getOrDefault(0) else 0
-        val sarDen = if (ownsMetrics) runCatching { player.videoSarDen }.getOrDefault(0) else 0
-        val netSpeed = if (ownsMetrics) runCatching { player.netSpeed }.getOrDefault(0L) else 0L
-        // Post-15.0.0 / B01: format the same sample. Another getter may advance the counter.
-        val netSpeedText = CommonUtil.getTextSpeed(netSpeed)
-        val cacheReady = ownsMetrics && runCatching { manager.isCacheFile }.getOrDefault(false)
-        val next = GSYPlayerSnapshot(
-            state = state,
-            currentPosition = cur,
-            duration = duration,
-            bufferPercent = buffer,
-            isPlaying = ownsMetrics && (state == GSYPlayState.Playing ||
-                (state == GSYPlayState.Buffering && playbackSnapshot?.playRequested != false)),
-            errorWhat = lastError?.what ?: 0,
-            errorExtra = lastError?.extra ?: 0,
-            videoWidth = if (ownsMetrics) player.currentVideoWidth else 0,
-            videoHeight = if (ownsMetrics) player.currentVideoHeight else 0,
-            videoSarNum = sarNum,
-            videoSarDen = sarDen,
-            netSpeed = netSpeed,
-            netSpeedText = netSpeedText,
-            isCacheReady = cacheReady,
-            // 14.1.0 / #4267: Builder and direct Host setters also change speed;
-            // a Controller cache would keep publishing the previous video's value.
-            speed = player.speed,
-            isLocked = locked,
-        )
-        _snapshot.value = next
-        // 双写守恒：stateFlow 与 snapshot 在同一行同步赋值（且整个 syncFromHost 由
-        // tickRunnable 在主线程 post 调用），二者数据值永远 ===；订阅模型的 commit
-        // 时机略有差异（Compose snapshot 在下一帧提交，StateFlow 立即可见），属语义
-        // 而非数据漂移。详见 README "Compose 状态读取" 一节。
-        _stateFlow.value = next
+        if (state.ended && (selected || before?.ended != true)) {
+            intended = false
+            emit(Event.AutoComplete) { url, title, source -> onAutoComplete(url, title, source) }
+            if (owner === current && owner.state().selection == state.selection) complete?.invoke()
+        }
     }
 
-    /**
-     * 只有在「未 released 且 View 仍附着」时才返回 host，否则返回 null。
-     *
-     * 所有对外的播控 / setter 都通过这个门进入，保证：
-     * - `dispose()` 永久销毁后不再触碰内核；
-     * - `AndroidView.onRelease` 已跑到「controller.dispose 之前」的空窗期，业务
-     *   调用 `play/pause/seek/setter` 会自动 no-op，不误操作已解绑的 View。
-     *
-     * 注意：读取 [snapshot] / [stateFlow] 不走这里——那两者只是缓存值，读取无副作用。
-     */
-    private fun activeHost(): GSYComposeHostPlayer? {
-        if (released || !attached) return null
-        return host?.activeWindow()
+    /** A caller may queue a source before Compose has created its first visible output. */
+    fun setUp(builder: GSYVideoOptionBuilder, autoPlay: Boolean = false) {
+        checkMain()
+        if (disposed) return
+        val frozen = options.snapshot(builder)
+        frozen.toMediaItem() // Validate before retiring the current source.
+        request = frozen
+        admitted = false
+        intended = autoPlay
+        startPosition = frozen.seekOnStart.coerceAtLeast(0L)
+        awaitingStart = true
+        if (factory === configuredFactory) {
+            // setUp, not composition, snapshots PlayerFactory and CacheFactory. A host can
+            // already be visible when the caller changes backends for the next source.
+            retireSession()
+        } else current?.let { if (!it.isReleased) it.stop() }
+        if (request !== frozen) return
+        if (context != null) configure(frozen)
+        if (autoPlay && context != null) admit()
+    }
+
+    fun setUp(url: String, cacheWithPlay: Boolean = false, title: String = "", autoPlay: Boolean = false) {
+        setUp(GSYVideoOptionBuilder().setUrl(url).setCacheWithPlay(cacheWithPlay).setVideoTitle(title), autoPlay)
+    }
+
+    private fun configure(frozen: GSYVideoOptionBuilder) {
+        val owner = session
+        // 17.0.0. Select the audio mode before setMediaItem opens the decoder.
+        // Independent engines keep their native speed policy.
+        val bridge = owner.capability(ManagerPlaybackEngine::class.java)
+        val soundTouch = options.soundTouch(frozen)
+        if (soundTouch == null) bridge?.clearSpeedMode() else bridge?.setSpeedMode(soundTouch, true)
+        if (owner.state().speed != frozen.speed) owner.setSpeed(frozen.speed)
+        host?.showTitle(frozen.videoTitle)
+        host?.resetBufferPoint()
+        host?.let { options.applyTo(it, frozen) }
+        publish(GSYPlayerSnapshot(speed = owner.state().speed, isLocked = locked))
+    }
+
+    private fun admit() {
+        val frozen = request ?: return
+        if (context == null || admitted || starting === frozen) return
+        val owner = session
+        starting = frozen
+        try {
+            emit(Event.StartPrepared) { url, title, source -> onStartPrepared(url, title, source) }
+        } finally {
+            if (starting === frozen) starting = null
+        }
+        if (disposed || frozen !== request || owner !== current) return
+        if (factory === configuredFactory) {
+            val shared = GSYVideoManager.instance()
+            shared.initContext(checkNotNull(context))
+            if (shared.controller !== owner) shared.bindController(owner)
+            owner.setMuted(shared.isNeedMute)
+            if (shared.isNeedTimeOutOther) owner.setPrepareTimeoutMs(shared.timeOut.toLong())
+        }
+        admitted = true
+        intended = intended && frozen.isStartAfterPrepared
+        owner.setPlayWhenReady(intended && !hostPaused)
+        owner.setMediaItem(frozen.toMediaItem())
+        if (frozen === request && owner === current && intended && !hostPaused) consumeStartPosition(owner)
+    }
+
+    // 17.0.0. Preparing a paused item must not consume the first-play seek.
+    private fun consumeStartPosition(owner: PlaybackController) {
+        if (!awaitingStart) return
+        awaitingStart = false
+        val position = startPosition
+        startPosition = 0L
+        if (position > 0) {
+            // A synchronous seek-complete still reports the preloaded (paused) state.
+            // Do not erase the pending user play command before play() is issued.
+            applyingStartPosition = true
+            try { owner.seekTo(position) } finally { applyingStartPosition = false }
+        }
     }
 
     fun play() {
-        currentRequest(host?.activeWindow())?.let { it.play = true; return }
-        activeHost()?.let { start(it) }
-    }
-
-    fun togglePlayPause() {
-        val p = activeHost() ?: return
-        currentRequest(p)?.let { it.play = !it.play; return }
-        if (pendingStart?.binding === p.playbackBinding()) {
-            cancelStart()
-            return
-        }
-        when (p.currentState) {
-            GSYVideoView.CURRENT_STATE_PLAYING,
-            GSYVideoView.CURRENT_STATE_PLAYING_BUFFERING_START -> pause()
-            GSYVideoView.CURRENT_STATE_PAUSE -> resume()
-            GSYVideoView.CURRENT_STATE_AUTO_COMPLETE,
-            GSYVideoView.CURRENT_STATE_NORMAL,
-            GSYVideoView.CURRENT_STATE_ERROR -> play()
-            else -> {}
+        checkMain()
+        if (disposed || request == null) return
+        intended = true
+        if (!admitted) admit() else if (!hostPaused) {
+            val owner = session
+            val selection = owner.state().selection
+            consumeStartPosition(owner)
+            if (owner === current && !owner.isReleased && owner.state().selection == selection &&
+                intended && !hostPaused) owner.play()
         }
     }
 
     fun pause() {
-        cancelStart()
-        request?.play = false
-        if (!released) host?.activeWindow()?.onVideoPause()
+        checkMain()
+        intended = false
+        current?.takeUnless { it.isReleased }?.pause()
     }
 
-    fun resume() {
-        currentRequest(host?.activeWindow())?.let { it.play = true; return }
-        activeHost()?.let { start(it, resume = true) }
+    fun resume() = play()
+    fun retry() = play()
+
+    fun togglePlayPause() {
+        checkMain()
+        if (locked || disposed || request == null) return
+        if (intended) {
+            pause()
+            if (isFullscreen) emit(Event.ClickStopFullscreen) { u, t, p -> onClickStopFullscreen(u, t, p) }
+            else emit(Event.ClickStop) { u, t, p -> onClickStop(u, t, p) }
+        } else {
+            when {
+                !admitted -> emit(Event.ClickStartIcon) { u, t, p -> onClickStartIcon(u, t, p) }
+                snapshot.value.state == GSYPlayState.Error -> emit(Event.ClickStartError) { u, t, p -> onClickStartError(u, t, p) }
+                isFullscreen -> emit(Event.ClickResumeFullscreen) { u, t, p -> onClickResumeFullscreen(u, t, p) }
+                else -> emit(Event.ClickResume) { u, t, p -> onClickResume(u, t, p) }
+            }
+            play()
+        }
     }
 
     fun seekTo(positionMs: Long) {
-        val p = activeHost() ?: return
-        val duration = p.duration.coerceAtLeast(0L)
-        val target = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
-        p.seekTo(target)
+        checkMain()
+        if (disposed) return
+        if (!admitted) { setSeekOnStart(positionMs); return }
+        startPosition = 0L
+        val end = session.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+        session.seekTo(positionMs.coerceIn(0L, end))
     }
 
     fun seekRelative(deltaMs: Long) {
-        val p = activeHost() ?: return
-        // 16.0.0: clamp before adding so a large forward seek cannot wrap to the start.
-        val cur = p.currentPositionWhenPlaying.coerceAtLeast(0L)
-        seekTo(cur + deltaMs.coerceAtMost(Long.MAX_VALUE - cur))
+        val position = current?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        seekTo(position + deltaMs.coerceAtMost(Long.MAX_VALUE - position))
+    }
+
+    internal fun gestureCommitted(type: GSYGestureType) {
+        when (type) {
+            GSYGestureType.Progress -> emit(Event.TouchScreenSeekPosition) { u, t, p -> onTouchScreenSeekPosition(u, t, p) }
+            GSYGestureType.Volume -> emit(Event.TouchScreenSeekVolume) { u, t, p -> onTouchScreenSeekVolume(u, t, p) }
+            GSYGestureType.Brightness -> emit(Event.TouchScreenSeekLight) { u, t, p -> onTouchScreenSeekLight(u, t, p) }
+            GSYGestureType.None -> Unit
+        }
+    }
+
+    internal fun seekFromControls(positionMs: Long) {
+        if (isFullscreen) emit(Event.ClickSeekbarFullscreen) { u, t, p -> onClickSeekbarFullscreen(u, t, p) }
+        else emit(Event.ClickSeekbar) { u, t, p -> onClickSeekbar(u, t, p) }
+        seekTo(positionMs)
     }
 
     fun setSpeed(speed: Float, soundTouch: Boolean = true) {
-        activeHost()?.let { p ->
-            p.setSpeedPlaying(speed, soundTouch)
-            syncFromHost(p)
+        checkMain()
+        if (disposed) return
+        require(speed.isFinite() && speed > 0f)
+        current?.let { owner ->
+            val bridge = owner.capability(ManagerPlaybackEngine::class.java)
+            bridge?.setSpeedMode(soundTouch, true)
+            // The common controller coalesces equal numeric rates. A mode-only
+            // change must still reach a prepared IPlayerManager on its owner.
+            if (bridge != null && owner.state().speed == speed) {
+                if (bridge.supportsSpeed()) bridge.setSpeed(speed)
+            } else owner.setSpeed(speed)
         }
+        request?.setSpeed(speed)?.setSoundTouch(soundTouch)
+        host?.setSpeed(speed, soundTouch, false)
     }
 
     fun setLocked(locked: Boolean) {
+        checkMain()
         this.locked = locked
-        activeHost()?.let { syncFromHost(it) }
+        publish(observable.value.copy(isLocked = locked))
     }
 
-    fun retry() = play()
-
-    /**
-     * 调整渲染 View 布局参数以适应比例变化（配合 [com.shuyu.gsyvideoplayer.utils.GSYVideoType.setShowType] 使用），
-     * 对应 [com.shuyu.gsyvideoplayer.video.base.GSYTextureRenderView.changeTextureViewShowType]。
-     *
-     * 用法示例：
-     * ```kotlin
-     * GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_16_9)
-     * controller.changeTextureViewShowType()
-     * ```
-     */
-    fun changeTextureViewShowType() {
-        requireMainThread("changeTextureViewShowType")
-        if (released) return
-        val p = host?.takeIf { attached } ?: return
-        p.changeTextureViewShowType()
-        p.renderProxy?.requestLayout()
-        val current = p.activeWindow()
-        if (current !== p) {
-            current.changeTextureViewShowType()
-            current.renderProxy?.requestLayout()
-        }
+    fun setOnError(listener: ((what: Int, extra: Int) -> Unit)?) { failure = listener }
+    fun setOnPrepared(listener: (() -> Unit)?) { prepared = listener }
+    fun setOnComplete(listener: (() -> Unit)?) { complete = listener }
+    fun setUserVideoAllCallBack(callback: VideoAllCallBack?) {
+        checkMain()
+        userCallback = callback
+        request?.setVideoAllCallBack(callback)
     }
-
-    /**
-     * 进入"窗口层全屏"——复用 GSY 内核的 [com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer.startWindowFullscreen]。
-     *
-     * 内核会反射克隆出**第二个** [GSYComposeHostPlayer] 作为全屏播放器，原 host 暂时停泊；
-     * 由于 [installInternalCallback] 注入的是稳定 dispatcher 实例，且 Java 全屏管线会自动
-     * 把 `mVideoAllCallBack` 一并复制到克隆体上，所以全屏期间 events / userCallback 仍然能
-     * 正常触发。
-     *
-     * **使用约束**：必须在主线程；`activity` 必须是当前持有 [GSYPlayerSurface] 的 Activity。
-     *
-     * @param activity     宿主 Activity，用来挂全屏 ContentView
-     * @param hideActionBar 是否隐藏 ActionBar
-     * @param hideStatusBar 是否隐藏 StatusBar
-     */
-    fun enterFullscreen(activity: Activity, hideActionBar: Boolean = true, hideStatusBar: Boolean = true) {
-        if (released) return
-        val p = activeHost() ?: return
-        if (p.isIfCurrentIsFullscreen) return
-        p.startWindowFullscreen(activity, hideActionBar, hideStatusBar)
-    }
-
-    /**
-     * 退出"窗口层全屏"——委托给 [GSYVideoManager.backFromWindowFull]，与原生
-     * [com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer.backFromFull] 走同一通路。
-     *
-     * 退出后 [GSYPlayerEvent.QuitFull] 会自动 emit 到 [events]。
-     *
-     * @return 是否真正执行了退出（false 表示当前并不在全屏态）
-     */
-    fun exitFullscreen(activity: Activity): Boolean {
-        val current = activeHost() ?: return false
-        if (!current.isIfCurrentIsFullscreen || current.gsyVideoManager.listener() !== current) return false
-        return GSYVideoManager.backFromWindowFull(activity)
-    }
-
-    /** 当前是否处于全屏态（直接读取 host）。 */
-    val isFullscreen: Boolean
-        get() = activeHost()?.isIfCurrentIsFullscreen == true
-
-    // ==================== R3 P1-5 ｜ 直 setter（builder-only 字段的 controller 直访入口） ====================
-    //
-    // GSY 内核很多字段历史上仅在 [GSYVideoOptionBuilder] 中以"链式 builder"方式暴露——这意味着：
-    // - setUp 之后想动态调整（比如 prepared 后再切换循环），只能通过 host 直访 / withHost 闭包；
-    // - 这些字段语义稳定（与 mediaPlayer 配置 + UI 语义一一对应），适合在 controller 上提供
-    //   一组幂等、null-safe、released-safe 的直 setter，免去用户每次都 withHost 的样板。
-    //
-    // 设计准则：
-    // - 主线程门：与 [withHost] 一致，避免内核 Handler 与 OrientationUtils 混线程；
-    // - released no-op：release 后所有 setter 不抛异常、不报错，保持组件解构安全；
-    // - 字段值同步缓存到 controller 上，attach 新 host 时（含全屏克隆体）自动 reapply，避免丢配置。
-
-    private val options = ControllerOptions()
-
-    private fun requireMainThread(name: String) {
-        if (Looper.myLooper() !== Looper.getMainLooper()) {
-            throw IllegalStateException(
-                "GSYPlayerController.$name 必须在主线程调用：" +
-                    "GSYVideoView 内核 (Surface / Handler / OrientationUtils) 都在主线程操作。",
-            )
-        }
-    }
-
-    /**
-     * 设置 HTTP 请求头，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setMapHeadData]。
-     * 仅由下一次 setUp 消费一次。不会修改当前播放或之前排队的媒体。
-     */
-    fun setHeaders(headers: Map<String, String>?) {
-        requireMainThread("setHeaders")
-        if (released) return
-        options.headers = headers?.toMap().orEmpty()
-    }
-
-    /**
-     * 设置缓存目录，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setUp] 第三参数 `cachePath`。
-     * 缓存目录只在 [setUp] 时传入内核。当前播放和之前排队的请求保持不变。
-     */
-    fun setCachePath(cachePath: java.io.File?) {
-        requireMainThread("setCachePath")
-        if (released) return
-        options.cachePath = cachePath
-    }
-
-    /**
-     * 设置 prepared 之后自动 seek 到的位置，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setSeekOnStart]。
-     * 仅对一次起播生效，传 0 可取消。等待配置或尚未起播时属于该媒体，已起播后留给下一次 setUp。
-     */
+    fun setHeaders(headers: Map<String, String>?) { checkMain(); options.headers = headers?.toMap().orEmpty() }
+    fun setCachePath(cachePath: File?) { checkMain(); options.cachePath = cachePath }
     fun setSeekOnStart(positionMs: Long) {
-        requireMainThread("setSeekOnStart")
-        if (released) return
-        // 16.0.0: 起播位置只交给一个请求。退窗时新请求不能写到旧 View，已接纳的请求也不能再传给下一条。
-        val player = host?.activeWindow()
-        val waiting = currentRequest(player)
+        checkMain()
+        val target = positionMs.coerceAtLeast(0L)
         when {
-            waiting != null -> waiting.seekOverride = positionMs
-            player != null && player.awaitingStart(admittedSource) -> player.setSeekOnStart(positionMs)
-            else -> options.seekOnStart = positionMs
+            request == null -> options.seekOnStart = target
+            !admitted || awaitingStart -> startPosition = target
+            current?.state()?.ready == false && intended -> session.seekTo(target)
+            else -> options.seekOnStart = target
         }
     }
 
-    /**
-     * 设置循环播放，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setLooping]。
-     */
     fun setLooping(looping: Boolean) {
-        requireMainThread("setLooping")
-        if (released) return
+        checkMain()
         options.looping = looping
-        val waiting = currentRequest(host?.activeWindow())
-        if (waiting != null) waiting.builder.setLooping(looping)
-        else activeHost()?.setLooping(looping)
+        request?.setLooping(looping)
+        host?.setLooping(looping)
     }
-
-    /**
-     * 设置 prepared 后是否自动起播，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setStartAfterPrepared]。
-     * 默认 true；置为 false 可实现"预加载 + 待用户点击"模式。
-     */
     fun setStartAfterPrepared(startAfterPrepared: Boolean) {
-        requireMainThread("setStartAfterPrepared")
-        if (released) return
+        checkMain()
         options.startAfterPrepared = startAfterPrepared
-        val waiting = currentRequest(host?.activeWindow())
-        if (waiting != null) waiting.builder.setStartAfterPrepared(startAfterPrepared)
-        else activeHost()?.setStartAfterPrepared(startAfterPrepared)
+        request?.setStartAfterPrepared(startAfterPrepared)
+        host?.setStartAfterPrepared(startAfterPrepared)
     }
-
-    /**
-     * 设置 ExoPlayer 内核覆盖的扩展名（如 hls / dash），对应
-     * [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setOverrideExtension]。
-     * 仅 ExoPlayer 内核生效。
-     */
     fun setOverrideExtension(overrideExtension: String?) {
-        requireMainThread("setOverrideExtension")
-        if (released) return
+        checkMain()
         options.overrideExtension = overrideExtension
-        val waiting = currentRequest(host?.activeWindow())
-        if (waiting != null) waiting.builder.setOverrideExtension(overrideExtension)
-        else activeHost()?.setOverrideExtension(overrideExtension)
+        request?.setOverrideExtension(overrideExtension)
+        host?.setOverrideExtension(overrideExtension)
     }
-
-    /**
-     * 设置暂停后是否显示最后一帧封面，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setShowPauseCover]。
-     */
     fun setShowPauseCover(showPauseCover: Boolean) {
-        requireMainThread("setShowPauseCover")
-        if (released) return
+        checkMain()
         options.showPauseCover = showPauseCover
-        val waiting = currentRequest(host?.activeWindow())
-        if (waiting != null) waiting.builder.setShowPauseCover(showPauseCover)
-        else activeHost()?.setShowPauseCover(showPauseCover)
+        request?.setShowPauseCover(showPauseCover)
+        host?.setShowPauseCover(showPauseCover)
     }
-
-    /**
-     * 设置是否在丢失音频焦点时 release 内核，对应
-     * [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setReleaseWhenLossAudio]。
-     */
     fun setReleaseWhenLossAudio(releaseWhenLossAudio: Boolean) {
-        requireMainThread("setReleaseWhenLossAudio")
-        if (released) return
+        checkMain()
         options.releaseWhenLossAudio = releaseWhenLossAudio
-        val waiting = currentRequest(host?.activeWindow())
-        if (waiting != null) waiting.builder.setReleaseWhenLossAudio(releaseWhenLossAudio)
-        else activeHost()?.setReleaseWhenLossAudio(releaseWhenLossAudio)
+        request?.setReleaseWhenLossAudio(releaseWhenLossAudio)
+        host?.setReleaseWhenLossAudio(releaseWhenLossAudio)
     }
 
-    private fun releaseHost(root: GSYComposeHostPlayer) {
-        val window = root.activeWindow()
-        try {
-            if (window !== root) window.release()
-        } finally {
-            root.release()
+    // 17.0.0. Window transitions originate in the host widget. Playback state
+    // alone cannot distinguish them, and replaying playback callbacks here would duplicate events.
+    private val windowCallbacks = object : GSYSampleCallBack() {
+        override fun onEnterSmallWidget(url: String?, vararg objects: Any?) {
+            if (current != null && !disposed) emit(Event.EnterSmall) { u, t, p -> onEnterSmallWidget(u, t, p) }
+        }
+        override fun onQuitSmallWidget(url: String?, vararg objects: Any?) {
+            if (current != null && !disposed) emit(Event.QuitSmall) { u, t, p -> onQuitSmallWidget(u, t, p) }
+        }
+        override fun onClickStartThumb(url: String?, vararg objects: Any?) {
+            if (current != null && !disposed) emit(Event.ClickStartThumb) { u, t, p -> onClickStartThumb(u, t, p) }
         }
     }
 
-    fun release() {
-        // 业务侧软释放：释放当前播放（stopPlay + 还原 state 到 NORMAL），
-        // 但保留 host 引用与 controller 自身，使后续 setUp() 仍可在同一 Surface 上重新起播。
-        // 永久销毁请使用内部 dispose()，由 rememberGSYPlayerController 的 DisposableEffect 触发。
-        if (released) return
-        cancelStart()
-        cancelSetup()
-        request = null
-        admittedSource = null
-        options.headers = null
-        options.seekOnStart = null
-        stopTicking()
-        host?.let { old ->
-            try {
-                releaseHost(old)
-            } catch (_: Throwable) {
-            }
+    internal fun attachHost(player: GSYComposeHostPlayer) {
+        checkMain()
+        if (disposed || host === player) return
+        detachHost()
+        context = player.context.applicationContext
+        host = player
+        // 17.0.0. The original no-factory API retains the user's GSY render type.
+        // Independent Compose sessions own a direct output unless the host overrides it.
+        if (factory !== configuredFactory) player.setVideoOutput(com.shuyu.gsyvideoplayer.ui.VideoOutput.DIRECT)
+        player.showTitle(request?.videoTitle)
+        player.replaceWindowCallbacks(null, windowCallbacks)
+        player.setController(session)
+        player.setBufferingHook { if (host === player) sample(session, session.state()) }
+        player.setOnClickListener {
+            if (isFullscreen) emit(Event.ClickBlankFullscreen) { u, t, p -> onClickBlankFullscreen(u, t, p) }
+            else emit(Event.ClickBlank) { u, t, p -> onClickBlank(u, t, p) }
         }
-        lastError = null
-        val idle = GSYPlayerSnapshot(speed = host?.speed ?: 1f, isLocked = locked)
-        _snapshot.value = idle
-        _stateFlow.value = idle
-        // 注意：不置空 host、不卸 dispatcher——保持 Surface 复用，setUp 可直接重新起播
+        options.applyTo(player, request)
+        if (!admitted) {
+            request?.let(::configure)
+            if (intended) admit()
+        } else sample(session, session.state())
     }
 
-    /**
-     * 永久销毁 controller。仅由 [rememberGSYPlayerController] 的 DisposableEffect 在
-     * Composable 退出时调用。一旦 dispose，所有 setter / setUp 都变 no-op。
-     *
-     * 关键保证（issue #4259）：Compose 会先调 [detachHost]（由 AndroidView.onRelease
-     * 触发），再调本方法（由 DisposableEffect.onDispose 触发）。[detachHost] **不再
-     * 清空 host 引用**，因此这里的 `host?.let { it.release() }` 一定能拿到实例，
-     * 保证 MediaPlayer / Surface / 音频焦点等内核资源被释放。
-     */
-    internal fun dispose() {
-        if (released) return
-        released = true
-        cancelStart()
-        cancelSetup()
-        attached = false
-        stopTicking()
-        handler.removeCallbacksAndMessages(null)
-        host?.let { old ->
-            removeCallbacks(old)
-            try {
-                releaseHost(old)
-            } catch (_: Throwable) {
-            }
-        }
+    internal fun detachHost() {
+        checkMain()
+        val previous = host ?: return
         host = null
+        main.removeCallbacks(tick)
+        previous.setOnClickListener(null)
+        previous.setBufferingHook(null)
+        previous.replaceWindowCallbacks(windowCallbacks, null)
+        previous.setController(null)
+    }
+
+    internal fun onHostPause() {
+        hostPaused = true
+        if (intended) current?.pause()
+    }
+    internal fun onHostResume() {
+        hostPaused = false
+        if (intended) play()
+    }
+
+    fun <R> withHost(block: (StandardGSYVideoPlayer) -> R): R? {
+        checkMain()
+        return host?.let(block)
+    }
+
+    fun changeTextureViewShowType() {
+        checkMain()
+        host?.let { it.changeTextureViewShowType(); it.playerView.requestLayout() }
+    }
+
+    fun enterFullscreen(activity: Activity, hideActionBar: Boolean = true, hideStatusBar: Boolean = true) {
+        checkMain()
+        if (disposed || activity.isFinishing || activity.isDestroyed || isFullscreen) return
+        this.hideActionBar = hideActionBar
+        this.hideStatusBar = hideStatusBar
+        isFullscreen = true
+        emit(Event.EnterFull) { u, t, p -> onEnterFullscreen(u, t, p) }
+    }
+
+    fun exitFullscreen(activity: Activity): Boolean {
+        checkMain()
+        if (!isFullscreen) return false
+        isFullscreen = false
+        if (!activity.isDestroyed) emit(Event.QuitFull) { u, t, p -> onQuitFullscreen(u, t, p) }
+        return true
+    }
+
+    private fun retireSession() {
+        val owner = current ?: return
+        current = null
+        previous = null
+        main.removeCallbacks(tick)
+        host?.setController(null)
+        if (factory === configuredFactory) {
+            val shared = GSYVideoManager.instance()
+            if (shared.controller === owner) shared.bindController(null)
+        }
+        owner.close()
+    }
+
+    /** Release the decoder. Reusing the same composable with setUp builds a fresh session. */
+    fun release() {
+        checkMain()
+        main.removeCallbacks(tick)
+        isFullscreen = false
+        val outgoing = request
+        intended = false
+        admitted = false
         request = null
-        admittedSource = null
-        options.headers = null
-        userCallback = null
-        onErrorListener = null
-        onCompleteListener = null
-        onPreparedListener = null
+        retireSession()
+        options = ControllerOptions()
+        host?.showTitle(null)
+        publish(GSYPlayerSnapshot(isLocked = locked))
+        if (outgoing != null) {
+            notifications.tryEmit(Event.Complete)
+            (outgoing.videoAllCallBack ?: userCallback)?.onComplete(
+                outgoing.toMediaItem().url, outgoing.videoTitle, host ?: this)
+        }
+    }
+
+    internal fun dispose() {
+        if (disposed) return
+        disposed = true
+        try { release() } finally {
+            detachHost()
+            context = null
+            userCallback = null
+            failure = null
+            complete = null
+            prepared = null
+        }
     }
 }
 
-/**
- * 统一合并内核轮询缓冲百分比（Exo2 / AliPlayer 的 `getBufferedPercentage()`，返回 `0..100`）
- * 与回调缓冲点（Ijk / System / ProxyCache 的 `onBufferingUpdate` -> `mBufferPoint`）。
- */
+/** Normalize polled and push buffering updates without carrying data across selections. */
 internal fun resolveBufferPercent(
     state: GSYPlayState,
     managerBufferedPercentage: Int,
     hostBufferPoint: Int,
 ): Int {
-    val activeState = state == GSYPlayState.Playing ||
-        state == GSYPlayState.Buffering ||
-        state == GSYPlayState.Paused ||
-        state == GSYPlayState.Completed
-    val effectiveManagerBuffer = if (activeState && managerBufferedPercentage > 0) {
+    val active = state == GSYPlayState.Playing || state == GSYPlayState.Buffering ||
+        state == GSYPlayState.Paused || state == GSYPlayState.Completed
+    val percentage = if (active && managerBufferedPercentage > 0) {
         if (managerBufferedPercentage > 94) 100 else managerBufferedPercentage
-    } else {
-        -1
-    }
-    val rawBuffer = if (effectiveManagerBuffer > 0) {
-        effectiveManagerBuffer
-    } else {
-        hostBufferPoint
-    }
-    return rawBuffer.coerceIn(0, 100)
+    } else hostBufferPoint
+    return percentage.coerceIn(0, 100)
 }

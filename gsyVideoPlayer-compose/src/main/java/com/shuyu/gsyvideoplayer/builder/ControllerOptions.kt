@@ -2,7 +2,6 @@ package com.shuyu.gsyvideoplayer.builder
 
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoView
 
-/** 16.0.0: 两个 setUp 入口共用同一份控制器默认值。仅在请求副本上合并，保留调用方的 Builder。 */
 internal class ControllerOptions {
     var looping: Boolean? = null
     var startAfterPrepared: Boolean? = null
@@ -13,9 +12,14 @@ internal class ControllerOptions {
     var cachePath: java.io.File? = null
     var headers: Map<String, String>? = null
 
+    // 17.0.0. Omitting this option preserves decoder-specific settings. Explicit
+    // false still needs to turn off a previously enabled SoundTouch mode.
+    fun soundTouch(builder: GSYVideoOptionBuilder): Boolean? =
+        if (builder.hasSoundTouch()) builder.mSounchTouch else null
+
     fun snapshot(builder: GSYVideoOptionBuilder): GSYVideoOptionBuilder {
         val frozen = builder.snapshotForPlayback()
-        // Builder 显式指定的字段取代早先的直设值，换源时也不能让旧值重新生效。
+
         if (frozen.hasLooping()) looping = null
         else looping?.let(frozen::setLooping)
         if (frozen.hasStartAfterPrepared()) startAfterPrepared = null
@@ -31,12 +35,21 @@ internal class ControllerOptions {
         if (!frozen.hasMapHeadData()) headers?.let(frozen::setMapHeadData)
         headers = null
 
-        // 即使没有指定进度，也要在新请求获准后清掉旧 View 上未消费的位置。
         if (!frozen.hasSeekOnStart()) frozen.setSeekOnStart(seekOnStart ?: 0L)
         seekOnStart = null
         return frozen
     }
 
+    fun applyTo(player: GSYVideoView, request: GSYVideoOptionBuilder?) {
+        // 17.0.0. A frozen request includes explicit defaults. Restore them on a reused
+        // host and on a new output created for this same selection.
+        if (request != null) {
+            request.applyWindowOptions(player)
+            player.setSpeed(request.speed, request.mSounchTouch, false)
+        } else applyTo(player)
+    }
+
+    // 17.0.0. Keep the one-argument JVM entry used by binaries built against 16.
     fun applyTo(player: GSYVideoView) {
         looping?.let(player::setLooping)
         startAfterPrepared?.let(player::setStartAfterPrepared)

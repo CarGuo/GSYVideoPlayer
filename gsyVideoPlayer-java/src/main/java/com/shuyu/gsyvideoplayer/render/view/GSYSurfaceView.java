@@ -3,11 +3,9 @@ package com.shuyu.gsyvideoplayer.render.view;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
-import android.view.PixelCopy;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -24,10 +22,6 @@ import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.MeasureHelper;
 
 import java.io.File;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 
 /**
  * SurfaceView
@@ -40,13 +34,6 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
     private final FrameCapture capture = new FrameCapture();
     private boolean closed;
     private Surface displayed;
-    private static final ThreadPoolExecutor COPIER = new ThreadPoolExecutor(
-            1, 1, 20, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1),
-            task -> new Thread(task, "GSY-PixelCopy"));
-    static {
-        COPIER.allowCoreThreadTimeOut(true);
-    }
-
     private MeasureHelper.MeasureFormVideoParamsListener mVideoParamsListener;
 
     private MeasureHelper measureHelper;
@@ -149,48 +136,11 @@ public class GSYSurfaceView extends SurfaceView implements SurfaceHolder.Callbac
      * @param shotHigh 是否需要高清的
      */
     public void taskShotPic(GSYVideoShotListener gsyVideoShotListener, boolean shotHigh) {
-        Handler main = new Handler(Looper.getMainLooper());
-        if (Looper.myLooper() != main.getLooper()) {
-            main.post(() -> taskShotPic(gsyVideoShotListener, shotHigh));
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            new Handler(Looper.getMainLooper()).post(() -> taskShotPic(gsyVideoShotListener, shotHigh));
             return;
         }
-        FrameCapture.Request request = capture.begin(gsyVideoShotListener);
-        if (request == null) return;
-        Surface source = displayed;
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || source == null || !source.isValid()) {
-            request.run();
-            return;
-        }
-        if (closed) {
-            request.run();
-            return;
-        }
-        final int width = getSizeW(), height = getSizeH();
-        if (!FrameCapture.fitsBudget(width, height, 4)) {
-            request.run();
-            return;
-        }
-        try {
-            COPIER.execute(() -> {
-                if (!request.isActive()) return;
-                Bitmap bitmap = Bitmap.createBitmap(width, height,
-                        shotHigh ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565);
-                try {
-                    PixelCopy.request(source, bitmap, result -> {
-                        if (result == PixelCopy.SUCCESS) request.getBitmap(bitmap);
-                        else {
-                            bitmap.recycle();
-                            request.run();
-                        }
-                    }, main);
-                } catch (RuntimeException unavailable) {
-                    bitmap.recycle();
-                    request.run();
-                }
-            });
-        } catch (RejectedExecutionException busy) {
-            request.run();
-        }
+        capture.readSurface(closed ? null : displayed, getSizeW(), getSizeH(), shotHigh, gsyVideoShotListener);
     }
 
     /**

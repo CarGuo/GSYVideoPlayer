@@ -1,70 +1,12 @@
-# Keep Last Frame Demo
+# Keeping a picture during handoff
 
-`KeepLastFrameVideo` is a demo-level player for validating the behavior of keeping the last rendered frame after natural playback completion. It does not change the base player's default completion state and does not affect other player pages globally.
+[中文](KEEP_LAST_FRAME.md) · [Guides](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)
 
-## Goals
+A vertical feed needs a placeholder until the next picture arrives. The Demo's [ShortFeedPlayback](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ShortFeedPlayback.kt) tracks selection and visible output. [FeedOutput](../app/src/main/java/com/example/gsyvideoplayer/compose/host/FeedOutput.kt) manages each page's texture.
 
-- After natural completion, optionally keep the current render view instead of showing the cover immediately.
-- Use a flag so the same page can compare keep-last-frame behavior with the default cover state.
-- Playback errors, manual release, and page exit still follow the normal release path.
-- Fullscreen and normal players copy the flag consistently.
+1. Prepare an authorized cover on a worker. Discard old imagery when account, item or permission changes.
+2. Update selection and output when the page settles. Match callbacks to the item, selection sequence and target.
+3. Wait for a texture update before removing the cover. `ready` and a warm handoff can both precede the first frame.
+4. Detach output in the background and preserve pause intent. Close the controller and dispose covers and subscriptions when the host ends.
 
-## Demo Entry
-
-Main page entry: `Keep last frame`
-
-Main classes:
-
-- `app/src/main/java/com/example/gsyvideoplayer/KeepLastFrameDemoActivity.java`
-- `app/src/main/java/com/example/gsyvideoplayer/video/KeepLastFrameVideo.java`
-- `app/src/main/res/layout/activity_keep_last_frame_demo.xml`
-
-## Basic Usage
-
-```java
-keepLastFrameVideo.setKeepLastFrameWhenComplete(true);
-```
-
-Disable it to restore the default completion state:
-
-```java
-keepLastFrameVideo.setKeepLastFrameWhenComplete(false);
-```
-
-The demo uses `isLastAutoCompleteRetainedSurface()` to check whether the render view was actually retained for the latest natural completion.
-
-## Implementation Notes
-
-When the flag is enabled, `KeepLastFrameVideo#onAutoCompletion()` does not call the base default completion release flow. It:
-
-- Sets state to `CURRENT_STATE_AUTO_COMPLETE`.
-- Keeps the current render view.
-- Hides the cover layer and shows completion controls.
-- Releases audio focus, network listener, and keep-screen-on flag.
-- Dispatches `onAutoComplete`.
-
-`onCompletion()`, replay, and page destroy still use the normal release flow to avoid long-lived resources.
-
-## Notes
-
-- This is a demo-level capability for validating business behavior, not a global default.
-- Whether the frame can be kept depends on the current render view and whether the app releases the Surface manually.
-- If the business must show cover, ads, or recommendations after completion, keep the default completion state.
-- Moving this into base components needs a full design for Surface lifecycle, cover visibility, replay, fullscreen cloning, and small-window behavior.
-
-## Regression Checklist
-
-```bash
-./gradlew :app:assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.example.gsyvideoplayer/.MainActivity
-```
-
-Manual checks:
-
-- Enter `Keep last frame`.
-- Enable keep-last-frame, play to natural completion, and confirm the last frame remains visible without showing the cover.
-- Disable keep-last-frame, replay to completion, and confirm the default cover state returns.
-- Replay after completion and confirm playback starts again.
-- Enter and exit fullscreen during playback, then wait for completion and confirm the flag still works.
-- Check logcat for no `FATAL EXCEPTION`, `IllegalStateException`, or Surface-related crash.
+The page owns its placeholder. A released Surface cannot guarantee retention of the last frame. For saved screenshots separately check output type, content rights and the write result.

@@ -1,0 +1,93 @@
+// 17.0.0. This app must link against the public artifacts without the compatibility SDK.
+apply plugin: "com.android.application"
+apply from: "$rootDir/gradle/base.gradle"
+
+def backend = (findProperty("sessionBackend") ?: "media3").toString()
+if (!(backend in ["media3", "system", "ijk", "ali"])) throw new GradleException("Unknown test backend")
+def repository = findProperty("gsyConsumerRepository")
+if (repository) {
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url = uri(repository) } }
+            filter { includeGroup("com.shuyu") }
+        }
+    }
+}
+android {
+    namespace = "com.shuyu.gsy.sessioncheck"
+    defaultConfig {
+        applicationId = "com.shuyu.gsy.sessioncheck"
+        targetSdk 35
+        versionName = PROJ_VERSION
+        versionCode 1
+    }
+    sourceSets.main.java.srcDir("src/shared/java")
+    sourceSets.main.java.srcDir("src/$backend/java")
+    buildTypes.release {
+        minifyEnabled true
+        shrinkResources true
+        signingConfig signingConfigs.debug
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    }
+}
+// 17.0.0. Optional local integration for the test application only. Keep vendor
+// credentials out of Gradle arguments, source control, library AARs and the public demo.
+def aliConfig = providers.gradleProperty("sessionAliConfig").orNull
+if (backend == "ali" && aliConfig) {
+    def host = rootProject.file(aliConfig).canonicalFile
+    def manifest = new File(host, "AndroidManifest.xml")
+    def assets = new File(host, "assets")
+    if (!manifest.isFile() || !assets.isDirectory()) {
+        throw new GradleException("sessionAliConfig requires a host AndroidManifest.xml and assets directory")
+    }
+    android.sourceSets.release.manifest.srcFile(manifest)
+    android.sourceSets.release.assets.srcDir(assets)
+}
+
+def samples = tasks.register("copySessionSamples", Sync) {
+    from(rootProject.file("app/src/main/res/raw")) { include "test4.mp4", "test.mp4", "dual_audio_test.mp4" }
+    into layout.buildDirectory.dir("generated/fixture/raw")
+}
+android.sourceSets.main.res.srcDir(file("build/generated/fixture"))
+tasks.named('preBuild').configure { dependsOn samples }
+dependencies {
+    def libraries = ["ui",backend]
+    if (backend == "ijk") libraries.add("ex_so")
+    libraries.each { module ->
+        if (repository) implementation "com.shuyu:gsyvideoplayer-${module}:${PROJ_VERSION}"
+        else implementation project(":gsyVideoPlayer-$module")
+    }
+}
+// Reject leaks before shrinking, including transitive compatibility dependencies.
+afterEvaluate {
+    def runtime = configurations.releaseRuntimeClasspath
+    def modules = runtime.incoming.resolutionResult.rootComponent.map { root ->
+        def seen = [] as Set
+        def visit
+        visit = { component ->
+            if (!seen.add(component.id.displayName)) return
+            component.dependencies.each { edge ->
+                if (edge instanceof ResolvedDependencyResult) visit(edge.selected)
+            }
+        }
+        visit(root)
+        seen.toList().sort()
+    }
+    def isolation = tasks.register("checkSessionRuntime") {
+        inputs.property("modules", modules)
+        doLast {
+            def forbidden = modules.get().findAll { name ->
+                def lower = name.toLowerCase(Locale.ROOT)
+                lower.contains("gsyvideoplayer-base") || lower.contains("gsyvideoplayer-java") ||
+                    lower.contains("gsyvideoplayer-exo2") || lower.contains("gsyvideoplayer-exo_player2") || lower.contains("gsyvideoplayer-aliplay") ||
+                    (backend != "media3" && (lower.contains("androidx.media3:") || lower.contains("gsyvideoplayer-media3"))) ||
+                    (backend != "ali" && (lower.contains("com.aliyun.sdk.android:aliyunplayer:") || lower.contains("gsyvideoplayer-ali"))) ||
+                    (backend != "system" && lower.contains("gsyvideoplayer-system")) ||
+                    (backend != "ijk" && (lower.contains("gsyijk") || lower.contains("gsyvideoplayer-ijk") ||
+                        lower.contains("gsyvideoplayer-ex_so")))
+            }
+            if (forbidden) throw new GradleException("Unexpected legacy dependencies: $forbidden")
+        }
+    }
+    tasks.named('preReleaseBuild').configure { dependsOn isolation }
+}

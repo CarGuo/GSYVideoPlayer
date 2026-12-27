@@ -1,10 +1,12 @@
-# v16.0.0 IJK / FFmpeg 6 native builds
+# v17.0.0 IJK / FFmpeg 6 native builds
 
 [中文](BUILD_SO.md)
 
-For a standard integration, choose the aggregate or standalone ABI modules in the [dependency guide](DEPENDENCIES_EN.md). The [three-ABI manifest](IJK_FFMPEG6_NATIVE.md) lists the SHA-256 hashes of the files in GSYVideoPlayer.
+The [17.0.0 IJK adapter](ENGINES_17_EN.md) ships an updated `libijkplayer.so` on all three ABIs. It fixes a startup stall when switching SoundTouch modes. The `libijkffmpeg.so` and `libijksdl.so` files are unchanged from 16.0.0. Standalone System, Ali and Media3 integrations do not need IJK libraries.
 
-**Use this repository’s [rebuild.py](../third_party/gsy-ijk/rebuild.py) for 16.0.0.** It applies the local [IJK](../third_party/gsy-ijk/patches/ijk.patch), [FFmpeg](../third_party/gsy-ijk/patches/ffmpeg.patch) and [SoundTouch](../third_party/gsy-ijk/patches/soundtouch.patch) patches to the pinned sources. They address looping at end of playback, HTTP interruptions and seeks, and integer sample overflow. Running the pinned upstream build script directly produces the 15.0.0 baseline.
+Choose `ex_so` or the standalone ABI modules for `gsyvideoplayer-ijk` using the [dependency guide](DEPENDENCIES_EN.md). Check the app’s `jniLibs` and final package for stale copies of `libijkplayer.so`. The [native manifest](IJK_FFMPEG6_NATIVE.md#files) lists SHA-256 hashes for all three libraries.
+
+**Use this repository’s [rebuild.py](../third_party/gsy-ijk/rebuild.py) for the 17.0.0 native bundle.** It applies the local [IJK](../third_party/gsy-ijk/patches/ijk.patch), [FFmpeg](../third_party/gsy-ijk/patches/ffmpeg.patch) and [SoundTouch](../third_party/gsy-ijk/patches/soundtouch.patch) patches to the pinned sources. They address AudioTrack startup, looping at end of playback, HTTP interruptions and seeks, and integer sample overflow. Running the pinned upstream build script directly produces the 15.0.0 baseline.
 
 ## Sources and toolchains
 
@@ -34,13 +36,13 @@ git -C "$ijk" checkout --detach FETCH_HEAD
 "$ijk/init-android-ffmpeg6.sh"
 ```
 
-## Rebuild 16.0.0 offline
+## Rebuild the 17.0.0 native bundle offline
 
 The [rebuild script](../third_party/gsy-ijk/README.md) checks the revisions and clean status of all five repositories. It applies the patches to a temporary copy, then checks the sources, tests and three ABI flag files against [sources.sha256](../third_party/gsy-ijk/sources.sha256). Leave the checkout unpatched. The output directory must be new. To check inputs and script syntax alone, run `python3 -B third_party/gsy-ijk/rebuild.py "$ijk" --check`.
 
 ```bash
 set -euo pipefail
-out="$work/ijk-16"
+out="$work/ijk-17"
 python3 -B third_party/gsy-ijk/rebuild.py "$ijk" --ndks "$ANDROID_HOME/ndk" --out "$out"
 (cd "$out" && sha256sum -c SHA256SUMS)
 printf '%s\n' "$out"

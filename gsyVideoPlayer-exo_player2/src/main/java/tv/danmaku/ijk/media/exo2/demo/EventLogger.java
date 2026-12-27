@@ -15,404 +15,106 @@
  */
 package tv.danmaku.ijk.media.exo2.demo;
 
-import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
-import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.Metadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
-import androidx.media3.common.Timeline;
-import androidx.media3.common.TrackGroup;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
-import androidx.media3.exoplayer.RendererCapabilities;
 import androidx.media3.exoplayer.audio.AudioRendererEventListener;
 import androidx.media3.exoplayer.metadata.MetadataOutput;
-import androidx.media3.exoplayer.source.MediaSourceEventListener;
 import androidx.media3.exoplayer.trackselection.MappingTrackSelector;
-import androidx.media3.exoplayer.trackselection.TrackSelection;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
-import androidx.media3.extractor.metadata.emsg.EventMessage;
-import androidx.media3.extractor.metadata.id3.ApicFrame;
-import androidx.media3.extractor.metadata.id3.CommentFrame;
-import androidx.media3.extractor.metadata.id3.GeobFrame;
-import androidx.media3.extractor.metadata.id3.Id3Frame;
-import androidx.media3.extractor.metadata.id3.PrivFrame;
-import androidx.media3.extractor.metadata.id3.TextInformationFrame;
-import androidx.media3.extractor.metadata.id3.UrlLinkFrame;
-
-import java.text.NumberFormat;
-import java.util.Locale;
 
 
+
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class EventLogger implements Player.Listener, MetadataOutput,
     AudioRendererEventListener, VideoRendererEventListener {
 
-    private static final String TAG = "EventLogger";
-    private static final int MAX_TIMELINE_ITEM_LINES = 3;
-    private static final NumberFormat TIME_FORMAT;
+    // 17.0.0. Source URLs, metadata and exception text can contain credentials.
+    private static final String TAG = "GSYMedia3";
+    public EventLogger(MappingTrackSelector selector) {}
 
-    static {
-        TIME_FORMAT = NumberFormat.getInstance(Locale.US);
-        TIME_FORMAT.setMinimumFractionDigits(2);
-        TIME_FORMAT.setMaximumFractionDigits(2);
-        TIME_FORMAT.setGroupingUsed(false);
-    }
-
-    private final MappingTrackSelector trackSelector;
-    private final Timeline.Window window;
-    private final Timeline.Period period;
-    private final long startTimeMs;
-
-    public EventLogger(MappingTrackSelector trackSelector) {
-        this.trackSelector = trackSelector;
-        window = new Timeline.Window();
-        period = new Timeline.Period();
-        startTimeMs = SystemClock.elapsedRealtime();
-    }
-
-
-    // Player.EventListener
-
-
-    @Override
     public void onCues(CueGroup cueGroup) {
-
+        Log.d(TAG, "onCues");
     }
-
-    @Override
     public void onIsLoadingChanged(boolean isLoading) {
-        Log.d(TAG, "loading [" + isLoading + "]");
+        Log.d(TAG, "onIsLoadingChanged");
     }
-
-    @Override
     public void onPlaybackStateChanged(@Player.State int state) {
-        Log.d(TAG, "state [" + getSessionTimeString()  + ", "
-                + getStateString(state) + "]");
+        Log.d(TAG, "onPlaybackStateChanged" + " " + state);
     }
-
-    @Override
     public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-        Log.d(TAG, "playWhenReady [" + getSessionTimeString() + ", " + playWhenReady + ", reason="
-                + reason + "]");
+        Log.d(TAG, "onPlayWhenReadyChanged" + " " + reason);
     }
-
-    @Override
     public void onRepeatModeChanged(@Player.RepeatMode int repeatMode) {
-        Log.d(TAG, "repeatMode [" + getRepeatModeString(repeatMode) + "]");
+        Log.d(TAG, "onRepeatModeChanged");
     }
-
-    @Override
     public void onShuffleModeEnabledChanged(boolean shuffleModeEnabled) {
-        Log.d(TAG, "shuffleModeEnabled [" + shuffleModeEnabled + "]");
+        Log.d(TAG, "onShuffleModeEnabledChanged");
     }
-
-    @Override
     public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, @Player.DiscontinuityReason int reason) {
-        Log.d(TAG, "positionDiscontinuity [" + getDiscontinuityReasonString(reason) + "]");
+        Log.d(TAG, "onPositionDiscontinuity");
     }
-
-    @Override
     public void onPlaybackParametersChanged(PlaybackParameters playbackParameters) {
-        Log.d(TAG, "playbackParameters " + String.format(
-                "[speed=%.2f, pitch=%.2f]", playbackParameters.speed, playbackParameters.pitch));
+        Log.d(TAG, "onPlaybackParametersChanged");
     }
-
-    @Override
     public void onPlayerError(@NonNull PlaybackException error) {
-        Log.e(TAG, "playerFailed [" + getSessionTimeString() + "]", error);
+        Log.d(TAG, "onPlayerError" + " " + error.errorCode);
     }
-
-
-
-    @Override
     public void onTracksChanged(@NonNull Tracks tracks) {
-//        MappedTrackInfo mappedTrackInfo = trackSelector.getCurrentMappedTrackInfo();
-//        if (mappedTrackInfo == null) {
-//            Log.d(TAG, "Tracks []");
-//            return;
-//        }
-//        Log.d(TAG, "Tracks [");
-//        // Log tracks associated to renderers.
-//        for (int rendererIndex = 0; rendererIndex < mappedTrackInfo.getRendererCount(); rendererIndex++) {
-//            TrackGroupArray rendererTrackGroups = mappedTrackInfo.getTrackGroups(rendererIndex);
-//            Tracks.Group trackSelection = tracks.getGroups().get(rendererIndex);
-//            if (rendererTrackGroups.length > 0) {
-//                Log.d(TAG, "  Renderer:" + rendererIndex + " [");
-//                for (int groupIndex = 0; groupIndex < rendererTrackGroups.length; groupIndex++) {
-//                    TrackGroup trackGroup = rendererTrackGroups.get(groupIndex);
-//                    String adaptiveSupport = getAdaptiveSupportString(trackGroup.length,
-//                            mappedTrackInfo.getAdaptiveSupport(rendererIndex, groupIndex, false));
-//                    Log.d(TAG, "    Group:" + groupIndex + ", adaptive_supported=" + adaptiveSupport + " [");
-//                    for (int trackIndex = 0; trackIndex < trackGroup.length; trackIndex++) {
-//                        //String status = getTrackStatusString(trackSelection., trackGroup, trackIndex);
-//                        /*String formatSupport = getFormatSupportString(
-//                                mappedTrackInfo.getTrackFormatSupport(rendererIndex, groupIndex, trackIndex));
-//                        Log.d(TAG, "      " + status + " Track:" + trackIndex + ", "
-//                                + Format.toLogString(trackGroup.getFormat(trackIndex))
-//                                + ", supported=" + formatSupport);*/
-//                    }
-//                    Log.d(TAG, "    ]");
-//                }
-//                // Log metadata for at most one of the tracks selected for the renderer.
-//                if (trackSelection != null) {
-//                    for (int selectionIndex = 0; selectionIndex < trackSelection.getMediaTrackGroup().length; selectionIndex++) {
-//                        Metadata metadata = trackSelection.getMediaTrackGroup().getFormat(selectionIndex).metadata;
-//                        if (metadata != null) {
-//                            Log.d(TAG, "    Metadata [");
-//                            printMetadata(metadata, "      ");
-//                            Log.d(TAG, "    ]");
-//                            break;
-//                        }
-//                    }
-//                }
-//                Log.d(TAG, "  ]");
-//            }
-//        }
-//        // Log tracks not associated with a renderer.
-//        TrackGroupArray unassociatedTrackGroups = mappedTrackInfo.getUnmappedTrackGroups();
-//        if (unassociatedTrackGroups.length > 0) {
-//            Log.d(TAG, "  Renderer:None [");
-//            for (int groupIndex = 0; groupIndex < unassociatedTrackGroups.length; groupIndex++) {
-//                Log.d(TAG, "    Group:" + groupIndex + " [");
-//                TrackGroup trackGroup = unassociatedTrackGroups.get(groupIndex);
-//                for (int trackIndex = 0; trackIndex < trackGroup.length; trackIndex++) {
-//                    String status = getTrackStatusString(false);
-//                    String formatSupport = getFormatSupportString(
-//                            C.FORMAT_UNSUPPORTED_TYPE);
-//                    Log.d(TAG, "      " + status + " Track:" + trackIndex + ", "
-//                            + Format.toLogString(trackGroup.getFormat(trackIndex))
-//                            + ", supported=" + formatSupport);
-//                }
-//                Log.d(TAG, "    ]");
-//            }
-//            Log.d(TAG, "  ]");
-//        }
-//        Log.d(TAG, "]");
+        Log.d(TAG, "onTracksChanged");
     }
-
-    // MetadataOutput
-
-    @Override
     public void onMetadata(Metadata metadata) {
-        Log.d(TAG, "onMetadata [");
-        printMetadata(metadata, "  ");
-        Log.d(TAG, "]");
+        Log.d(TAG, "onMetadata" + " " + metadata.length());
     }
-
-    // AudioRendererEventListener
-
-    @Override
     public void onAudioEnabled(DecoderCounters counters) {
-        Log.d(TAG, "audioEnabled [" + getSessionTimeString() + "]");
+        Log.d(TAG, "onAudioEnabled");
     }
-
-    @Override
     public void onAudioDecoderInitialized(String decoderName, long elapsedRealtimeMs,
                                           long initializationDurationMs) {
-        Log.d(TAG, "audioDecoderInitialized [" + getSessionTimeString() + ", " + decoderName + "]");
+        Log.d(TAG, "onAudioDecoderInitialized");
     }
-
-    @Override
     public void onAudioInputFormatChanged(Format format, DecoderReuseEvaluation decoderReuseEvaluation) {
-        Log.d(TAG, "audioFormatChanged [" + getSessionTimeString() + ", " + Format.toLogString(format)
-                + "]");
+        Log.d(TAG, "onAudioInputFormatChanged");
     }
-
-    @Override
     public void onAudioDisabled(DecoderCounters counters) {
-        Log.d(TAG, "audioDisabled [" + getSessionTimeString() + "]");
+        Log.d(TAG, "onAudioDisabled");
     }
-
-    @Override
     public void onAudioSessionIdChanged(int audioSessionId) {
-        Log.d(TAG, "onAudioSessionIdChanged [" + getSessionTimeString() + ", audioSessionId=" + audioSessionId + "]");
+        Log.d(TAG, "onAudioSessionIdChanged");
     }
-
-    // VideoRendererEventListener
-
-    @Override
     public void onVideoEnabled(DecoderCounters counters) {
-        Log.d(TAG, "videoEnabled [" + getSessionTimeString() + "]");
+        Log.d(TAG, "onVideoEnabled");
     }
-
-    @Override
     public void onVideoDecoderInitialized(String decoderName, long elapsedRealtimeMs,
                                           long initializationDurationMs) {
-        Log.d(TAG, "videoDecoderInitialized [" + getSessionTimeString() + ", " + decoderName + "]");
+        Log.d(TAG, "onVideoDecoderInitialized");
     }
-
-    @Override
     public void onVideoInputFormatChanged(Format format, DecoderReuseEvaluation decoderReuseEvaluation) {
-        Log.d(TAG, "videoFormatChanged [" + getSessionTimeString() + ", " + Format.toLogString(format)
-                + "]");
+        Log.d(TAG, "onVideoInputFormatChanged");
     }
-
-    @Override
     public void onVideoDisabled(DecoderCounters counters) {
-        Log.d(TAG, "videoDisabled [" + getSessionTimeString() + "]");
+        Log.d(TAG, "onVideoDisabled");
     }
-
-    @Override
     public void onDroppedFrames(int count, long elapsed) {
-        Log.d(TAG, "droppedFrames [" + getSessionTimeString() + ", " + count + "]");
+        Log.d(TAG, "onDroppedFrames" + " " + count);
     }
-
-    @Override
     public void onVideoSizeChanged(VideoSize videoSize) {
-        Log.d(TAG, "videoSizeChanged [" + videoSize.width + ", " + videoSize.height + "]");
+        Log.d(TAG, "onVideoSizeChanged" + " " + videoSize.width + "x" + videoSize.height);
     }
-
-    @Override
     public void onRenderedFirstFrame(Object output, long renderTimeMs) {
-        Log.d(TAG, "renderedFirstFrame [" + output + "]");
+        Log.d(TAG, "onRenderedFirstFrame");
     }
-
-    @Override
     public void onSkipSilenceEnabledChanged(boolean skipSilenceEnabled) {
-
-    }
-
-    //MediaSourceEventListener
-
-    // Internal methods
-
-    private void printMetadata(Metadata metadata, String prefix) {
-        for (int i = 0; i < metadata.length(); i++) {
-            Metadata.Entry entry = metadata.get(i);
-            if (entry instanceof TextInformationFrame) {
-                TextInformationFrame textInformationFrame = (TextInformationFrame) entry;
-                Log.d(TAG, prefix + String.format("%s: value=%s", textInformationFrame.id,
-                        textInformationFrame.value));
-            } else if (entry instanceof UrlLinkFrame) {
-                UrlLinkFrame urlLinkFrame = (UrlLinkFrame) entry;
-                Log.d(TAG, prefix + String.format("%s: url=%s", urlLinkFrame.id, urlLinkFrame.url));
-            } else if (entry instanceof PrivFrame) {
-                PrivFrame privFrame = (PrivFrame) entry;
-                Log.d(TAG, prefix + String.format("%s: owner=%s", privFrame.id, privFrame.owner));
-            } else if (entry instanceof GeobFrame) {
-                GeobFrame geobFrame = (GeobFrame) entry;
-                Log.d(TAG, prefix + String.format("%s: mimeType=%s, filename=%s, description=%s",
-                        geobFrame.id, geobFrame.mimeType, geobFrame.filename, geobFrame.description));
-            } else if (entry instanceof ApicFrame) {
-                ApicFrame apicFrame = (ApicFrame) entry;
-                Log.d(TAG, prefix + String.format("%s: mimeType=%s, description=%s",
-                        apicFrame.id, apicFrame.mimeType, apicFrame.description));
-            } else if (entry instanceof CommentFrame) {
-                CommentFrame commentFrame = (CommentFrame) entry;
-                Log.d(TAG, prefix + String.format("%s: language=%s, description=%s", commentFrame.id,
-                        commentFrame.language, commentFrame.description));
-            } else if (entry instanceof Id3Frame) {
-                Id3Frame id3Frame = (Id3Frame) entry;
-                Log.d(TAG, prefix + String.format("%s", id3Frame.id));
-            } else if (entry instanceof EventMessage) {
-                EventMessage eventMessage = (EventMessage) entry;
-                Log.d(TAG, prefix + String.format("EMSG: scheme=%s, id=%d, value=%s",
-                        eventMessage.schemeIdUri, eventMessage.id, eventMessage.value));
-            }
-        }
-    }
-
-    private String getSessionTimeString() {
-        return getTimeString(SystemClock.elapsedRealtime() - startTimeMs);
-    }
-
-    private static String getTimeString(long timeMs) {
-        return timeMs == C.TIME_UNSET ? "?" : TIME_FORMAT.format((timeMs) / 1000f);
-    }
-
-    private static String getStateString(int state) {
-        switch (state) {
-            case Player.STATE_BUFFERING:
-                return "B";
-            case Player.STATE_ENDED:
-                return "E";
-            case Player.STATE_IDLE:
-                return "I";
-            case Player.STATE_READY:
-                return "R";
-            default:
-                return "?";
-        }
-    }
-
-    private static String getFormatSupportString(int formatSupport) {
-        switch (formatSupport) {
-            case C.FORMAT_HANDLED:
-                return "YES";
-            case C.FORMAT_EXCEEDS_CAPABILITIES:
-                return "NO_EXCEEDS_CAPABILITIES";
-            case C.FORMAT_UNSUPPORTED_DRM:
-                return "NO_UNSUPPORTED_DRM";
-            case C.FORMAT_UNSUPPORTED_SUBTYPE:
-                return "NO_UNSUPPORTED_TYPE";
-            case C.FORMAT_UNSUPPORTED_TYPE:
-                return "NO";
-            default:
-                return "?";
-        }
-    }
-
-    private static String getAdaptiveSupportString(int trackCount, int adaptiveSupport) {
-        if (trackCount < 2) {
-            return "N/A";
-        }
-        switch (adaptiveSupport) {
-            case RendererCapabilities.ADAPTIVE_SEAMLESS:
-                return "YES";
-            case RendererCapabilities.ADAPTIVE_NOT_SEAMLESS:
-                return "YES_NOT_SEAMLESS";
-            case RendererCapabilities.ADAPTIVE_NOT_SUPPORTED:
-                return "NO";
-            default:
-                return "?";
-        }
-    }
-
-    private static String getTrackStatusString(TrackSelection selection, TrackGroup group,
-                                               int trackIndex) {
-        return getTrackStatusString(selection != null && selection.getTrackGroup() == group
-                && selection.indexOf(trackIndex) != C.INDEX_UNSET);
-    }
-
-    private static String getTrackStatusString(boolean enabled) {
-        return enabled ? "[X]" : "[ ]";
-    }
-
-    private static String getRepeatModeString(@Player.RepeatMode int repeatMode) {
-        switch (repeatMode) {
-            case Player.REPEAT_MODE_OFF:
-                return "OFF";
-            case Player.REPEAT_MODE_ONE:
-                return "ONE";
-            case Player.REPEAT_MODE_ALL:
-                return "ALL";
-            default:
-                return "?";
-        }
-    }
-
-    private static String getDiscontinuityReasonString(@Player.DiscontinuityReason int reason) {
-        switch (reason) {
-            case Player.DISCONTINUITY_REASON_AUTO_TRANSITION:
-                return "PERIOD_TRANSITION";
-            case Player.DISCONTINUITY_REASON_SEEK:
-                return "SEEK";
-            case Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT:
-                return "SEEK_ADJUSTMENT";
-            case Player.DISCONTINUITY_REASON_INTERNAL:
-                return "INTERNAL";
-            case Player.DISCONTINUITY_REASON_REMOVE:
-            case Player.DISCONTINUITY_REASON_SKIP:
-            default:
-                return "?";
-        }
+        Log.d(TAG, "onSkipSilenceEnabledChanged");
     }
 }

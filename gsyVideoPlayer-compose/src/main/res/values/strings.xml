@@ -1,8 +1,8 @@
 <resources>
-    <string name="gsy_compose_play">播放</string>
-    <string name="gsy_compose_pause">暂停</string>
-    <string name="gsy_compose_replay">重新播放</string>
-    <string name="gsy_compose_loading">缓冲中</string>
-    <string name="gsy_compose_seek">播放进度</string>
-    <string name="gsy_compose_position">%1$s，共 %2$s</string>
+    <string name="gsy_compose_play">Play</string>
+    <string name="gsy_compose_pause">Pause</string>
+    <string name="gsy_compose_replay">Replay</string>
+    <string name="gsy_compose_loading">Buffering</string>
+    <string name="gsy_compose_seek">Playback position</string>
+    <string name="gsy_compose_position">%1$s of %2$s</string>
 </resources>

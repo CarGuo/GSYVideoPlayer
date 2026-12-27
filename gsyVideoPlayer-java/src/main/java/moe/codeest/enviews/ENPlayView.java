@@ -60,8 +60,9 @@ public class ENPlayView extends View {
 
     private int mDuration;
 
+    // 17.0.0. Programmatic controls need the same paints and paths as XML inflation.
     public ENPlayView(Context context) {
-        super(context);
+        this(context, null);
     }
 
     public ENPlayView(Context context, AttributeSet attrs) {
@@ -107,6 +108,8 @@ public class ENPlayView extends View {
         mRectF = new RectF(mCenterX - mCircleRadius, mCenterY + 0.6f * mCircleRadius,
                 mCenterX + mCircleRadius, mCenterY + 2.6f * mCircleRadius);
         mBgRectF = new RectF(mCenterX - mWidth / 2 ,mCenterY - mHeight / 2 ,mCenterX + mWidth / 2, mCenterY + mHeight / 2);
+        // A resize replaces the triangle. PathMeasure otherwise keeps its first contour.
+        mPath.reset();
         mPath.moveTo(mCenterX - mCircleRadius, mCenterY + 1.8f * mCircleRadius);
         mPath.lineTo(mCenterX - mCircleRadius, mCenterY - 1.8f * mCircleRadius);
         mPath.lineTo(mCenterX + mCircleRadius, mCenterY);

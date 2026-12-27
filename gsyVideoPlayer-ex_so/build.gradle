@@ -4,15 +4,6 @@ apply from: "$rootDir/gradle/publish.gradle"
 apply from: "$rootDir/gradle/maven-central-publish.gradle"
 android {
     namespace = 'com.shuyu.gsyvideoplayer.ex_so'
-    // 14.0.0: Library AAR merging does not honor ndk.abiFilters for prebuilt jniLibs.
-    // Exclude the legacy directories explicitly while keeping their source files.
-    packaging {
-        jniLibs {
-            excludes += ['**/armeabi/**', '**/x86/**']
-        }
-    }
-    // 15.0.0: Keep the FFmpeg 6 bundle limited to these three ABIs. Legacy armeabi/x86
-    // source libraries remain in the repository but must not enter this AAR.
     defaultConfig {
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'

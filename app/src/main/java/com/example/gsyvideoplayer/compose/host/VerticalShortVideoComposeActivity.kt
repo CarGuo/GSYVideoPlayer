@@ -24,25 +24,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gsyvideoplayer.R
+import com.shuyu.gsyvideoplayer.ali.AliPlaybackException
 import com.shuyu.gsyvideoplayer.core.PlaybackController
+import com.shuyu.gsyvideoplayer.core.PlaybackController.Command
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import java.util.Locale
 
 class VerticalShortVideoComposeActivity : ComponentActivity() {
+    // 17.0.0. Read a single live snapshot for adb tests. Logcat can drop consecutive
+    // frames on some phones. Never include media addresses, headers or exception text.
+    internal var currentFeed: ShortFeedPlayback? = null
+
+    override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
+        if (args?.contains("--gsy-feed") == true) {
+            currentFeed?.debugSnapshot()?.let(writer::println)
+        } else {
+            super.dump(prefix, fd, writer, args)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        val initial = FeedEngine.entries.firstOrNull { it.name == intent.getStringExtra("engine") }
+            ?: FeedEngine.MEDIA3
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                var options by remember { mutableStateOf(FeedOptions()) }
+                var options by remember { mutableStateOf(FeedOptions(engine = initial)) }
                 key(options.urls) {
                     FeedScreen(this, options) { options = it }
                 }
@@ -52,16 +72,18 @@ class VerticalShortVideoComposeActivity : ComponentActivity() {
 }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (FeedOptions) -> Unit) {
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+private fun FeedScreen(host: VerticalShortVideoComposeActivity, options: FeedOptions, apply: (FeedOptions) -> Unit) {
     var snapshot by remember { mutableStateOf<FeedResume?>(null) }
-    val playback = remember(options.engine, options.cache, options.autoAdvance) {
+    val playback = remember(options.engine, options.cache, options.autoAdvance, options.liveQueue) {
         ShortFeedPlayback(host, options, snapshot)
     }
     val controller = playback.controller
     DisposableEffect(playback) {
+        host.currentFeed = playback
         host.lifecycle.addObserver(playback)
         onDispose {
+            if (host.currentFeed === playback) host.currentFeed = null
             host.lifecycle.removeObserver(playback)
             playback.close()
         }
@@ -71,7 +93,8 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
     var settings by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     var fit by remember { mutableStateOf(false) }
-    var fast by remember(playback) { mutableStateOf(false) }
+    val canChangeSpeed = state.can(Command.CHANGE_SPEED)
+    val fast = state.active && canChangeSpeed && state.speed == 2f
     val likes = remember { mutableStateMapOf<Int, Boolean>() }
 
     LaunchedEffect(pager, playback) {
@@ -80,9 +103,8 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
     LaunchedEffect(pager, playback) {
         snapshotFlow { pager.targetPage }.collect { controller.anticipate(it) }
     }
-    LaunchedEffect(state.selection) { fast = false }
     LaunchedEffect(playback, state.ended, state.selection, playback.foreground) {
-        if (state.ended && options.autoAdvance && playback.foreground && state.requested) {
+        if (state.ended && !options.liveQueue && options.autoAdvance && playback.foreground && state.requested) {
             snapshotFlow { pager.isScrollInProgress }.first { !it }
             if (pager.settledPage != state.index || playback.state.selection != state.selection) return@LaunchedEffect
             val next = (state.index + 1) % playback.count
@@ -93,7 +115,7 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).semantics { testTagsAsResourceId = true }) {
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(),
             beyondViewportPageCount = 1) { page ->
             key(playback) {
@@ -103,17 +125,14 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
                         onTap = { if (page == playback.state.index) playback.togglePlay() },
                         onDoubleTap = { likes[page] = true },
                         onLongPress = {
-                            if (page == playback.state.index && playback.state.active) {
+                            if (page == playback.state.index && playback.startFastPlayback()) {
                                 pressedSelection = playback.state.selection
-                                fast = true
-                                controller.setSpeed(2f)
                             }
                         },
                         onPress = {
                             try { tryAwaitRelease() } finally {
                                 if (pressedSelection >= 0L) {
                                     if (playback.state.selection == pressedSelection) {
-                                        fast = false
                                         playback.resetSpeed()
                                     }
                                     pressedSelection = -1L
@@ -142,14 +161,15 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
                 Icon(Icons.Default.Speed, stringResource(R.string.feed_diagnostics),
                     tint = if (details) Color(0xFFFFCE75) else Color.White)
             }
-            IconButton(onClick = { settings = true; playback.interrupt(true) }) {
+            IconButton(modifier = Modifier.testTag("feed_settings"),
+                onClick = { settings = true; playback.interrupt(true) }) {
                 Icon(Icons.Default.Tune, stringResource(R.string.feed_settings), tint = Color.White)
             }
         }
         if (details && !fast) {
             Column(Modifier.statusBarsPadding().padding(start = 20.dp, top = 70.dp)
                 .background(Color.Black.copy(.64f)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Metrics(state, options.engine)
+                Metrics(state, options.engine, playback.preloadPolicy)
             }
         }
         if (fast) {
@@ -159,10 +179,18 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
                 color = Color.White, fontWeight = FontWeight.Bold)
         }
         if (state.error != null) {
-            Button(onClick = { playback.select(state.index) }, modifier = Modifier.align(Alignment.Center)) {
-                Text(stringResource(R.string.feed_retry))
+            val explanation = when {
+                (state.error as? AliPlaybackException)?.isLicenseError == true -> R.string.demo_ali_rejected
+                state.error is java.util.concurrent.TimeoutException -> R.string.demo_session_timed_out
+                else -> null
             }
-        } else if (!state.requested) {
+            Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (explanation != null) Text(stringResource(explanation),
+                    Modifier.background(Color.Black.copy(.75f)).padding(12.dp), color = Color.White)
+                Button(onClick = { playback.select(state.index) }) { Text(stringResource(R.string.feed_retry)) }
+            }
+        } else if (!state.requested || state.ended) {
             IconButton(onClick = playback::togglePlay, modifier = Modifier.align(Alignment.Center).size(92.dp)) {
                 Icon(Icons.Default.PlayArrow, stringResource(R.string.feed_play),
                     Modifier.size(82.dp), tint = Color.White.copy(.9f))
@@ -179,7 +207,7 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
                     stringResource(if (liked) R.string.feed_unlike else R.string.feed_like),
                     Modifier.size(33.dp), tint = if (liked) Color(0xFFFF355B) else Color.White)
             }
-            IconButton(onClick = playback::toggleAudio) {
+            IconButton(onClick = playback::toggleAudio, enabled = state.can(Command.MUTE)) {
                 Icon(if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                     stringResource(if (state.muted) R.string.feed_unmute else R.string.feed_mute),
                     Modifier.size(30.dp), tint = Color.White)
@@ -198,7 +226,7 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
                         color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                     Text("  ·  " + engineLabel(options.engine), color = Color.White.copy(.82f), fontSize = 14.sp)
                 }
-                Text(stringResource(R.string.feed_gestures), color = Color.White.copy(.90f),
+                Text(stringResource(if (canChangeSpeed) R.string.feed_gestures else R.string.feed_gestures_basic), color = Color.White.copy(.90f),
                     fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 key(playback) { PlaybackBar(playback, state) }
             }
@@ -209,11 +237,12 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
                     settings = false
                     val sameList = options.urls == it.urls
                     if (sameList && it.engine == options.engine && it.cache == options.cache &&
-                        it.autoAdvance == options.autoAdvance) {
+                        it.autoAdvance == options.autoAdvance && it.liveQueue == options.liveQueue) {
                         playback.setPreloading(it.preload, it.unmetered)
                         playback.interrupt(false)
                     } else if (sameList) {
-                        snapshot = playback.snapshot()
+                        val resume = playback.snapshot()
+                        snapshot = if (options.liveQueue == it.liveQueue) resume else resume.copy(position = 0)
                     }
                     apply(it)
                 })
@@ -222,7 +251,7 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
 }
 
 @Composable
-private fun Metrics(s: PlaybackController.State, type: FeedEngine) {
+private fun Metrics(s: PlaybackController.State, type: FeedEngine, policy: FeedPreload) {
     val timing = when {
         s.error != null -> stringResource(R.string.feed_error)
         s.firstFrameMs < 0 -> stringResource(R.string.feed_preparing)
@@ -231,6 +260,7 @@ private fun Metrics(s: PlaybackController.State, type: FeedEngine) {
     val source = stringResource(if (s.warmSelection) R.string.feed_warm else R.string.feed_cold)
     Text(engineLabel(type) + "  ·  " + timing + "  ·  " + source, fontSize = 13.sp, color = Color.White)
     val pending = when {
+        policy.reason != null -> stringResource(policy.reason)
         s.preloadError != null -> stringResource(R.string.feed_failed)
         s.preloaded -> stringResource(R.string.feed_loaded, s.preloadIndex + 1)
         s.preloadIndex >= 0 -> stringResource(R.string.feed_loading, s.preloadIndex + 1)
@@ -252,7 +282,7 @@ private fun PlaybackBar(playback: ShortFeedPlayback, s: PlaybackController.State
     var position by remember(s.selection) { mutableLongStateOf(0) }
     var duration by remember(s.selection) { mutableLongStateOf(0) }
     var drag by remember(s.selection) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(s.selection, s.active, s.ready) {
+    LaunchedEffect(s.selection, s.active, s.ready, s.seeking) {
         if (s.ready) do {
             duration = playback.controller.duration.coerceAtLeast(0)
             position = playback.controller.currentPosition.coerceAtLeast(0)
@@ -260,18 +290,20 @@ private fun PlaybackBar(playback: ShortFeedPlayback, s: PlaybackController.State
         } while (s.active)
     }
     val shown = drag?.let { (duration * it).toLong() } ?: position
-    val desc = stringResource(if (s.requested) R.string.feed_pause else R.string.feed_play)
+    val desc = stringResource(if (s.can(Command.PAUSE)) R.string.feed_pause else R.string.feed_play)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         IconButton(onClick = playback::togglePlay,
             modifier = Modifier.size(42.dp).semantics { contentDescription = desc }) {
-            Icon(if (s.requested) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White)
+            Icon(if (s.can(Command.PAUSE)) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White)
         }
         Slider(value = drag ?: (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f),
             onValueChange = { drag = it },
             onValueChangeFinished = {
-                drag?.let { position = (it * duration).toLong(); playback.controller.seekTo(position) }
+                if (playback.state.selection == s.selection && playback.state.can(Command.SEEK)) {
+                    drag?.let { position = (it * duration).toLong(); playback.controller.seekTo(position) }
+                }
                 drag = null
-            }, enabled = duration > 0, modifier = Modifier.weight(1f),
+            }, enabled = duration > 0 && s.can(Command.SEEK), modifier = Modifier.weight(1f),
             thumb = {
                 Box(Modifier.size(if (drag == null) 9.dp else 16.dp).background(Color.White, CircleShape))
             },

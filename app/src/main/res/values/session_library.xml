@@ -1,0 +1,25 @@
+<resources>
+    <string name="session_library_playlist">Episodes and autoplay</string>
+    <string name="session_library_multi">Two independent players</string>
+    <string name="session_library_popup">Mini player and picture-in-picture</string>
+    <string name="session_library_tv">TV remote controls</string>
+    <string name="session_library_fold">Foldable layout</string>
+    <string name="session_library_web">Player in a web page</string>
+    <string name="session_library_current">%1$s · Episode %2$d of %3$d</string>
+    <string name="session_library_episode">Episode %1$d · %2$s</string>
+    <string name="session_library_autoplay">Play next episode automatically</string>
+    <string name="session_library_first">Play or pause the first video</string>
+    <string name="session_library_second">Play or pause the second video</string>
+    <string name="session_library_audio">Switch audio to video %1$d</string>
+    <string name="session_library_pop">Open mini player</string>
+    <string name="session_library_expand">Expand player</string>
+    <string name="session_library_pip">Enter system picture-in-picture</string>
+    <string name="session_library_unavailable">Picture-in-picture is unavailable. Check system permissions or use the in-app mini player.</string>
+    <string name="session_library_tv_help">Press OK to play or pause. Use left and right to seek 10 seconds, up and down to switch episodes.</string>
+    <string name="session_library_fold_help">Open the foldable or adjust the hinge angle. Playback and controls stay on opposite sides of a separating fold.</string>
+    <string name="session_library_fold_wide">Side by side</string>
+    <string name="session_library_fold_stack">Top and bottom</string>
+    <string name="session_library_web_help">Choose an episode in this page. The embedded Android player keeps the same session when the page resizes.</string>
+    <string name="session_library_web_failed">Android System WebView is unavailable.</string>
+    <string name="session_library_failed">Unable to play this episode. Choose another or try again.</string>
+</resources>

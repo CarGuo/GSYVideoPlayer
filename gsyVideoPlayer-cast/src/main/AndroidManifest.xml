@@ -16,7 +16,7 @@
 
     <application>
         <service
-            android:name="org.jupnp.android.AndroidUpnpServiceImpl"
+            android:name="com.shuyu.gsyvideoplayer.cast.dlna.JupnpDiscoveryService"
             android:exported="false" />
     </application>
 </manifest>

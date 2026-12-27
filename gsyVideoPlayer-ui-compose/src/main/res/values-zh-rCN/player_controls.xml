@@ -1,0 +1,12 @@
+<resources>
+    <string name="gsy_compose_play">播放</string>
+    <string name="gsy_compose_pause">暂停</string>
+    <string name="gsy_compose_replay">重新播放</string>
+    <string name="gsy_compose_retry">重试</string>
+    <string name="gsy_compose_error">播放失败</string>
+    <string name="gsy_compose_mute">静音</string>
+    <string name="gsy_compose_unmute">打开声音</string>
+    <string name="gsy_compose_seek">调整播放进度</string>
+    <string name="gsy_compose_loading">加载中</string>
+    <string name="gsy_compose_progress">%1$s / %2$s</string>
+</resources>

@@ -1,6 +1,21 @@
-## The following is a description of each version, which can be used as a simple wiki~, and the effect can be referred to the DEMO.
+# Changelog
 
-**[Click to see the Chinese version](UPDATE_VERSION.md)**
+[中文](UPDATE_VERSION.md) · [Guides](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)
+
+<a id="v17"></a>
+
+## 17.0.0 source tree
+
+[PlaybackController](USE_EN.md) owns playback, queue, focus and video output. Screens can implement shared features across engines.
+
+- The [four engines](ENGINES_17_EN.md) create independent players. Higher-level widgets bind through a session. See [API migration](MIGRATION_17_EN.md) for existing consumers.
+- The [vertical feed](SHORT_VIDEO_EN.md) uses native Media3 preloading and one independent candidate for System, IJK and Ali. The [offline interface](CACHE_EN.md) separates download from playback.
+- [Video effects](EFFECTS_EN.md) use pluggable outputs and media time. [CastRoute](CAST_TEST_PLAYBOOK_EN.md) attaches to a session.
+- AliPlayer 7.20.0-full requires application licensing.
+- IJK updates `libijkplayer.so` for all three ABIs. Switching SoundTouch modes could stall playback when the first audio samples fell below the AudioTrack startup threshold. The shared manager also preserves the initial audio mode unless explicitly changed. FFmpeg n6.1.7, OpenSSL 3.5.10 and SDL are unchanged from 16.0.0. Check the [native manifest](IJK_FFMPEG6_NATIVE.md#files) for stale binaries in the app package.
+- [Device tests](DEVELOPMENT_EN.md) and the [regression matrix](REGRESSION_17_EN.md) describe validation. Assess release readiness against the actual candidate builds and device results.
+
+## Released versions
 
 <a id="v1600-2026-12-26"></a>
 
@@ -9,12 +24,12 @@
 #### Upgrading from v15
 
 1. Align all GSY modules to `16.0.0`. For the Maven Central aggregate, use `implementation("io.github.carguo:gsyvideoplayer:16.0.0")`. For Compose, add `implementation("io.github.carguo:gsyvideoplayer-compose:16.0.0")`. Core modules require API 23. Optional DLNA requires API 26.
-2. The aggregate includes `ex_so`. Modular IJK users should choose either `ex_so` or [individual ABI artifacts](DEPENDENCIES_EN.md). Check for stale copies in `jniLibs`. The 64-bit libraries passed 16 KiB ELF alignment checks. Verify your final APK and other SDKs as well.
+2. The aggregate includes `ex_so`. Modular IJK users should choose either `ex_so` or [individual ABI artifacts](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES_EN.md). Check for stale copies in `jniLibs`. The 64-bit libraries passed 16 KiB ELF alignment checks. Verify your final APK and other SDKs as well.
 3. Review headers, IJK initialization, Compose startup seeks and custom players below. Exercise authenticated playback, source changes, background transitions and fullscreen in a minified release build.
 
 #### Key refactoring & fixes
 
-- Replace IJK, SDL and FFmpeg together on all three ABIs. The [patched native bundle](IJK_FFMPEG6_NATIVE.md) retains FFmpeg n6.1.7 and OpenSSL 3.5.10, shortens excessive waits at loop boundaries and fixes integer overflow in SoundTouch.
+- Replace IJK, SDL and FFmpeg together on all three ABIs. The [patched native bundle](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/IJK_FFMPEG6_NATIVE.md) retains FFmpeg n6.1.7 and OpenSSL 3.5.10, shortens excessive waits at loop boundaries and fixes integer overflow in SoundTouch.
 - On Android 8.0 and later, visible hardware-accelerated views with the system backend and stock TextureView bind the video output before playback starts. Adding video after starting audio could cause an implicit seek followed by repeated late frames. Audio-only hosts can still start without a video surface.
 - Hosts receive availability for a pre-bound output after it has a nonempty layout. Opening fullscreen in the playing callback transfers the initial seek and network listener to the same session in its new window. Release or source changes invalidate the old callbacks.
 - The system player can move its existing TextureView buffer queue between windows. A recreated SurfaceView still binds its output again. Permanent audio focus loss follows the current owner of the same playback.
@@ -48,14 +63,14 @@
    - Compose detachment pauses inline playback and retains the host for disposal. The original and fullscreen views share an entry record so normal exit and release during animation restore system bars once and remove the overlay.
 5. **R8 Full Mode, toolchain & dependency isolation (B01–B08)**
    - The base AAR protects IJK JNI entry points including `IjkMediaException` and `FFmpegApi`. The Java AAR keeps constructors used by window transitions and public no-arg constructors used by factories. Keep classes loaded by name in your app. Test a minified build before removing broad legacy `-keep` and `-dontwarn` rules.
-   - This repository uses Gradle `9.6.0`, AGP `9.5.3`, Kotlin `2.2.10` and R8 `9.5.29`. `gsyvideoplayer-exo2` brings in `media3-cast` at runtime with Cast Framework 22.1.0. Apps importing Google Cast APIs must declare their own SDK dependency. See [verification](DEVELOPMENT_EN.md).
+   - This repository uses Gradle `9.6.0`, AGP `9.5.3`, Kotlin `2.2.10` and R8 `9.5.29`. `gsyvideoplayer-exo2` brings in `media3-cast` at runtime with Cast Framework 22.1.0. Apps importing Google Cast APIs must declare their own SDK dependency. See [verification](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT_EN.md).
 
 #### Breaking changes & migration guide
 
 | Area | Legacy usage (≤ 15.0.0) | 16.0.0 migration |
 |---|---|---|
 | **Headers & accounts** | Global headers or changing headers after setup | Writing `ProxyCacheUserAgentHeadersInjector.mMapHeadData` no longer injects headers. Supply headers before each setup, even for the same URL. A rejected plain View setup retains staged headers only for a retry at that URL. Explicit, lazy, Builder and playlist calls own their headers, including an empty set. Compose consumes `setHeaders` once. |
-| **IJK network recovery** | The hook could grant repeated retries. Truncation could trigger a replay. | A terminal read error stops even a looping stream. Use `ijkhttphook:` with stable, range-capable media and a strong ETag. The default callback allows one eligible retry per player. Explicit FFmpeg reconnect options take precedence. Configure a timeout and handle errors. See [recovery checks](../tests/r8-consumer/DEVICE.md). |
+| **IJK network recovery** | The hook could grant repeated retries. Truncation could trigger a replay. | A terminal read error stops even a looping stream. Use `ijkhttphook:` with stable, range-capable media and a strong ETag. The default callback allows one eligible retry per player. Explicit FFmpeg reconnect options take precedence. Configure a timeout and handle errors. See [recovery checks](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/r8-consumer/DEVICE.md). |
 | **IJK initialization** | Casting or checking `instanceof IjkMediaPlayer` directly | The IJK init callback now tracks channel levels through a proxy, so `player instanceof IjkMediaPlayer` (Kotlin `is IjkMediaPlayer`) evaluates to `false`. Change volume through its `player.setVolume` or `IPlayerManager.setVolume`. Use `IPlayerInitSuccessListener.unwrap(player)` for IJK-specific methods, or register `IPlayerInitSuccessListener.withRawPlayer(oldListener)` for existing casts/checks. Direct native volume writes after unwrapping cannot be read back. |
 | **Quality change** | Assuming only the active engine invokes the initializer | A candidate from `tmpInstance` follows changes to its source initializer until it sets its own listener (including null) or takes over. After handoff it keeps that registration. Use the callback argument to identify the engine during preparation. |
 | **Google Cast** | Importing Cast classes through the aggregate | For Media3 Cast, add `implementation("androidx.media3:media3-cast:1.10.1")`. Cast Framework 22.1.0 contains Kotlin 2.1 metadata, so select a compatible compiler for direct use. The separate DLNA module is unaffected. |
@@ -75,7 +90,7 @@
 | **Aliyun network speed** | Converting `getNetSpeed()` from bits per second | The result is now in B/s. Remove any division by eight. Initial and reset values are zero. |
 | **3-ABI & RTMP** | Omitting `abiFilters` | `gsyvideoplayer-rtmp` keeps `x86` while `ex_so` ships 3 ABIs; set `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` when using the default bundle |
 
-See [Development & Verification](DEVELOPMENT_EN.md) for detailed test coverage and remaining device validation items.
+See [Development & Verification](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT_EN.md) for detailed test coverage and remaining device validation items.
 
 ### v15.0.0 (2026-12-16)
 
@@ -128,7 +143,7 @@ All nine files in the current three-ABI bundle were checked against their matche
 
 ### v14.0.0 (2026-10-10)
 
-This release covers all 27 commits in `v13.2.1..v14.0.0`, including two merges. See the [release audit](V14_RELEASE_REVIEW.md) for the commit-by-commit mapping. `ffmpeg-5.0` is the migration branch name; the actual FFmpeg baseline is **n5.1.10**.
+This release covers all 27 commits in `v13.2.1..v14.0.0`, including two merges. See the [release audit](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/V14_RELEASE_REVIEW.md) for the commit-by-commit mapping. `ffmpeg-5.0` is the migration branch name; the actual FFmpeg baseline is **n5.1.10**.
 
 #### IJK, audio and network playback
 
@@ -144,7 +159,7 @@ This release covers all 27 commits in `v13.2.1..v14.0.0`, including two merges. 
 - Add opt-in PLAYER `rtsp-live-max-buffer-ms`: `0` disables it; `500..60000` ms bounds live queue recovery at normal 1x. Recovery may discard old media and cause jumps or audio gaps. It does not provide playback-time REDIRECT, independent multi-control sessions or automatic reconnect.
 - Isolate callbacks, queued messages and buffering watchdogs in `GSYVideoBaseManager` by player identity and session generation, covering rapid switches, port revisits, release/prepare ordering and initialization failures.
 - **Fix the ARMv7 HTTPS certificate-loading crash**: disable the invalid loop-unrolling optimization for OpenSSL built with NDK r22b / Clang 11 and include flags in the TLS cache identity. Upstream OpenSSL source is unchanged.
-- Preserve explicitly configured TLS verification, CA, peer-name and proxy policy for nested HLS playlists, segments, keys, initialization resources and keepalive reconnects. Default verification behavior is unchanged; see the [TLS regression record](../tests/tls-native/README.md).
+- Preserve explicitly configured TLS verification, CA, peer-name and proxy policy for nested HLS playlists, segments, keys, initialization resources and keepalive reconnects. Default verification behavior is unchanged; see the [TLS regression record](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/tls-native/README.md).
 
 #### GL rendering and effects
 
@@ -153,7 +168,7 @@ This release covers all 27 commits in `v13.2.1..v14.0.0`, including two merges. 
 - Add `LookupEffect` using a 512x512 / 8x8 tiled 64³ LUT with adjustable blend strength. `TextureShaderInterface` manages texture creation, binding and release on the GL thread; the demo bundles identity, teal_orange and cyberpunk LUTs.
 - Add `BeautyEffect` with edge-preserving smoothing and warm whitening; the demo provides natural and strong presets.
 - Inject `uTime` in seconds and add `GlitchEffect`, `CrtEffect` and `OldTvSignalEffect` for digital glitches, CRT scanlines and analog-TV interference.
-- Repair zero division, unused shader variables, sampling steps and alpha handling; remove redundant `glFinish` from custom renders. `DetailFilterActivity` exposes the new multi-pass, pyramid, Bloom, LUT and single-pass effects; see [recent features](RECENT_FEATURES_EN.md).
+- Repair zero division, unused shader variables, sampling steps and alpha handling; remove redundant `glFinish` from custom renders. `DetailFilterActivity` exposes the new multi-pass, pyramid, Bloom, LUT and single-pass effects; see [recent features](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/RECENT_FEATURES_EN.md).
 
 #### Foldable demos
 
@@ -171,8 +186,8 @@ This release covers all 27 commits in `v13.2.1..v14.0.0`, including two merges. 
 #### Build, R8, documentation and regressions
 
 - Upgrade Gradle Wrapper **8.7 → 8.12** and AGP **8.6.1 → 8.9.1**, pin R8 **9.4.14** in `settings.gradle`, and retain Kotlin **2.0.21**, local JDK **17** / CI JDK **21**.
-- Narrow the demo R8 rules and FAQ examples to IJK JNI, fullscreen/small-window reflection constructors, PlayerFactory / CacheFactory no-arg constructors and required third-party rules. Remove package-wide GSY/Media3 keeps, unused ButterKnife rules and duplicates. The [R8 report](R8_ANALYZER_REPORT.md) describes a historical comparison, not the v14 APK size.
-- Add [13 GSYVideoPlayer integration skills](../skills/README.md) covering setup, Builder, fullscreen, kernels, lists, cache, rendering, subtitles, live/ads, cast, Compose, custom views and R8. Document the optional cast dependency in direct setup.
+- Narrow the demo R8 rules and FAQ examples to IJK JNI, fullscreen/small-window reflection constructors, PlayerFactory / CacheFactory no-arg constructors and required third-party rules. Remove package-wide GSY/Media3 keeps, unused ButterKnife rules and duplicates. The [R8 report](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/R8_ANALYZER_REPORT.md) describes a historical comparison, not the v14 APK size.
+- Add [13 GSYVideoPlayer integration skills](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/skills/README.md) covering setup, Builder, fullscreen, kernels, lists, cache, rendering, subtitles, live/ads, cast, Compose, custom views and R8. Document the optional cast dependency in direct setup.
 - Ignore `app/test_evidence` locally and remove tracked screenshots/dumps/scratch evidence; add GL implementation plans and execution records.
 - Add the `48` session regressions and Compose unit tests to CI plus an independent native CA-loading gate. Align both publication channels to `14.0.0` while retaining optional cast dependency isolation.
 
@@ -180,7 +195,7 @@ This release covers all 27 commits in `v13.2.1..v14.0.0`, including two merges. 
 
 On 2026-10-10 the repaired ARMv7 and ARM64 tuples each passed CA loading and **15 GSY/JNI playback checks** on the originally affected Redmi M2104K10AC / API 33. Scope includes default/verified HTTPS, nested HLS wrong-CA/SAN rejection, initial RTSP redirects, seek/completion, 1x/3x audio and 96 kHz resampling. Debug/Release builds, 48 session regressions, 36 unit executions (18 unique cases across both builds), three-ABI static/packaging checks and local publication for both channels passed.
 
-Current x86_64 and 16 KiB-page runtime, hardware-decoded pixels and the complete acoustic gate on the new tuples remain unqualified. Older-library results do not qualify new bytes. Source pins, nine-library SHA-256 values, every commit and detailed results are in the [release audit](V14_RELEASE_REVIEW.md); original crashing controls remain in the [historical TLS record](../tests/tls-native/README.md#historical-controls-and-investigation).
+Current x86_64 and 16 KiB-page runtime, hardware-decoded pixels and the complete acoustic gate on the new tuples remain unqualified. Older-library results do not qualify new bytes. Source pins, nine-library SHA-256 values, every commit and detailed results are in the [release audit](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/V14_RELEASE_REVIEW.md); original crashing controls remain in the [historical TLS record](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/tls-native/README.md#historical-controls-and-investigation).
 
 ### v13.2.1 (2026-08-19)
 
@@ -366,7 +381,7 @@ Current x86_64 and 16 KiB-page runtime, hardware-decoded pixels and the complete
 
 ### v8.1.6-jitpack(2021-09-13)
 
-* Add support for horizontal full screen and vertical screen changes, the screen does not rotate, [SimpleActivity](../app/src/main/java/com/example/gsyvideoplayer/simple/SimpleActivity.java) [SimpleDetailActivityMode2](../app/src/main/java/com/example/gsyvideoplayer/simple/SimpleDetailActivityMode2.java)
+* Add support for horizontal full screen and vertical screen changes, the screen does not rotate, [SimpleActivity](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/simple/SimpleActivity.java) [SimpleDetailActivityMode2](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/simple/SimpleDetailActivityMode2.java)
 * Fix the problem that the timeout is set and it becomes invalid after retrying
 * Add for some dataBinding scenarios, which will occur when the context detach activity is recycled.
 * exo player 2.14.2
@@ -1597,7 +1612,7 @@ public void setShowFullAnimation(boolean showFullAnimation) {
 ### 1.2.4
 
 * Compatible API modified to 16, full-screen animation compatible with all APIs.
-　
+
 
 ### 1.2.3
 
@@ -1660,7 +1675,7 @@ listVideoUtil.setVideoAllCallBack(new SampleListener(){
     }
 });
 ```
-　
+
 ### 1.2.0
 
 * Removed some useless dependent libraries and upgraded IJKPlayer to 0.7.4.

@@ -4,9 +4,13 @@
         android:networkSecurityConfig="@xml/loopback"
         android:usesCleartextTraffic="false" android:allowBackup="false" android:fullBackupContent="false"
         android:dataExtractionRules="@xml/test_no_transfer">
-        <provider android:name=".LabResults" android:authorities="com.shuyu.gsy.fulltest.results"
+        <provider android:name="com.shuyu.gsy.fulltest.LabResults" android:authorities="${applicationId}.results"
             android:permission="android.permission.DUMP" android:exported="true" />
-        <activity android:name=".LabActivity" android:exported="true" android:permission="android.permission.DUMP" />
-        <activity android:name=".LabActivity$Cover" android:exported="false" />
+        <activity android:name="com.shuyu.gsy.fulltest.IjkContractActivity" android:exported="true" android:permission="android.permission.DUMP" />
+        <activity android:name="com.shuyu.gsy.fulltest.RtmpContractActivity" android:exported="true" android:permission="android.permission.DUMP" />
+        <activity android:name="com.shuyu.gsy.fulltest.LabActivity" android:exported="true" android:permission="android.permission.DUMP" />
+        <activity android:name="com.shuyu.gsy.fulltest.RenderLabActivity" android:exported="true" android:permission="android.permission.DUMP" />
+        <activity android:name="com.shuyu.gsy.fulltest.SessionLabActivity" android:exported="true" android:permission="android.permission.DUMP" />
+        <activity android:name="com.shuyu.gsy.fulltest.LabActivity$Cover" android:exported="false" />
     </application>
 </manifest>

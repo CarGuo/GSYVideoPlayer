@@ -1,0 +1,9 @@
+<resources>
+    <string name="home_widget">标准控件与全屏切换</string>
+    <string name="home_gl">OpenGL 滤镜</string>
+    <string name="home_ads">前贴与中插广告</string>
+    <string name="home_danmaku">同步弹幕</string>
+    <string name="home_effects">画面与投屏</string>
+    <string name="home_source">媒体与存储</string>
+    <string name="home_scenes">列表与窗口</string>
+</resources>

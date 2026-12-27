@@ -73,7 +73,7 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
                     ready.release();
                     return;
                 }
-                if (outputDetached) {
+                if (outputDetached && mediaPlayer.hasOutput(null)) {
                     try {
                         mediaPlayer.setSurface(ready);
                     } catch (IllegalStateException ignored) {
@@ -135,10 +135,13 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
 
     @Override
     public void releaseSurface() {
-        if (surface != null) {
-            //surface.release();
-            surface = null;
-        }
+        // 17.0.0. Detach from the platform too. A raw adapter call may already
+        // have installed another output while this manager owned its old window.
+        Surface previous = surface;
+        surface = null;
+        if (previous == null || mediaPlayer == null || !mediaPlayer.hasOutput(previous)) return;
+        outputDetached = true;
+        mediaPlayer.setSurface(dummySurface);
     }
 
     @Override
@@ -189,6 +192,8 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
         if (mediaPlayer != null) mediaPlayer.setSpeed(speed);
     }
 
+
+    @Override public boolean canRestartAfterStop() { return true; }
 
     @Override
     public void start() {
@@ -296,5 +301,9 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
         lastTimeStamp = now;
         lastTotalRxBytes = bytes;
         return speed;
+    }
+
+    @Override public com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory sessionFactory() {
+        return com.shuyu.gsyvideoplayer.system.SystemPlaybackEngine::new;
     }
 }

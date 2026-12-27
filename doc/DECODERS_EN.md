@@ -1,8 +1,8 @@
-# v16.0.0 codec configuration and IJK options
+# v17.0.0 codec configuration and IJK options
 
 [中文](DECODERS.md)
 
-`gsyvideoplayer-ex_so` and the standalone `arm64`, `armv7a` and `x64` modules use **FFmpeg n6.1.7 + OpenSSL 3.5.10**. Both copies for the same ABI are identical. Choose one set using the [dependency guide](DEPENDENCIES_EN.md). Legacy `armeabi` and `x86` retain their historical libraries.
+`gsyvideoplayer-ex_so` and the standalone `arm64`, `armv7a` and `x64` modules use **FFmpeg n6.1.7 + OpenSSL 3.5.10**. Both copies for the same ABI are identical. Choose one set using the [dependency guide](DEPENDENCIES_EN.md). Check actual ABI coverage in the final APK or installed splits.
 
 ## Check whether a stream can play
 
@@ -19,7 +19,7 @@ flowchart LR
 - **MJPEG cameras.** Multipart HTTP uses the `mpjpeg` demuxer. A raw MJPEG stream uses the `mjpeg` demuxer and parser.
 - **Hardware decoding.** IJK integrates Android MediaCodec separately. Availability depends on the device, codec profile and resolution.
 
-### FFmpeg components enabled in 16.0.0
+### FFmpeg components shared by 16.0.0 and 17.0.0
 
 The three ABIs in the [native manifest](IJK_FFMPEG6_NATIVE.md) share the same component configuration. The table covers 34 protocol entries, 25 demuxers, 12 parsers, 22 decoders and 2 encoders. Names come from macros set to `1` in `config_components.h`, omitting the `CONFIG_` prefix and category suffix. For example, `hevc` means H.265. Some protocols are internal to IJK.
 
@@ -49,9 +49,15 @@ For playlist URLs without a `.m3u8` or `.m3u` extension, have the origin return 
 
 The [playlist probe](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/hls.c#L2663-L2696) also accepts `audio/mpegurl`. The legacy types `application/x-mpegurl` and `audio/x-mpegurl` trigger a compatibility warning. This guidance applies to playlist responses. Serve media segments with their own content types.
 
+## IJK sessions in 17.0.0
+
+[IjkPlaybackEngine](ENGINES_17_EN.md) sets `start-on-prepared=0`, `soundtouch=1` and `enable-accurate-seek=1` on each new player. The controller owns the first start. To pass a trusted CA bundle, use `IjkPlaybackEngine.withVerifiedHttps(context, pemFile)`. This direct online HTTPS route sets `tls_verify=1` and `ca_file`, bypassing the proxy cache. Ordinary direct IJK requests retain the native default of `tls_verify=0`. The new engine ignores legacy manager options.
+
+In 17.0.0 the shared manager preserves the initial audio mode at preparation unless the caller explicitly requests a change. If a SoundTouch mode change arrives after AudioTrack has accepted real PCM and output is still queued, `libijkplayer.so` continues feeding the current mode until one hardware buffer has played or the queue empties. One playback head tick can still be followed by an underrun. This avoids a stall when the first batch of samples falls below AudioTrack’s startup threshold. Verify `libijkplayer.so` for all three ABIs against the [native manifest](IJK_FFMPEG6_NATIVE.md#files).
+
 ## Configure IJK options
 
-Pass options through `VideoOptionModel(category, name, value)` before preparing playback. Use an `IjkMediaPlayer` constant for the category and an integer or string for the value. Copy the existing option list, replace only entries with the same category and name, then call `setOptionModelList` on the appropriate manager to preserve other settings.
+In the legacy manager, pass options through `VideoOptionModel(category, name, value)` before preparing playback. Use an `IjkMediaPlayer` constant for the category and an integer or string for the value. Copy the existing option list, replace only entries with the same category and name, then call `setOptionModelList` on the appropriate manager to preserve other settings.
 
 | Category | Purpose and source |
 | --- | --- |
@@ -76,7 +82,7 @@ The following commands list available components in the [FFmpeg source tree](htt
 ./configure --list-protocols
 ```
 
-The archived examples and option definitions below include obsolete APIs and disabled components. Use the pinned build flags above to reproduce 16.0.0.
+The archived examples and option definitions below include obsolete APIs and disabled components. Follow the [build guide](BUILD_SO_EN.md) to apply the patches for the 17.0.0 native bundle.
 
 <details>
 <summary>Historical audio and video build examples</summary>

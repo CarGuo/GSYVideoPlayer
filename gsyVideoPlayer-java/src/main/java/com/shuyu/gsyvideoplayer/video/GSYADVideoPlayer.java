@@ -90,10 +90,21 @@ public class GSYADVideoPlayer extends StandardGSYVideoPlayer {
     }
 
     @Override
-    public void onPrepared() {
-        super.onPrepared();
-        isFirstPrepared = true;
+    protected void changeUiToNormal() {
+        super.changeUiToNormal();
+        isFirstPrepared = false;
         changeAdUIState();
+    }
+
+    @Override
+    public void onPrepared() {
+        // 17.0.0. A prepared callback can synchronously replace the item or move
+        // playback into a fullscreen copy. Only the current binding may reveal skip.
+        if (mCurrentState == CURRENT_STATE_PREPAREING && isCurrentMediaListener()) {
+            isFirstPrepared = true;
+            changeAdUIState();
+        }
+        super.onPrepared();
     }
 
     @Override
@@ -162,18 +173,12 @@ public class GSYADVideoPlayer extends StandardGSYVideoPlayer {
         }
     }
 
-    /**
-     * 广告期间不需要触摸
-     */
     @Override
     protected void touchSurfaceUp() {
-        if (mChangePosition) {
-            return;
-        }
+        // 17.0.0: suppress only the seek. The common end-of-drag path resumes progress updates.
+        mChangePosition = false;
         super.touchSurfaceUp();
-
     }
-
 
     @Override
     protected void hideAllWidget() {

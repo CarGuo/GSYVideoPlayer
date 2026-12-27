@@ -9,4 +9,6 @@ android {
 dependencies {
     api rootProject.ext.viewDependencies.aliplay
     api project(":gsyVideoPlayer-base")
+    api project(":gsyVideoPlayer-ali")
+    testImplementation rootProject.ext.testDependencies.robolectric
 }

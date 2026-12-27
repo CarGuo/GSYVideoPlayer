@@ -1,0 +1,9 @@
+<resources>
+    <string name="home_widget">Standard widget and fullscreen</string>
+    <string name="home_gl">OpenGL filters</string>
+    <string name="home_ads">Pre-roll and mid-roll ads</string>
+    <string name="home_danmaku">Timed comments</string>
+    <string name="home_effects">Presentation and casting</string>
+    <string name="home_source">Media and storage</string>
+    <string name="home_scenes">Lists and windows</string>
+</resources>

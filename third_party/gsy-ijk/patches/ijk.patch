@@ -101,7 +101,57 @@
      }
 --- a/ijkmedia/ijkplayer/ff_ffplay.c
 +++ b/ijkmedia/ijkplayer/ff_ffplay.c
-@@ -3806,6 +3806,47 @@
+@@ -2667,6 +2667,24 @@
+ }
+ #endif
+
++static int audio_output_priming(VideoState *is)
++{
++    /* 17.0.0. The first head tick can consume just one PCM prefix,
++     * then underrun. Until this output epoch has played a full device
++     * buffer, keep feeding the current transform if real PCM is queued.
++     * An empty output can switch immediately. Synthetic-only epochs
++     * retain the backend's checked reset. Never flush real PCM or
++     * advance the media clock to force a transition. */
++    SDL_AudioPlaybackSnapshot head = { 0 };
++    if (is->audclk.source_aout)
++        SDL_AoutGetPlaybackPosition(is->audclk.source_aout, &head);
++    uint64_t buffer_frames = is->audio_tgt.frame_size > 0 && is->audio_hw_buf_size > 0
++        ? is->audio_hw_buf_size / is->audio_tgt.frame_size : 1;
++    return  head.valid && head.generation == is->audioq.serial &&
++        head.accepted_media > 0 && head.played_frames < head.accepted_frames &&
++        head.played_frames < buffer_frames;
++}
++
+ /* Decode, resample, then optionally time-stretch. A format/rate transition
+  * drains the old pipeline before consuming the first frame of the new one.
+  * EOS drains SWR then SoundTouch, while a committed seek discards both. */
+@@ -2711,8 +2729,10 @@
+         audio_transform_pending(is, 0);
+     }
+     if (__atomic_load_n(&is->requested_software_rate_mode, __ATOMIC_ACQUIRE) != is->software_rate_mode ||
+-        (is->software_rate_mode && !is->handle && !is->swr_ctx && is->audio_software_rate != ffp->pf_playback_rate))
+-        is->audio_transform_draining = 3;
++        (is->software_rate_mode && !is->handle && !is->swr_ctx && is->audio_software_rate != ffp->pf_playback_rate)) {
++        if (!audio_output_priming(is))
++            is->audio_transform_draining = 3;
++    }
+ #if defined(__ANDROID__)
+     if (is->handle) {
+         int received = audio_receive_soundtouch(is);
+@@ -2757,7 +2777,10 @@
+         is->audio_soundtouch_pts_anchor = NAN;
+         is->audio_src.fmt = AV_SAMPLE_FMT_NONE;
+         audio_transform_pending(is, 0);
+-        if (reason == 3) {
++        /* A resampler or SoundTouch tail may have queued the first real PCM
++         * after drain began. Recheck before blocking the sole output writer.
++         * With a short tail, reopen the current transform on the next frame. */
++        if (reason == 3 && !audio_output_priming(is)) {
+             audio_transform_pending(is, 1);
+             is->audio_engine_drained = 1;
+             return -1;
+@@ -3806,6 +3829,47 @@
      }
  }
 
@@ -149,7 +199,7 @@
  /* this thread gets the stream from the disk or the network */
  static int read_thread(void *arg)
  {
-@@ -4140,7 +4181,9 @@
+@@ -4140,7 +4204,9 @@
 
              ffp_toggle_buffering(ffp, 1);
              ffp_notify_msg3(ffp, FFP_MSG_BUFFERING_UPDATE, 0, 0);
@@ -159,7 +209,7 @@
              if (ret < 0) {
                  av_log(NULL, AV_LOG_ERROR,
                         "%s: error while seeking\n", is->filename);
-@@ -4333,11 +4376,15 @@
+@@ -4333,11 +4399,15 @@
                  pb_eof = 1;
                  pb_error = AVERROR_EXIT;
              }

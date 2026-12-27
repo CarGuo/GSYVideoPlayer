@@ -56,6 +56,8 @@ public class RawDataSourceProvider implements IMediaDataSource {
     }
 
     public static RawDataSourceProvider create(Context context, Uri uri) {
+        // 17.0.0: a cancelled document picker has no URI. Match the other open failures.
+        if (uri == null) return null;
         try {
             AssetFileDescriptor descriptor;
             if ("assets".equals(uri.getScheme())) {

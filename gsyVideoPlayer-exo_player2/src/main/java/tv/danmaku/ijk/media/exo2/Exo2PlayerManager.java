@@ -25,6 +25,7 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
  * Created by guoshuyu on 2018/1/11.
  */
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class Exo2PlayerManager extends BasePlayerManager.WithVolume implements PlaybackStartGuard {
 
 
@@ -49,21 +50,19 @@ public class Exo2PlayerManager extends BasePlayerManager.WithVolume implements P
 
     @Override
     public void initVideoPlayer(Context context, Message msg, List<VideoOptionModel> optionModelList, ICacheManager cacheManager) {
+        // 17.0.0. Direct callers can reuse a manager for a subsequent source.
+        if (mediaPlayer != null) release();
         appContext = context.getApplicationContext();
         mediaPlayer = new IjkExo2MediaPlayer(context);
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        //使用自己的cache模式
         GSYModel gsyModel = (GSYModel) msg.obj;
         try {
             mediaPlayer.setLooping(gsyModel.isLooping());
             mediaPlayer.setPreview(gsyModel.getMapHeadData() != null && gsyModel.getMapHeadData().size() > 0);
-            // Post-15.0.0: a cache manager may create the MediaSource immediately.
             mediaPlayer.setOverrideExtension(gsyModel.getOverrideExtension());
             if (gsyModel.isCache() && cacheManager != null) {
-                //通过管理器处理
                 cacheManager.doCacheLogic(context, mediaPlayer, gsyModel.getUrl(), gsyModel.getMapHeadData(), gsyModel.getCachePath());
             } else {
-                //通过自己的内部缓存机制
                 mediaPlayer.setCache(gsyModel.isCache());
                 mediaPlayer.setCacheDir(gsyModel.getCachePath());
                 mediaPlayer.setDataSource(context, Uri.parse(gsyModel.getUrl()), gsyModel.getMapHeadData());
@@ -76,7 +75,7 @@ public class Exo2PlayerManager extends BasePlayerManager.WithVolume implements P
                 mediaPlayer.setSpeed(gsyModel.getSpeed(), 1);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            android.util.Log.w("GSY", "Player operation failed: " + e.getClass().getSimpleName());
             release();
             return;
         }
@@ -114,21 +113,25 @@ public class Exo2PlayerManager extends BasePlayerManager.WithVolume implements P
             try {
                 mediaPlayer.setSpeed(speed, 1);
             } catch (Exception e) {
-                e.printStackTrace();
+                android.util.Log.w("GSY", "Player operation failed: " + e.getClass().getSimpleName());
             }
         }
     }
 
     @Override
     public void releaseSurface() {
-        if (surface != null) {
-            //surface.release();
-            surface = null;
+        // 17.0.0. Detach this manager's output in the engine as well. Another
+        // window may already have installed a replacement via the raw player.
+        Surface previous = surface;
+        surface = null;
+        if (previous != null && mediaPlayer != null && mediaPlayer.mSurface == previous) {
+            mediaPlayer.setSurface(null);
         }
     }
 
     @Override
     public void release() {
+        surface = null;
         if (mediaPlayer != null) {
             mediaPlayer.setSurface(null);
             mediaPlayer.release();
@@ -266,5 +269,12 @@ public class Exo2PlayerManager extends BasePlayerManager.WithVolume implements P
         if (mediaPlayer != null) {
             mediaPlayer.setSeekParameter(seekParameters);
         }
+    }
+
+    /** 17.0.0. Session clients skip IMediaPlayer allocation and the native IJK runtime. */
+    @Override public android.os.Looper requiredLooper() { return android.os.Looper.getMainLooper(); }
+
+    @Override public com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory sessionFactory() {
+        return app -> new com.shuyu.gsyvideoplayer.media3.Media3Engine(app, ExoSourceManager.getExoMediaSourceInterceptListener());
     }
 }

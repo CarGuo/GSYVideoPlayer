@@ -1,6 +1,21 @@
-## 下方个版本说明，可以当做简单的wiki使用~，效果可参考DEMO。
+# 版本记录
 
-**[Click to see the English version](UPDATE_VERSION_EN.md)**
+[English](UPDATE_VERSION_EN.md) · [文档目录](GSYVIDEO_PLAYER_PROJECT_INFO.md)
+
+<a id="v17"></a>
+
+## 17.0.0 源码工作区
+
+以 [PlaybackController](USE.md) 管理播放、队列、焦点和画面，不再要求页面通过某个特定内核才能实现通用功能。
+
+- [四种内核](ENGINES_17.md) 分别创建播放实例。高层控件通过会话入口接入，既有调用方的适配边界见 [API 迁移](MIGRATION_17.md)。
+- [竖滑列表](SHORT_VIDEO.md) 对 Media3 使用内核预加载，对系统、IJK 和 Ali 使用独立候选。新增 [离线存储接口](CACHE.md)。
+- [视频效果](EFFECTS.md) 使用可替换输出和媒体时钟。投屏通过 [CastRoute](CAST_TEST_PLAYBOOK.md) 接入会话。
+- AliPlayer 依赖为 7.20.0-full，授权按宿主应用配置。
+- IJK 在三个 ABI 上更新了 `libijkplayer.so`。修复切换 SoundTouch 模式时，首批音频数据不足以启动 AudioTrack 导致播放停滞的问题。通用管理器保留初始音频模式，除非宿主明确请求切换。FFmpeg n6.1.7、OpenSSL 3.5.10 和 SDL 沿用 16.0.0 版本。升级时请核对[原生库清单](IJK_FFMPEG6_NATIVE.md#files)，避免宿主打入旧库。
+- [设备测试](DEVELOPMENT.md) 与 [回归矩阵](REGRESSION_17.md) 列出验证方法。是否可发布需结合候选产物和设备结果确认。
+
+## 已发布版本
 
 <a id="v1600-2026-12-26"></a>
 
@@ -9,12 +24,12 @@
 #### 从 v15 升级
 
 1. 把所有 GSY 模块统一到 `16.0.0`。Maven Central 整包使用 `implementation("io.github.carguo:gsyvideoplayer:16.0.0")`。使用 Compose 时再加 `implementation("io.github.carguo:gsyvideoplayer-compose:16.0.0")`。核心最低 API 23，可选 DLNA 模块最低 API 26。
-2. 整包已含 `ex_so`。分模块接入 IJK 时，在 `ex_so` 和[独立 ABI 包](DEPENDENCIES.md)中选一种，同时检查应用的 `jniLibs`，避免旧库覆盖新版。64 位原生库已核对 16 KiB ELF 对齐，还需检查宿主最终 APK 及其他 SDK 的原生库。
+2. 整包已含 `ex_so`。分模块接入 IJK 时，在 `ex_so` 和[独立 ABI 包](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES.md)中选一种，同时检查应用的 `jniLibs`，避免旧库覆盖新版。64 位原生库已核对 16 KiB ELF 对齐，还需检查宿主最终 APK 及其他 SDK 的原生库。
 3. 按下表核对请求头、IJK 初始化回调、Compose 起播定位和自定义播放器。用开启 R8 的正式构建回归切源、前后台、全屏和带鉴权的播放。
 
 #### 核心重构与修复
 
-- 三个 ABI 的 IJK、SDL、FFmpeg 需成套更新。[新原生库](IJK_FFMPEG6_NATIVE.md)沿用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，缩短音轨结束时不必要的循环等待，修复 SoundTouch 整数采样溢出。
+- 三个 ABI 的 IJK、SDL、FFmpeg 需成套更新。[新原生库](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/IJK_FFMPEG6_NATIVE.md)沿用 FFmpeg n6.1.7 和 OpenSSL 3.5.10，缩短音轨结束时不必要的循环等待，修复 SoundTouch 整数采样溢出。
 - Android 8.0 及以上的可见硬件加速窗口使用系统内核和默认 TextureView 时，在首次起播前绑定视频输出。避免先启动音频再补视频触发重新定位及连续丢帧。布局、切源及全屏移交仍只认当前输出。音频专用控件不等待视频画面。
 - 系统内核提前绑定的画面在非空布局后才通知宿主。在开始播放回调中立即进入全屏时，起播定位与网络监听跟随当前会话。释放或换源会取消旧回调。
 - 系统播放器跨窗口移动 TextureView 时沿用原画面队列。普通 SurfaceView 重建时仍重新绑定。全屏移交后，永久失焦交给同一播放请求的当前宿主处理。
@@ -48,14 +63,14 @@
    - Compose 解绑暂停内联播放，永久销毁时释放保留的 Host。全屏窗口和原页面共享入场状态，正常退出和动画中释放只恢复一次系统栏并移除遮罩。
 5. **R8 Full Mode、工具链与依赖隔离（B01–B08）**
    - 基础库内置 IJK 的 JNI 规则，覆盖 `IjkMediaException` 和 `FFmpegApi`。Java 库保留窗口切换所需的播放器构造方法及工厂调用的公开无参构造方法。宿主通过类名反射加载的类型仍需自行保留。先验证压缩包，再清理旧版大范围 `-keep` 和 `-dontwarn`。
-   - 本仓库使用 Gradle `9.6.0`、AGP `9.5.3`、Kotlin `2.2.10`、R8 `9.5.29`。`gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。[宿主编译矩阵](COMPOSE_USE.md#宿主编译矩阵)覆盖三种接入方式。
+   - 本仓库使用 Gradle `9.6.0`、AGP `9.5.3`、Kotlin `2.2.10`、R8 `9.5.29`。`gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。[宿主编译矩阵](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md#宿主编译矩阵)覆盖三种接入方式。
 
 #### Breaking Changes 与迁移指南
 
 | 场景 | 旧用法（≤ 15.0.0） | 16.0.0 迁移方式 |
 |---|---|---|
 | **请求头与账号隔离** | 设置全局头或切源后再设置 | 写入 `ProxyCacheUserAgentHeadersInjector.mMapHeadData` 不再注入请求头。每次配置地址前给出本次请求头，即使 URL 相同。普通 `setUp` 可用 View 的 `setMapHeadData` 预置，拒绝时仅同址重试沿用。显式重载、Lazy、Builder、列表均使用本次传入的头，传空表示无头。Compose 的 `setHeaders` 只交给下一次 `setUp`。 |
-| **IJK 断流** | 重试回调可能反复放行，断流可能触发重播 | 终止读取错误在循环模式下也会报错。对支持 Range、返回强 ETag 的稳定资源可显式使用 `ijkhttphook:`。默认回调在每个播放器内最多批准一次符合条件的重连，已有 FFmpeg 重连策略优先。宿主仍需配置超时并处理失败。详见[弱网测试](../tests/r8-consumer/DEVICE.md)。 |
+| **IJK 断流** | 重试回调可能反复放行，断流可能触发重播 | 终止读取错误在循环模式下也会报错。对支持 Range、返回强 ETag 的稳定资源可显式使用 `ijkhttphook:`。默认回调在每个播放器内最多批准一次符合条件的重连，已有 FFmpeg 重连策略优先。宿主仍需配置超时并处理失败。详见[弱网测试](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/r8-consumer/DEVICE.md)。 |
 | **IJK 初始化** | 直接强转或 `instanceof IjkMediaPlayer` | IJK 初始化回调通过代理记录左右声道，`player instanceof IjkMediaPlayer`（Kotlin `is IjkMediaPlayer`）会返回 `false`。用回调参数的 `setVolume` 或 `IPlayerManager.setVolume` 调整音量。调用 IJK 专用方法前先用 `IPlayerInitSuccessListener.unwrap(player)` 获取原对象。旧代码可在注册时传入 `IPlayerInitSuccessListener.withRawPlayer(oldListener)`。解包后直接改原生音量无法读回。 |
 | **清晰度切换** | 依赖原管理器上的初始化回调 | `tmpInstance` 创建的候选在接管前跟随原管理器的回调变更。候选显式设置回调或传入 null 后独立管理。接管后保留当时的注册。初始化逻辑可能在候选准备时执行，请按传入的播放器区分实例。 |
 | **Google Cast** | 通过聚合包间接导入 Cast 类型 | 如使用 Media3 Cast，添加 `implementation("androidx.media3:media3-cast:1.10.1")`。其 Cast Framework 22.1.0 带 Kotlin 2.1 元数据，直接接入时需兼容的编译器。独立 DLNA 模块的接入方式不变。 |
@@ -75,7 +90,7 @@
 | **阿里云网速** | 将 `getNetSpeed()` 按 bit/s 换算 | 已统一返回 B/s，请移除自行除以 8 的逻辑。初始值和重置值为 0。 |
 | **3-ABI 与 RTMP** | 未设 `abiFilters` | 聚合包含 `x86` 的 `librtmp-jni.so` 而 `ex_so` 仅含 3 ABI，建议宿主显式配置 `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` |
 
-详细验证矩阵与遗留边界见[开发与验证记录](DEVELOPMENT.md)。
+详细验证矩阵与遗留边界见[开发与验证记录](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT.md)。
 
 ### v15.0.0 (2026-12-16)
 
@@ -128,7 +143,7 @@ Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加�
 
 ### v14.0.0 (2026-10-10)
 
-本版覆盖 `v13.2.1..v14.0.0` 的全部 27 条提交（含两次合并），完整变更及逐提交对应关系见 [发布核对记录](V14_RELEASE_REVIEW.md)。`ffmpeg-5.0` 是迁移分支名，实际 FFmpeg 基线为 **n5.1.10**。
+本版覆盖 `v13.2.1..v14.0.0` 的全部 27 条提交（含两次合并），完整变更及逐提交对应关系见 [发布核对记录](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/V14_RELEASE_REVIEW.md)。`ffmpeg-5.0` 是迁移分支名，实际 FFmpeg 基线为 **n5.1.10**。
 
 #### IJK、音频与网络播放
 
@@ -144,7 +159,7 @@ Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加�
 - 新增可选 PLAYER `rtsp-live-max-buffer-ms`：默认 `0` 关闭；有效范围为 `500..60000` 毫秒，用于正常 1× RTSP 直播队列堆积恢复，可能丢弃旧媒体并产生跳跃或音频间隙。它不提供播放中 REDIRECT、多控制连接或自动重连。
 - `GSYVideoBaseManager` 以播放器实例和会话代次隔离回调、已排队消息及缓冲超时，防止快速切流、端口复用、release/prepare 和初始化失败时旧会话干扰新会话。
 - **已修复 ARMv7 HTTPS 证书加载崩溃**：NDK r22b / Clang 11 的 OpenSSL 构建关闭导致错误代码生成的循环展开，并把编译选项纳入 TLS 缓存标识；OpenSSL 上游源码保持不变。
-- FFmpeg 为嵌套 HLS playlist、segment、key、init 等请求及 keepalive 重连保留显式 TLS 校验、CA、主机名和代理配置，修复策略在子请求中丢失的问题。默认校验策略保持原行为，详见 [TLS 回归记录](../tests/tls-native/README.md)。
+- FFmpeg 为嵌套 HLS playlist、segment、key、init 等请求及 keepalive 重连保留显式 TLS 校验、CA、主机名和代理配置，修复策略在子请求中丢失的问题。默认校验策略保持原行为，详见 [TLS 回归记录](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/tls-native/README.md)。
 
 #### GL 渲染与滤镜
 
@@ -153,7 +168,7 @@ Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加�
 - 新增 `LookupEffect`，以 512×512 / 8×8 展开的 64³ LUT 调色并控制混合强度；`TextureShaderInterface` 在 GL 线程统一管理纹理创建、绑定和释放。Demo 内置 identity、teal_orange、cyberpunk 三套 LUT。
 - 新增 `BeautyEffect`，提供保边磨皮与暖色美白，Demo 展示自然和强力两档。
 - 渲染器自动注入按秒计的 `uTime`，新增 `GlitchEffect`、`CrtEffect`、`OldTvSignalEffect`，分别展示数字故障、CRT 扫描线和老电视模拟信号干扰。
-- 修正已有 shader 的零除、未使用变量、采样步长和 alpha 处理，并移除自定义 render 中多余的 `glFinish`。`DetailFilterActivity` 补齐多 pass、金字塔、Bloom、LUT 和新单 pass 滤镜入口；用法见 [近期能力说明](RECENT_FEATURES.md)。
+- 修正已有 shader 的零除、未使用变量、采样步长和 alpha 处理，并移除自定义 render 中多余的 `glFinish`。`DetailFilterActivity` 补齐多 pass、金字塔、Bloom、LUT 和新单 pass 滤镜入口；用法见 [近期能力说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/RECENT_FEATURES.md)。
 
 #### 折叠屏 Demo
 
@@ -171,8 +186,8 @@ Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加�
 #### 构建、R8、文档与回归
 
 - Gradle Wrapper 从 8.7 升至 **8.12**，AGP 从 8.6.1 升至 **8.9.1**，在 `settings.gradle` 固定 R8 **9.4.14**；Kotlin **2.0.21**，本地 JDK **17** / CI JDK **21**。
-- 精简 Demo 的 R8 规则及 FAQ 示例：保留 IJK JNI、播放器全屏/小窗反射构造器、PlayerFactory / CacheFactory 无参构造器和必要第三方规则，移除 GSY/Media3 整包保留、未使用 ButterKnife 规则及重复项。历史评分与体积对比见 [R8 报告](R8_ANALYZER_REPORT.md)，不代表 v14 APK 体积。
-- 新增 [13 个 GSYVideoPlayer 接入 skills](../skills/README.md)，覆盖接入、Builder、全屏、内核、列表、缓存、渲染、字幕、直播、投屏、Compose、自定义 View 和 R8；补齐直接引入方式的可选投屏依赖说明。
+- 精简 Demo 的 R8 规则及 FAQ 示例：保留 IJK JNI、播放器全屏/小窗反射构造器、PlayerFactory / CacheFactory 无参构造器和必要第三方规则，移除 GSY/Media3 整包保留、未使用 ButterKnife 规则及重复项。历史评分与体积对比见 [R8 报告](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/R8_ANALYZER_REPORT.md)，不代表 v14 APK 体积。
+- 新增 [13 个 GSYVideoPlayer 接入 skills](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/skills/README.md)，覆盖接入、Builder、全屏、内核、列表、缓存、渲染、字幕、直播、投屏、Compose、自定义 View 和 R8；补齐直接引入方式的可选投屏依赖说明。
 - `app/test_evidence` 改为本地忽略目录，历史截图、dump 和临时验证文件不再进入版本控制；增加 GL 实现计划及执行记录。
 - CI 纳入 `48` 项会话回归和 Compose 单测；增加独立 native CA 加载检查。两种发布渠道统一使用 `14.0.0`，默认整包保持可选投屏依赖隔离。
 
@@ -180,7 +195,7 @@ Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加�
 
 2026-10-10，已修复的 ARMv7 和 ARM64 库在原问题设备 Redmi M2104K10AC / API 33 上分别通过 CA 加载及 **15 项 GSY/JNI 播放检查**，覆盖默认/显式校验 HTTPS、嵌套 HLS 错误 CA/SAN 拒绝、RTSP 初始化重定向、seek/完成、1×/3× 音频和 96 kHz 重采样。Debug/Release 构建、48 项会话回归、36 次单测执行（18 个独立用例 × 两种构建）、三 ABI 静态/打包检查和双渠道本地发布均通过。
 
-当前 x86_64 与 16 KiB 页设备运行、硬解画面及新库的完整声学回归仍未覆盖；旧库的历史测试不能替代新库验证。源码、九库 SHA-256、逐提交清单和详细结果见 [发布核对记录](V14_RELEASE_REVIEW.md)，历史崩溃对照保留在 [TLS 记录](../tests/tls-native/README.md#historical-controls-and-investigation)。
+当前 x86_64 与 16 KiB 页设备运行、硬解画面及新库的完整声学回归仍未覆盖；旧库的历史测试不能替代新库验证。源码、九库 SHA-256、逐提交清单和详细结果见 [发布核对记录](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/V14_RELEASE_REVIEW.md)，历史崩溃对照保留在 [TLS 记录](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/tls-native/README.md#historical-controls-and-investigation)。
 
 ### v13.2.1 (2026-08-19)
 
@@ -366,7 +381,7 @@ Android 13 真机分别运行 ARM64 和 ARMv7 进程，通过 GSY 管理器加�
 
 ### v8.1.6-jitpack(2021-09-13)
 
-* 增加支持横屏幕全屏和竖屏变化，屏幕不旋转，[SimpleActivity](../app/src/main/java/com/example/gsyvideoplayer/simple/SimpleActivity.java) [SimpleDetailActivityMode2](../app/src/main/java/com/example/gsyvideoplayer/simple/SimpleDetailActivityMode2.java)
+* 增加支持横屏幕全屏和竖屏变化，屏幕不旋转，[SimpleActivity](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/simple/SimpleActivity.java) [SimpleDetailActivityMode2](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/simple/SimpleDetailActivityMode2.java)
 * 修复设置了超时，重试后失效的问题
 * 增加针对某些dataBinding的场景， 当context detach activity被回收会出现。
 * exo player 2.14.2
@@ -1597,7 +1612,7 @@ public void setShowFullAnimation(boolean showFullAnimation) {
 ### 1.2.4
 
 * 兼容API修改至16,全屏动画兼容全API。
-　
+
 
 ### 1.2.3
 
@@ -1660,7 +1675,7 @@ listVideoUtil.setVideoAllCallBack(new SampleListener(){
     }
 });
 ```
-　
+
 ### 1.2.0
 
 * 去除了一些无用的依赖库，升级IJKPlayer到0.7.4。

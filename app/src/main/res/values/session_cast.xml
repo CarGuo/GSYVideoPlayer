@@ -1,0 +1,29 @@
+<resources>
+    <string name="session_cast_title">Cast to a TV</string>
+    <string name="session_cast_instructions">The initial preview stays on this phone. Connect both devices to the same network. Select a trusted DLNA receiver to share the full URL. Use a public video without login or tokens.</string>
+    <string name="session_cast_address">Public HTTP or HTTPS video URL</string>
+    <string name="session_cast_invalid">Enter a valid HTTP or HTTPS address without credentials.</string>
+    <string name="session_cast_preview">Play on phone</string>
+    <string name="session_cast_discover">Find receivers</string>
+    <string name="session_cast_idle">Preview the video or find a receiver to start casting.</string>
+    <string name="session_cast_searching">No receivers found yet. Check Wi-Fi and enable DLNA on your TV.</string>
+    <string name="session_cast_pick">Choose a trusted receiver</string>
+    <string name="session_cast_device">Cast to %1$s · %2$s</string>
+    <string name="session_cast_play">Resume on TV</string>
+    <string name="session_cast_pause">Pause TV</string>
+    <string name="session_cast_seek">Seek on TV</string>
+    <string name="session_cast_volume">Set TV volume</string>
+    <string name="session_cast_percent">%1$d%%</string>
+    <string name="session_cast_return">Stop casting and return to phone</string>
+    <string name="session_cast_detach">Disconnect only</string>
+    <string name="session_cast_detach_warning">The TV may still be playing. The phone will stay paused. Check the TV before resuming playback.</string>
+    <string name="session_cast_status">%1$s · %2$s\n%3$s / %4$s</string>
+    <string name="session_cast_unknown">—</string>
+    <string name="session_cast_connecting">Connecting</string>
+    <string name="session_cast_stopping">Waiting for the TV to stop</string>
+    <string name="session_cast_playing">Playing on TV</string>
+    <string name="session_cast_paused">TV paused</string>
+    <string name="session_cast_buffering">Buffering</string>
+    <string name="session_cast_failed">Unable to discover or start the receiver. Check the network and video format, then try again.</string>
+    <string name="session_cast_warning">The TV did not confirm a command. Check the TV before switching back.</string>
+</resources>

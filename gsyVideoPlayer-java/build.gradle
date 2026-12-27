@@ -6,11 +6,57 @@ android {
     namespace = 'com.shuyu.gsyvideoplayer'
 }
 
+android.testOptions.unitTests.includeAndroidResources = true
 dependencies {
-    implementation rootProject.ext.androidDependencies.appCompat
-    implementation rootProject.ext.androidDependencies.transition
-
-    api rootProject.ext.viewDependencies.ijkplayer
-    api project(":gsyVideoPlayer-proxy_cache")
+    api project(":gsyVideoPlayer-ui")
     api project(":gsyVideoPlayer-base")
+    api project(":gsyVideoPlayer-proxy_cache")
+    implementation project(":gsyVideoPlayer-media3")
+    implementation project(":gsyVideoPlayer-system")
+    implementation project(":gsyVideoPlayer-ijk")
+    // 17.0.0. GSYSubtitleView and GSYBaseActivityDetail expose AppCompat supertypes.
+    api rootProject.ext.androidDependencies.appCompat
+    implementation rootProject.ext.androidDependencies.transition
+    testImplementation rootProject.ext.testDependencies.robolectric
+}
+
+// 17.0.0. Java cannot overload on return type alone. Compiled 15 clients link the
+// void descriptor and 16 clients link the boolean one. Keep a JVM bridge to the one
+// command implementation so an old subclass cannot bypass session ownership.
+abstract class CommandBridge implements com.android.build.api.instrumentation.AsmClassVisitorFactory<com.android.build.api.instrumentation.InstrumentationParameters.None> {
+    @Override boolean isInstrumentable(com.android.build.api.instrumentation.ClassData data) {
+        return data.className == "com.shuyu.gsyvideoplayer.GSYVideoBaseManager"
+    }
+
+    @Override org.objectweb.asm.ClassVisitor createClassVisitor(
+            com.android.build.api.instrumentation.ClassContext context,
+            org.objectweb.asm.ClassVisitor next) {
+        return new CommandVisitor(next)
+    }
+}
+
+class CommandVisitor extends org.objectweb.asm.ClassVisitor {
+    CommandVisitor(org.objectweb.asm.ClassVisitor next) { super(org.objectweb.asm.Opcodes.ASM9, next) }
+
+    @Override void visitEnd() {
+        String owner = 'com/shuyu/gsyvideoplayer/GSYVideoBaseManager'
+        String parameters = '(L' + owner + '$PlayerCommand;)'
+        def m = super.visitMethod(org.objectweb.asm.Opcodes.ACC_PROTECTED | org.objectweb.asm.Opcodes.ACC_FINAL |
+                org.objectweb.asm.Opcodes.ACC_BRIDGE | org.objectweb.asm.Opcodes.ACC_SYNTHETIC,
+                'executePlayerCommand', parameters + 'V', null, null)
+        m.visitCode()
+        m.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 0)
+        m.visitVarInsn(org.objectweb.asm.Opcodes.ALOAD, 1)
+        m.visitMethodInsn(org.objectweb.asm.Opcodes.INVOKEVIRTUAL, owner, 'executePlayerCommand', parameters + 'Z', false)
+        m.visitInsn(org.objectweb.asm.Opcodes.POP)
+        m.visitInsn(org.objectweb.asm.Opcodes.RETURN)
+        m.visitMaxs(2, 2)
+        m.visitEnd()
+        super.visitEnd()
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.instrumentation.transformClassesWith(CommandBridge.class,
+            com.android.build.api.instrumentation.InstrumentationScope.PROJECT) {}
 }

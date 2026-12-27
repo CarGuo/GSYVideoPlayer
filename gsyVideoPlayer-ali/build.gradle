@@ -1,0 +1,12 @@
+apply from: "$rootDir/gradle/lib.gradle"
+apply from: "$rootDir/gradle/publish.gradle"
+apply from: "$rootDir/gradle/maven-central-publish.gradle"
+
+android { namespace = 'com.shuyu.gsyvideoplayer.ali' }
+
+dependencies {
+    api project(':gsyVideoPlayer-core')
+    implementation project(':gsyVideoPlayer-proxy_cache')
+    implementation rootProject.ext.viewDependencies.aliplay
+    testImplementation rootProject.ext.testDependencies.robolectric
+}

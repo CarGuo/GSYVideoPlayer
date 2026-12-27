@@ -9,7 +9,8 @@
     <string name="feed_apply">Apply</string>
     <string name="feed_cancel">Cancel</string>
     <string name="feed_engine">Engine</string>
-    <string name="feed_system">System</string>
+    <string name="feed_live">Live streams</string>
+    <string name="feed_live_policy">Live playback skips preloading, disk cache and auto-advance.</string>
     <string name="feed_preload">Preload next video</string>
     <string name="feed_disk">Cache while playing</string>
     <string name="feed_data">Preload only on unmetered networks</string>
@@ -39,4 +40,13 @@
     <string name="feed_fit">Fit video</string>
     <string name="feed_fill">Fill screen</string>
     <string name="feed_auto">Advance after playback</string>
+    <string name="feed_gestures_basic">Swipe to switch · Tap to pause</string>
+    <string name="feed_no_preload">This engine cannot preload adjacent videos.</string>
+    <string name="feed_single">Preloading needs at least two videos.</string>
+    <string name="feed_cache_local">Bundled clips already play from local storage.</string>
+    <string name="feed_cache_unsupported">This engine caches supported progressive files only. None of these URLs qualify.</string>
+    <string name="feed_cache_partial">Only supported progressive files in this list will be cached.</string>
+    <string name="feed_preload_off">Preloading is off.</string>
+    <string name="feed_memory">Preloading paused due to low memory.</string>
+    <string name="feed_metered">Waiting for a verified unmetered network.</string>
 </resources>

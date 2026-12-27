@@ -1,0 +1,46 @@
+<resources>
+    <item name="effect_gl" type="id" />
+    <item name="effect_danmaku" type="id" />
+    <item name="effect_ads" type="id" />
+    <item name="effect_action" type="id" />
+    <item name="effect_engine" type="id" />
+    <item name="effect_status" type="id" />
+    <item name="effect_input" type="id" />
+    <string name="effects_title">Video effects and ad breaks</string>
+    <string name="effects_gl">Filters</string>
+    <string name="effects_danmaku">Comments</string>
+    <string name="effects_ads">Ads</string>
+    <string name="effects_gl_hint">Switch shaders during playback or pause to compare the same frame.</string>
+    <string name="effects_gl_error">The GPU could not render this effect. Switch modes to use direct output.</string>
+    <string name="effects_next_filter">Next filter</string>
+    <string name="effects_original">Original</string>
+    <string name="effects_mono">Monochrome</string>
+    <string name="effects_warm">Warm</string>
+    <string name="effects_negative">Negative</string>
+    <string name="effects_pixelate">Mosaic</string>
+    <string name="effects_contrast">High contrast</string>
+    <string name="effects_comment_hint">Pause or seek to see comments follow the video clock. New comments stay on this device.</string>
+    <string name="effects_comment_input">Type a comment</string>
+    <string name="effects_send">Show comment</string>
+    <string name="effects_ad_intro">Pre-roll ad</string>
+    <string name="effects_ad_mid">Mid-roll ad</string>
+    <string name="effects_ad_countdown">%1$s · %2$d s left</string>
+    <string name="effects_ad_hint">A second ad starts at 8 s. Playback resumes at the interrupted frame after each break.</string>
+    <string name="effects_ad_failed">The ad failed. Resuming the video.</string>
+    <string name="effects_ad_done">All ad breaks finished. Seeking back will skip played ads.</string>
+    <string name="effects_ad_replay">Replay with ads</string>
+    <string name="effects_skip">Skip ad</string>
+    <string name="effects_skip_wait">Skip in %1$d s</string>
+    <string-array name="effects_comments">
+        <item>Here we go!</item>
+        <item>Look at that view</item>
+        <item>This is my favorite part</item>
+        <item>Let’s watch that again</item>
+        <item>Try pausing the video</item>
+        <item>Comments pause too</item>
+        <item>We’re halfway there</item>
+        <item>Drag the slider back</item>
+        <item>Right on cue</item>
+        <item>One last shot</item>
+    </string-array>
+</resources>

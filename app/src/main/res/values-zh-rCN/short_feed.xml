@@ -3,13 +3,14 @@
     <string name="feed_demo">竖滑短视频 · 预加载</string>
     <string name="feed_gestures">上下滑动切换 · 单击暂停 · 长按 2 倍速</string>
     <string name="feed_settings">播放设置</string>
-    <string name="feed_source">点播地址</string>
-    <string name="feed_source_help">每行一个 HTTP(S) 点播地址，留空播放内置样片。</string>
-    <string name="feed_invalid">请填写有效的 HTTP(S) 点播地址</string>
+    <string name="feed_source">视频地址</string>
+    <string name="feed_source_help">每行一个 HTTP(S) 视频地址，留空播放内置样片。</string>
+    <string name="feed_invalid">请填写有效的 HTTP(S) 视频地址</string>
     <string name="feed_apply">应用</string>
     <string name="feed_cancel">取消</string>
     <string name="feed_engine">内核</string>
-    <string name="feed_system">系统</string>
+    <string name="feed_live">直播列表</string>
+    <string name="feed_live_policy">直播不预加载、不写入磁盘缓存，结束后不自动切换。</string>
     <string name="feed_preload">预加载下一条</string>
     <string name="feed_disk">播放时写入缓存</string>
     <string name="feed_data">仅在非计费网络预加载</string>
@@ -39,4 +40,13 @@
     <string name="feed_fit">显示完整画面</string>
     <string name="feed_fill">铺满屏幕</string>
     <string name="feed_auto">播放结束后自动切换</string>
+    <string name="feed_gestures_basic">上下滑动切换 · 单击暂停</string>
+    <string name="feed_no_preload">此内核不支持相邻视频预加载</string>
+    <string name="feed_single">预加载至少需要两条视频</string>
+    <string name="feed_cache_local">内置样片无需写入磁盘缓存</string>
+    <string name="feed_cache_unsupported">此内核只能缓存支持的渐进式文件，当前地址均不适用。</string>
+    <string name="feed_cache_partial">仅缓存列表中支持的渐进式文件，其他地址直接播放。</string>
+    <string name="feed_preload_off">已关闭预加载</string>
+    <string name="feed_memory">可用内存不足，已暂停预加载</string>
+    <string name="feed_metered">等待确认当前网络不计费</string>
 </resources>

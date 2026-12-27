@@ -76,7 +76,10 @@ public class FileCache implements Cache {
                 if (released) return;
                 released = true;
                 int count = ACTIVE.get(target);
-                if (count == 1) ACTIVE.remove(target);
+                if (count == 1) {
+                    ACTIVE.remove(target);
+                    ACTIVE.notifyAll();
+                }
                 else ACTIVE.put(target, count - 1);
             }
         }
@@ -103,6 +106,26 @@ public class FileCache implements Cache {
     public static Lease retainIfComplete(File file) {
         synchronized (ACTIVE) {
             return refreshCompletion(file) ? new Lease(file) : null;
+        }
+    }
+
+    /** 17.0.0. Remove one complete or partial request under the same lock that grants new leases. */
+    public static boolean removeRequestIfIdle(File file, long timeoutMs) throws InterruptedException {
+        synchronized (ACTIVE) {
+            // A controller stop returns before its decoder worker releases the source.
+            // Wait only for this request, bounded by the caller's deadline.
+            final long until = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+            while (ACTIVE.containsKey(file.getAbsoluteFile())) {
+                long left = until - System.nanoTime();
+                if (left <= 0) return false;
+                java.util.concurrent.TimeUnit.NANOSECONDS.timedWait(ACTIVE, left);
+            }
+            File partial = new File(file.getAbsolutePath() + TEMP_POSTFIX);
+            File validator = new File(partial.getAbsolutePath() + ".etag");
+            for (File target : new File[]{file, partial, validator}) {
+                if (!deleteIfIdle(target) && target.exists()) return false;
+            }
+            return true;
         }
     }
 

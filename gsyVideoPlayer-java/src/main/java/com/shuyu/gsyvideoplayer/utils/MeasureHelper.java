@@ -35,7 +35,8 @@ public final class MeasureHelper {
     private int mMeasuredWidth;
     private int mMeasuredHeight;
 
-    private int mCurrentAspectRatio = GSYVideoType.SCREEN_TYPE_DEFAULT;
+    // 17.0.0. Only unconfigured outputs follow changes to the process default.
+    private Integer aspectRatioOverride;
 
     private final MeasureFormVideoParamsListener mParamsListener;
 
@@ -73,9 +74,9 @@ public final class MeasureHelper {
      */
     public void doMeasure(int widthMeasureSpec, int heightMeasureSpec) {
 
-        mCurrentAspectRatio = GSYVideoType.getShowType();
+        int aspectRatio = aspectRatioOverride != null ? aspectRatioOverride : GSYVideoType.getShowType();
 
-        if (mVideoHeight == 0 || mVideoWidth == 0) {
+        if (mVideoHeight <= 0 || mVideoWidth <= 0) {
             mMeasuredWidth = 1;
             mMeasuredHeight = 1;
             return;
@@ -89,17 +90,16 @@ public final class MeasureHelper {
 
         int realWidth = mVideoWidth;
 
-        if(mVideoSarNum != 0 && mVideoSarDen != 0) {
-            double pixelWidthHeightRatio = mVideoSarNum / (mVideoSarDen / 1.0);
-            realWidth = (int) (pixelWidthHeightRatio * mVideoWidth);
+        // 17.0.0. Convert sample width once. Long products keep large SAR and
+        // encoded dimensions from inverting comparisons or yielding a zero-size output.
+        if (mVideoSarNum > 0 && mVideoSarDen > 0) {
+            realWidth = scaled(mVideoWidth, mVideoSarNum, mVideoSarDen);
         }
 
         int width = View.getDefaultSize(realWidth, widthMeasureSpec);
         int height = View.getDefaultSize(mVideoHeight, heightMeasureSpec);
-        if (mCurrentAspectRatio == GSYVideoType.SCREEN_MATCH_FULL) {
-            width = widthMeasureSpec;
-            height = heightMeasureSpec;
-        } else if (realWidth > 0 && mVideoHeight > 0) {
+        // A MeasureSpec also contains its mode bits and is never a pixel count.
+        if (aspectRatio != GSYVideoType.SCREEN_MATCH_FULL) {
             int widthSpecMode = View.MeasureSpec.getMode(widthMeasureSpec);
             int widthSpecSize = View.MeasureSpec.getSize(widthMeasureSpec);
             int heightSpecMode = View.MeasureSpec.getMode(heightMeasureSpec);
@@ -108,7 +108,7 @@ public final class MeasureHelper {
             if (widthSpecMode == View.MeasureSpec.AT_MOST && heightSpecMode == View.MeasureSpec.AT_MOST) {
                 float specAspectRatio = (float) widthSpecSize / (float) heightSpecSize;
                 float displayAspectRatio;
-                switch (mCurrentAspectRatio) {
+                switch (aspectRatio) {
                     case GSYVideoType.SCREEN_TYPE_16_9:
                         displayAspectRatio = 16.0f / 9.0f;
                         if (mVideoRotationDegree == 90 || mVideoRotationDegree == 270)
@@ -134,13 +134,11 @@ public final class MeasureHelper {
                         //case GSYVideoType.AR_ASPECT_WRAP_CONTENT:
                     default:
                         displayAspectRatio = (float) realWidth / (float) mVideoHeight;
-                        if (mVideoSarNum > 0 && mVideoSarDen > 0)
-                            displayAspectRatio = displayAspectRatio * mVideoSarNum / mVideoSarDen;
                         break;
                 }
                 boolean shouldBeWider = displayAspectRatio > specAspectRatio;
 
-                switch (mCurrentAspectRatio) {
+                switch (aspectRatio) {
                     case GSYVideoType.SCREEN_TYPE_DEFAULT:
                     case GSYVideoType.SCREEN_TYPE_16_9:
                     case GSYVideoType.SCREEN_TYPE_4_3:
@@ -186,17 +184,17 @@ public final class MeasureHelper {
                 height = heightSpecSize;
 
                 // for compatibility, we adjust size based on aspect ratio
-                if (realWidth * height < width * mVideoHeight) {
+                if ((long) realWidth * height < (long) width * mVideoHeight) {
                     //Log.i("@@@", "image too wide, correcting");
-                    width = height * realWidth / mVideoHeight;
-                } else if (realWidth * height > width * mVideoHeight) {
+                    width = scaled(height, realWidth, mVideoHeight);
+                } else if ((long) realWidth * height > (long) width * mVideoHeight) {
                     //Log.i("@@@", "image too tall, correcting");
-                    height = width * mVideoHeight / realWidth;
+                    height = scaled(width, mVideoHeight, realWidth);
                 }
             } else if (widthSpecMode == View.MeasureSpec.EXACTLY) {
                 // only the width is fixed, adjust the height to match aspect ratio if possible
                 width = widthSpecSize;
-                height = width * mVideoHeight / realWidth;
+                height = scaled(width, mVideoHeight, realWidth);
                 if (heightSpecMode == View.MeasureSpec.AT_MOST && height > heightSpecSize) {
                     // couldn't match aspect ratio within the constraints
                     height = heightSpecSize;
@@ -204,7 +202,7 @@ public final class MeasureHelper {
             } else if (heightSpecMode == View.MeasureSpec.EXACTLY) {
                 // only the height is fixed, adjust the width to match aspect ratio if possible
                 height = heightSpecSize;
-                width = height * realWidth / mVideoHeight;
+                width = scaled(height, realWidth, mVideoHeight);
                 if (widthSpecMode == View.MeasureSpec.AT_MOST && width > widthSpecSize) {
                     // couldn't match aspect ratio within the constraints
                     width = widthSpecSize;
@@ -216,22 +214,25 @@ public final class MeasureHelper {
                 if (heightSpecMode == View.MeasureSpec.AT_MOST && height > heightSpecSize) {
                     // too tall, decrease both width and height
                     height = heightSpecSize;
-                    width = height * realWidth / mVideoHeight;
+                    width = scaled(height, realWidth, mVideoHeight);
                 }
                 if (widthSpecMode == View.MeasureSpec.AT_MOST && width > widthSpecSize) {
                     // too wide, decrease both width and height
                     width = widthSpecSize;
-                    height = width * mVideoHeight / realWidth;
+                    height = scaled(width, mVideoHeight, realWidth);
                 }
             }
-        } else {
-            // no size yet, just adopt the given spec sizes
         }
 
         mMeasuredWidth = width;
         mMeasuredHeight = height;
     }
 
+
+    private static int scaled(int size, int numerator, int denominator) {
+        if (size == 0) return 0;
+        return (int) Math.max(1L, Math.min(View.MEASURED_SIZE_MASK, (long) size * numerator / denominator));
+    }
 
     public void prepareMeasure(int widthMeasureSpec, int heightMeasureSpec, int rotate) {
         if (mParamsListener != null) {
@@ -264,7 +265,7 @@ public final class MeasureHelper {
     }
 
     public void setAspectRatio(int aspectRatio) {
-        mCurrentAspectRatio = aspectRatio;
+        aspectRatioOverride = aspectRatio;
     }
 
     /**

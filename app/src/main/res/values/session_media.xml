@@ -1,0 +1,82 @@
+<resources>
+    <item name="media_back" type="id" />
+    <item name="media_engine" type="id" />
+    <item name="media_headline" type="id" />
+    <item name="media_status" type="id" />
+    <item name="media_samples" type="id" />
+    <item name="media_file" type="id" />
+    <item name="media_url" type="id" />
+    <item name="media_preserve" type="id" />
+    <item name="media_play" type="id" />
+    <item name="media_download" type="id" />
+    <item name="media_cancel" type="id" />
+    <item name="media_inspect" type="id" />
+    <item name="media_offline" type="id" />
+    <item name="media_remove" type="id" />
+    <item name="media_cache_status" type="id" />
+    <item name="media_srt" type="id" />
+    <item name="media_vtt" type="id" />
+    <item name="media_caption_file" type="id" />
+    <item name="media_caption_toggle" type="id" />
+    <item name="media_larger" type="id" />
+    <item name="media_smaller" type="id" />
+    <item name="media_later" type="id" />
+    <item name="media_earlier" type="id" />
+    <item name="media_audio" type="id" />
+    <item name="media_video" type="id" />
+    <item name="media_decoder" type="id" />
+    <item name="media_decoder_status" type="id" />
+    <string name="media_title">Media and playback</string>
+    <string name="media_source">Sources and live streams</string>
+    <string name="media_cache">Downloads and offline playback</string>
+    <string name="media_subtitles">SRT and WebVTT captions</string>
+    <string name="media_tracks">Audio and video tracks</string>
+    <string name="media_codec">Video decoder preference</string>
+    <string name="media_samples">Choose sample</string>
+    <string name="media_file">Open media file</string>
+    <string name="media_url">Enter URL</string>
+    <string name="media_url_hint">HTTP(S), RTSP or RTMP</string>
+    <string name="media_url_error">Enter a URL with a supported scheme and a host.</string>
+    <string name="media_live">Live stream</string>
+    <string name="media_live_help">Live mode skips disk cache and position restoration. RTMP uses live mode.</string>
+    <string name="media_preserve">Keep position when switching videos</string>
+    <string name="media_unsupported">This source and engine cannot be used together.</string>
+    <string name="media_failed">Cannot play this source.</string>
+    <string name="media_play">Stream online</string>
+    <string name="media_offline">Play offline</string>
+    <string name="media_download">Download</string>
+    <string name="media_cancel">Cancel download</string>
+    <string name="media_inspect">Check local copy</string>
+    <string name="media_remove">Remove local copy</string>
+    <string name="media_remove_prompt">Remove this download and its locally cached file? Playback will stop.</string>
+    <string name="media_cache_hint">Choose on-demand HTTP(S) media. Downloads run while this screen is open. Offline playback never requests the origin.</string>
+    <string name="media_cache_blocked">Live, local and unsupported sources cannot be downloaded. Pick a progressive MP4 or choose a compatible engine.</string>
+    <string name="media_cache_busy">Checking local media…</string>
+    <string name="media_cache_progress">Downloaded %1$s of %2$s</string>
+    <string name="media_cache_unknown_size">Downloaded %1$s</string>
+    <string name="media_cache_missing">No local copy</string>
+    <string name="media_cache_partial">Incomplete. Download again to resume.</string>
+    <string name="media_cache_ready">Verified for offline playback</string>
+    <string name="media_cache_failed">Storage operation failed. Stop playback before clearing active files.</string>
+    <string name="media_cache_cancelled">Download cancelled</string>
+    <string name="media_caption_file">Open caption file</string>
+    <string name="media_caption_toggle">Show captions</string>
+    <string name="media_caption_srt">Sample SRT</string>
+    <string name="media_caption_vtt">Sample WebVTT</string>
+    <string name="media_caption_error">Choose a valid UTF-8 SRT or WebVTT file under 2 MB.</string>
+    <string name="media_caption_info">Size %1$d sp · Offset %2$d ms</string>
+    <string name="media_caption_smaller">Smaller</string>
+    <string name="media_caption_larger">Larger</string>
+    <string name="media_caption_earlier">500 ms earlier</string>
+    <string name="media_caption_later">500 ms later</string>
+    <string name="media_video">Video quality</string>
+    <string name="media_audio">Audio track</string>
+    <string name="media_track_count">%1$d audio · %2$d video tracks</string>
+    <string name="media_track_none">No selectable tracks of this type.</string>
+    <string name="media_decoder">Choose decoder</string>
+    <string name="media_default">Engine default</string>
+    <string name="media_hardware">Prefer hardware</string>
+    <string name="media_software">Prefer software</string>
+    <string name="media_decoder_hint">Each choice creates a new session and restores your position. Availability depends on the device and format.</string>
+    <string name="media_decoder_system">Android MediaPlayer chooses its decoder automatically. The platform does not expose this setting.</string>
+</resources>

@@ -34,7 +34,8 @@ public class NetInfoModule {
     private NetChangeListener mNetChangeListener;
 
     private String mConnectivity = "";
-    private Context mContext;
+    private final Context mContext;
+    private boolean mDestroyed;
 
     private boolean mNoNetworkPermission = false;
 
@@ -48,7 +49,10 @@ public class NetInfoModule {
     }
 
     public void onHostResume() {
+        // 17.0.0: a host can resume repeatedly, including after an in-place fullscreen switch.
+        if (mDestroyed || mConnectivityBroadcastReceiver.isRegistered()) return;
         registerReceiver();
+        updateAndSendConnectionType();
     }
 
     public void onHostPause() {
@@ -56,6 +60,9 @@ public class NetInfoModule {
     }
 
     public void onHostDestroy() {
+        mDestroyed = true;
+        mNetChangeListener = null;
+        unregisterReceiver();
     }
 
     public String getCurrentConnectivity() {
@@ -67,10 +74,13 @@ public class NetInfoModule {
     }
 
     public boolean isConnectionMetered() {
-        if (mNoNetworkPermission) {
+        if (mConnectivityManager == null) return false;
+        try {
+            return ConnectivityManagerCompat.isActiveNetworkMetered(mConnectivityManager);
+        } catch (SecurityException denied) {
+            mNoNetworkPermission = true;
             return false;
         }
-        return ConnectivityManagerCompat.isActiveNetworkMetered(mConnectivityManager);
     }
 
     private void registerReceiver() {
@@ -99,7 +109,9 @@ public class NetInfoModule {
 
     public String getCurrentConnectionType() {
         try {
+            if (mConnectivityManager == null) return CONNECTION_TYPE_NONE;
             NetworkInfo networkInfo = mConnectivityManager.getActiveNetworkInfo();
+            mNoNetworkPermission = false;
             if (networkInfo == null || !networkInfo.isConnected()) {
                 return CONNECTION_TYPE_NONE;
             } else if (ConnectivityManager.isNetworkTypeValid(networkInfo.getType())) {
@@ -128,7 +140,7 @@ public class NetInfoModule {
      */
     private class ConnectivityBroadcastReceiver extends BroadcastReceiver {
 
-        //TODO: Remove registered check when source of crash is found. t9846865
+        // A broadcast queued before onHostPause can arrive after unregistration.
         private boolean isRegistered = false;
 
         public void setRegistered(boolean registered) {
@@ -141,7 +153,7 @@ public class NetInfoModule {
 
         @Override
         public void onReceive(Context context, Intent intent) {
-            if (intent.getAction().equals(ConnectivityManager.CONNECTIVITY_ACTION)) {
+            if (isRegistered && ConnectivityManager.CONNECTIVITY_ACTION.equals(intent.getAction())) {
                 updateAndSendConnectionType();
             }
         }

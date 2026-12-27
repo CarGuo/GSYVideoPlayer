@@ -90,7 +90,7 @@
 
 发布 APK SHA-256：`5656be6b3a2a3202a981a1186051ee60e5bfe17e86997a081dee2c93a831b15b`。
 
-播放检查覆盖本地 A/V prepare、seek 和完成，软件 3× 进度/墙钟比例，50 ms / 200 ms 音频完成，96 kHz 重采样，HTTP/HLS，Exo 回调，TCP RTSP 与初始 OPTIONS/DESCRIBE/SETUP/PLAY 重定向，以及默认/显式校验 HTTPS、可信 HLS 和嵌套错误 CA/SAN 拒绝。每个嵌套负例先通过可信正例；自有 TLS 1.2 服务端确认拒绝端点没有成功握手或 HTTP 请求。详细方法和旧对照见 [TLS README](../tests/tls-native/README.md)，会话回归见 [RTSP README](../tests/rtsp-session/README.md)。
+播放检查覆盖本地 A/V prepare、seek 和完成，软件 3× 进度/墙钟比例，50 ms / 200 ms 音频完成，96 kHz 重采样，HTTP/HLS，Exo 回调，TCP RTSP 与初始 OPTIONS/DESCRIBE/SETUP/PLAY 重定向，以及默认/显式校验 HTTPS、可信 HLS 和嵌套错误 CA/SAN 拒绝。每个嵌套负例先通过可信正例；自有 TLS 1.2 服务端确认拒绝端点没有成功握手或 HTTP 请求。详细方法和旧对照见 [TLS README](../tests/tls-native/README.md)，会话回归见 [RTSP README](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/tests/rtsp-session/README.md)。
 
 GL 与折叠屏提交包含当时的可视播放和姿态矩阵记录；`extra_posture` 注入证明布局/全屏路径，不替代实体折叠屏传感器与真实铰链的运行验收。历史 R8 评分与 APK 体积只对当时的对照构建成立。
 

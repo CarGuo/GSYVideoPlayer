@@ -48,39 +48,48 @@ public class GSYVideoOptionBuilder implements Cloneable {
     private boolean showPauseCoverSet;
     private boolean releaseWhenLossAudioSet;
     private boolean seekOnStartSet;
+    private boolean soundTouchSet;
     private boolean cachePathSet;
     private boolean mapHeadDataSet;
+    // 17.0.0. An explicit null disconnects the previous row's listener.
+    private boolean callbackSet, progressListenerSet, stateListenerSet, lockListenerSet, thumbSet;
+    private boolean dialogColorsSet;
 
     // 兼容在子类中直接配置受保护字段的 Builder。
-    boolean hasLooping() {
+    public boolean hasLooping() {
         return loopingSet || mLooping;
     }
 
-    boolean hasStartAfterPrepared() {
+    public boolean hasStartAfterPrepared() {
         return startAfterPreparedSet || !mStartAfterPrepared;
     }
 
-    boolean hasOverrideExtension() {
+    public boolean hasOverrideExtension() {
         return overrideExtensionSet || mOverrideExtension != null;
     }
 
-    boolean hasShowPauseCover() {
+    public boolean hasShowPauseCover() {
         return showPauseCoverSet || !mShowPauseCover;
     }
 
-    boolean hasReleaseWhenLossAudio() {
+    public boolean hasReleaseWhenLossAudio() {
         return releaseWhenLossAudioSet || !mReleaseWhenLossAudio;
     }
 
-    boolean hasSeekOnStart() {
+    /** 17.0.0. Explicit false overrides a previous request, omission keeps decoder options. */
+    public boolean hasSoundTouch() {
+        return soundTouchSet || mSounchTouch;
+    }
+
+    public boolean hasSeekOnStart() {
         return seekOnStartSet || mSeekOnStart >= 0;
     }
 
-    boolean hasCachePath() {
+    public boolean hasCachePath() {
         return cachePathSet || mCachePath != null;
     }
 
-    boolean hasMapHeadData() {
+    public boolean hasMapHeadData() {
         return mapHeadDataSet || mMapHeadData != null;
     }
 
@@ -269,6 +278,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param mVideoAllCallBack
      */
     public GSYVideoOptionBuilder setVideoAllCallBack(VideoAllCallBack mVideoAllCallBack) {
+        callbackSet = true;
         this.mVideoAllCallBack = mVideoAllCallBack;
         return this;
     }
@@ -302,6 +312,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 变声不变调
      */
     public GSYVideoOptionBuilder setSoundTouch(boolean soundTouch) {
+        soundTouchSet = true;
         this.mSounchTouch = soundTouch;
         return this;
     }
@@ -499,7 +510,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      */
     public GSYVideoOptionBuilder setMapHeadData(Map<String, String> mapHeadData) {
         mapHeadDataSet = true;
-        this.mMapHeadData = mapHeadData;
+        this.mMapHeadData = mapHeadData == null ? null : new HashMap<>(mapHeadData);
         return this;
     }
 
@@ -517,6 +528,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 进度回调
      */
     public GSYVideoOptionBuilder setGSYVideoProgressListener(GSYVideoProgressListener videoProgressListener) {
+        progressListenerSet = true;
         this.mGSYVideoProgressListener = videoProgressListener;
         return this;
     }
@@ -526,6 +538,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 设置封面
      */
     public GSYVideoOptionBuilder setThumbImageView(View view) {
+        thumbSet = true;
         mThumbImageView = view;
         return this;
     }
@@ -569,6 +582,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 中间进度条字体颜色
      */
     public GSYVideoOptionBuilder setDialogProgressColor(int highLightColor, int normalColor) {
+        dialogColorsSet = true;
         mDialogProgressHighLightColor = highLightColor;
         mDialogProgressNormalColor = normalColor;
         return this;
@@ -595,6 +609,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 锁屏点击
      */
     public GSYVideoOptionBuilder setLockClickListener(LockClickListener lockClickListener) {
+        lockListenerSet = true;
         this.mLockClickListener = lockClickListener;
         return this;
     }
@@ -663,6 +678,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 状态监听
      */
     public GSYVideoOptionBuilder setGSYStateUiListener(GSYStateUiListener gsyStateUiListener) {
+        stateListenerSet = true;
         this.mGSYStateUiListener = gsyStateUiListener;
         return this;
     }
@@ -681,7 +697,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
 
     public void build(StandardGSYVideoPlayer gsyVideoPlayer) {
         if (!gsyVideoPlayer.beginBuilderSetup(mPlayTag, mPlayPosition)) return;
-        if (mBottomShowProgressDrawable != null && mBottomShowProgressThumbDrawable != null) {
+        if (mBottomShowProgressDrawable != null || mBottomShowProgressThumbDrawable != null) {
             gsyVideoPlayer.setBottomShowProgressBarDrawable(mBottomShowProgressDrawable, mBottomShowProgressThumbDrawable);
         }
         if (mBottomProgressDrawable != null) {
@@ -695,7 +711,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
             gsyVideoPlayer.setDialogProgressBar(mDialogProgressBarDrawable);
         }
 
-        if (mDialogProgressHighLightColor > 0 && mDialogProgressNormalColor > 0) {
+        if (dialogColorsSet || (mDialogProgressHighLightColor != -11 && mDialogProgressNormalColor != -11)) {
             gsyVideoPlayer.setDialogProgressColor(mDialogProgressHighLightColor, mDialogProgressNormalColor);
         }
 
@@ -711,11 +727,13 @@ public class GSYVideoOptionBuilder implements Cloneable {
 
         if (mThumbImageView != null) {
             gsyVideoPlayer.setThumbImageView(mThumbImageView);
+        } else if (thumbSet) {
+            gsyVideoPlayer.clearThumbImageView();
         }
 
         gsyVideoPlayer.setNeedLockFull(mNeedLockFull);
 
-        if (mLockClickListener != null) {
+        if (lockListenerSet || mLockClickListener != null) {
             gsyVideoPlayer.setLockClickListener(mLockClickListener);
         }
 
@@ -733,13 +751,13 @@ public class GSYVideoOptionBuilder implements Cloneable {
 
         gsyVideoPlayer.setLooping(mLooping);
         gsyVideoPlayer.setSurfaceErrorPlay(mSurfaceErrorPlay);
-        if (mVideoAllCallBack != null) {
+        if (callbackSet || mVideoAllCallBack != null) {
             gsyVideoPlayer.setVideoAllCallBack(mVideoAllCallBack);
         }
-        if (mGSYVideoProgressListener != null) {
+        if (progressListenerSet || mGSYVideoProgressListener != null) {
             gsyVideoPlayer.setGSYVideoProgressListener(mGSYVideoProgressListener);
         }
-        if (mGSYStateUiListener != null) {
+        if (stateListenerSet || mGSYStateUiListener != null) {
             gsyVideoPlayer.setGSYStateUiListener(mGSYStateUiListener);
         }
         gsyVideoPlayer.setOverrideExtension(mOverrideExtension);
@@ -775,4 +793,25 @@ public class GSYVideoOptionBuilder implements Cloneable {
         }
     }
 
+
+    /** 17.0.0. Reapply even explicit default values when a Compose host is reused. */
+    void applyWindowOptions(com.shuyu.gsyvideoplayer.video.base.GSYVideoView player) {
+        player.setLooping(mLooping);
+        player.setStartAfterPrepared(mStartAfterPrepared);
+        player.setOverrideExtension(mOverrideExtension);
+        player.setShowPauseCover(mShowPauseCover);
+        player.setReleaseWhenLossAudio(mReleaseWhenLossAudio);
+    }
+
+    /** 17.0.0. The same immutable request is consumed by View and Compose. */
+    public com.shuyu.gsyvideoplayer.core.PlaybackItem toMediaItem() {
+        return new com.shuyu.gsyvideoplayer.core.PlaybackItem.Builder("video", mUrl)
+            .headers(mMapHeadData).cache(mCacheWithPlay).cacheDir(mCachePath)
+            .looping(mLooping).overrideExtension(mOverrideExtension).build();
+    }
+    public float getSpeed() { return mSpeed; }
+    public long getSeekOnStart() { return mSeekOnStart; }
+    public String getVideoTitle() { return mVideoTitle; }
+    public VideoAllCallBack getVideoAllCallBack() { return mVideoAllCallBack; }
+    public boolean isStartAfterPrepared() { return mStartAfterPrepared; }
 }

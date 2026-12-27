@@ -1,0 +1,12 @@
+<resources>
+    <string name="gsy_view_play">Play</string>
+    <string name="gsy_view_pause">Pause</string>
+    <string name="gsy_view_replay">Replay</string>
+    <string name="gsy_view_retry">Retry</string>
+    <string name="gsy_view_error">Playback failed</string>
+    <string name="gsy_view_mute">Mute</string>
+    <string name="gsy_view_unmute">Unmute</string>
+    <string name="gsy_view_seek">Seek</string>
+    <string name="gsy_view_loading">Loading</string>
+    <string name="gsy_view_progress">%1$s / %2$s</string>
+</resources>

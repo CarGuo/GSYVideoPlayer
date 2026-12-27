@@ -13,7 +13,7 @@ public class Debuger {
     
     static final String LOG_TAG = "GSYVideoPlayer";
     
-    static boolean DEBUG_TAG = false;
+    static volatile boolean DEBUG_TAG = false;
 
     public static void enable() {
         DEBUG_TAG = true;
@@ -63,18 +63,19 @@ public class Debuger {
         }
     }
 
+    // 17.0.0: keep the cause on the same log record, including decoder-thread failures.
     public static void printfError(String log, Exception e) {
-        if (DEBUG_TAG) {
-            if (!TextUtils.isEmpty(log))
-                Log.e(LOG_TAG, log);
-            e.printStackTrace();
+        if (DEBUG_TAG && (!TextUtils.isEmpty(log) || e != null)) {
+            Log.e(LOG_TAG, log == null ? "" : log, e);
         }
     }
 
     public static void Toast(Activity activity, String log) {
-        if (DEBUG_TAG) {
-            if (!TextUtils.isEmpty(log))
+        if (!DEBUG_TAG || activity == null || TextUtils.isEmpty(log)) return;
+        activity.runOnUiThread(() -> {
+            if (DEBUG_TAG && !activity.isFinishing() && !activity.isDestroyed()) {
                 Toast.makeText(activity, log, Toast.LENGTH_SHORT).show();
-        }
+            }
+        });
     }
 }

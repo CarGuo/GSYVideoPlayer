@@ -6,7 +6,7 @@ apply from: "$rootDir/gradle/base.gradle"
 android {
     defaultConfig {
         applicationId "com.example.gsyvideoplayer"
-        versionCode 25
+        versionCode 26
         versionName PROJ_VERSION
 
         // M7-a-5：jUPnP 3.x 依赖 Jetty 9.4，Jetty 9.4 底层用了 MethodHandle.invoke，
@@ -69,25 +69,20 @@ android {
 dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib:${rootProject.ext.kotlinVersion}"
     implementation rootProject.ext.androidDependencies.appCompat
-    implementation rootProject.ext.androidDependencies.recyclerView
     implementation rootProject.ext.androidDependencies.core
-    implementation rootProject.ext.viewDependencies.danmakuFlameMaster
-    implementation rootProject.ext.viewDependencies.ndkBitmap
-    implementation rootProject.ext.viewDependencies.glide
-    implementation rootProject.ext.androidDependencies.design
-    implementation rootProject.ext.androidDependencies.viewpager2
-
-
     implementation rootProject.ext.androidDependencies.windowCore
     implementation rootProject.ext.androidDependencies.windowJava
-
-    implementation project(":gsyVideoPlayer")
-    // 13.2.1：投屏协议实现改为可选 module；Demo 显式依赖以保留 DLNA 功能。
+    implementation project(":gsyVideoPlayer-java")
+    implementation project(":gsyVideoPlayer-ijk")
+    implementation project(":gsyVideoPlayer-media3")
+    implementation project(":gsyVideoPlayer-system")
+    runtimeOnly project(":gsyVideoPlayer-ex_so")
     implementation project(":gsyVideoPlayer-cast")
-    implementation project(":gsyVideoPlayer-aliplay")
     implementation project(":gsyVideoPlayer-compose")
+    implementation project(":gsyVideoPlayer-ui-compose")
+    implementation project(":gsyVideoPlayer-proxy_cache")
+    implementation project(":gsyVideoPlayer-ali")
 
-    // Compose（仅 Demo 使用）
     def composeBom = platform(rootProject.ext.composeDependencies.bom)
     implementation composeBom
     implementation rootProject.ext.composeDependencies.activityCompose
@@ -100,34 +95,8 @@ dependencies {
     implementation rootProject.ext.composeDependencies.uiToolingPreview
     debugImplementation rootProject.ext.composeDependencies.uiTooling
 
-    //implementation 'com.shuyu:gsyvideoplayer:10.0.0'
-
-
-    //implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer:$gsyVideoVersion"
-
-    //是否需要AliPlayer模式
-    //implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-aliplay:$gsyVideoVersion"
-
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-java:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-armv64:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-armv7a:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-armv5:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-x86:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-x86_64:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-ex_so:$gsyVideoVersion"
-//    implementation "com.github.CarGuo.GSYVideoPlayer:GSYVideoPlayer-exo_player2:$gsyVideoVersion"
-
-    implementation rootProject.ext.dataDependencies.okhttp
-
-    // M7-a-4: NanoHTTPD for the in-app Loopback DevReceiver's HTTP control server.
-    implementation rootProject.ext.dataDependencies.nanohttpd
-
-
-    debugImplementation rootProject.ext.dataDependencies.leakcanary
-
     implementation 'androidx.activity:activity:1.10.1'
-
-    //M2d 投屏 demo 纯 JVM 单元测试（SampleCastControlVideo 的静态工具方法）
+    androidTestImplementation rootProject.ext.testDependencies.runner
     testImplementation rootProject.ext.testDependencies.junit
     testImplementation rootProject.ext.testDependencies.robolectric
 }

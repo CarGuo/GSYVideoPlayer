@@ -1,0 +1,36 @@
+<resources>
+    <string name="demo_brand">GSYVideoPlayer 17</string>
+    <string name="demo_heading">播放示例</string>
+    <string name="demo_lead">用 View 或 Compose 体验同一套播放控制，也可以上下滑动浏览短视频。</string>
+    <string name="demo_standard_view">标准 View 播放器</string>
+    <string name="demo_standard_compose">原生 Compose 播放器</string>
+    <string name="demo_engine_picker">播放内核</string>
+    <string name="demo_sample_picker">播放内容</string>
+    <string name="demo_sample_local">本地横屏 · H.264</string>
+    <string name="demo_sample_vertical">本地竖屏 · H.264</string>
+    <string name="demo_sample_audio">纯音频 · MP3</string>
+    <string name="demo_sample_signal">双音轨 · 测试信号</string>
+    <string name="demo_signal_rate">每秒 %1$d 声</string>
+    <string name="demo_online_mp4">在线 · MP4</string>
+    <string name="demo_online_hls">在线 · HLS</string>
+    <string name="demo_online_dash">在线 · DASH</string>
+    <string name="demo_audio_track">选择音轨</string>
+    <string name="demo_track_unavailable">当前内容和内核没有可选音轨。</string>
+    <string name="demo_track_number">音轨 %1$d</string>
+    <string name="demo_track_auto">自动选择</string>
+    <string name="demo_track_failed">无法切换到该音轨。</string>
+    <string name="demo_ali_notice">阿里云播放器需要当前应用的授权。请先完成配置，再继续播放。</string>
+    <string name="demo_ali_rejected">阿里云授权未通过，请核对应用包名和许可证。</string>
+    <string name="demo_session_timed_out">准备超时，请检查网络或更换播放源。</string>
+    <string name="demo_ali_continue">已完成授权配置</string>
+    <string name="demo_engine_ali_name">阿里云播放器</string>
+    <string name="demo_engine_system_name">系统播放器</string>
+    <string name="demo_engine_ijk_name">IJK</string>
+    <string name="demo_engine_media3_name">Media3</string>
+    <string name="demo_action_label">%1$s   ·   %2$s</string>
+    <string name="demo_session_label">会话 %1$d</string>
+    <string name="demo_session_timing">会话 %1$d   ·   首帧 %2$d 毫秒</string>
+    <string name="demo_session_audio">会话 %1$d   ·   音频就绪</string>
+    <string name="demo_session_seek_failed">当前内容无法定位</string>
+    <string name="demo_stop_session">停止</string>
+</resources>

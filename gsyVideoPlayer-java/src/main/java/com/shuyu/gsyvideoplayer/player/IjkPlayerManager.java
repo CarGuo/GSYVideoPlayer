@@ -170,6 +170,8 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
             setOptionModelList(optionModelList);
             if (gsyModel.getSoundTouch() != null) updateSoundTouch(gsyModel.getSoundTouch());
             initIJKOption(mediaPlayer, this.optionModelList);
+            // 17.0.0. Only the active controller may start audio after prepare, including for preloads.
+            mediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0);
         } catch (IOException | SecurityException e) {
             Debuger.printfWarning("IJK data source failed: " + e.getClass().getSimpleName());
             release();
@@ -267,15 +269,15 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
 
     @Override
     public void showDisplay(Message msg) {
-        if (msg.obj == null && mediaPlayer != null) {
-            mediaPlayer.setSurface(null);
-        } else {
-            Surface holder = (Surface) msg.obj;
-            surface = holder;
-            if (mediaPlayer != null && holder.isValid()) {
-                mediaPlayer.setSurface(holder);
-            }
-        }
+        if (mediaPlayer == null) return;
+        Surface requested = (Surface) msg.obj;
+        surface = requested != null && requested.isValid() ? requested : null;
+        mediaPlayer.setSurface(surface);
+    }
+
+    @Override
+    public void setPlaybackRate(float speed) {
+        if (mediaPlayer != null && GSYModel.isValidSpeed(speed)) mediaPlayer.setSpeed(speed);
     }
 
     @Override
@@ -304,14 +306,16 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
 
     @Override
     public void releaseSurface() {
-        if (surface != null) {
-            //surface.release();
-            surface = null;
-        }
+        // 17.0.0. Disconnect the native output before a window reuses its Surface.
+        // The host owns the Surface and is responsible for releasing it.
+        if (surface == null) return;
+        surface = null;
+        if (mediaPlayer != null) mediaPlayer.setSurface(null);
     }
 
     @Override
     public void release() {
+        surface = null;
         try {
             // Post-15.0.0 N03: interrupt one-shot reads before native release can wait
             // for the decoder. Pause keeps this source and its rewind window alive.
@@ -561,5 +565,9 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
 
     public static void setLogLevel(int logLevel) {
         IjkPlayerManager.logLevel = logLevel;
+    }
+
+    @Override public com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory sessionFactory() {
+        return com.shuyu.gsyvideoplayer.ijk.IjkPlaybackEngine::new;
     }
 }

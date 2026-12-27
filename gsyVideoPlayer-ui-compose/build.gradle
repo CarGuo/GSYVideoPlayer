@@ -1,0 +1,34 @@
+apply plugin: "org.jetbrains.kotlin.plugin.compose"
+apply from: "$rootDir/gradle/lib.gradle"
+apply from: "$rootDir/gradle/publish.gradle"
+apply from: "$rootDir/gradle/maven-central-publish.gradle"
+
+android {
+    namespace = 'com.shuyu.gsyvideoplayer.ui.compose'
+    enableKotlin = true
+    buildFeatures.compose = true
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// 17.0.0: publish Kotlin 2.0 metadata for consumers.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach {
+    compilerOptions {
+        languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+        apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_0)
+    }
+}
+
+dependencies {
+    api project(":gsyVideoPlayer-core")
+    api project(":gsyVideoPlayer-ui")
+    api "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
+    api platform(rootProject.ext.composeDependencies.bom)
+    api rootProject.ext.composeDependencies.ui
+    api rootProject.ext.composeDependencies.runtime
+    implementation rootProject.ext.composeDependencies.foundation
+    implementation rootProject.ext.composeDependencies.material3
+    implementation rootProject.ext.composeDependencies.lifecycleRuntime
+}

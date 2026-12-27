@@ -1,0 +1,59 @@
+// 17.0.0. Record only selected descriptors, on an opt-in debug lab variant.
+
+import com.android.build.api.instrumentation.*
+import org.objectweb.asm.*
+import groovy.transform.CompileStatic
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.tasks.Input
+
+buildscript {
+    dependencies { classpath files(rootProject.buildscript.configurations.classpath) }
+}
+
+@CompileStatic
+abstract class DeviceFactory implements AsmClassVisitorFactory<DeviceFactory.Parameters> {
+    interface Parameters extends InstrumentationParameters {
+        @Input ListProperty<String> getSignatures()
+    }
+    boolean isInstrumentable(ClassData data) {
+        String name = data.getClassName()
+        return name.startsWith('com.shuyu.gsy.') || name.startsWith('com.shuyu.gsyvideoplayer.')
+                || name.startsWith('io.antmedia.')
+    }
+    ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {
+        String owner = context.currentClassData.className.replace('.','/')
+        Set<String> keys = new HashSet<String>(parameters.get().signatures.get())
+        return new ClassVisitor(Opcodes.ASM9, next) {
+            MethodVisitor visitMethod(int access,String name,String desc,String sig,String[] exceptions) {
+                MethodVisitor orig = super.visitMethod(access, name, desc, sig, exceptions)
+                if ((access & (Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT)) != 0) return orig
+                return new MethodVisitor(Opcodes.ASM9,orig) {
+                    void note(String mode,String type,String target,String descriptor) {
+                        String key = type + '\t' + target + '\t' + descriptor
+                        if (!keys.contains(key)) return
+                        mv.visitLdcInsn(mode + '\t' + key)
+                        mv.visitMethodInsn(Opcodes.INVOKESTATIC,'gsy/test/coverage/DeviceRecorder',
+                            'hit','(Ljava/lang/String;)V',false)
+                    }
+                    void visitCode() {
+                        super.visitCode()
+                        note('E', owner, name, desc)
+                    }
+                    void visitMethodInsn(int op,String type,String method,String descriptor,boolean iface) {
+                        super.visitMethodInsn(op,type,method,descriptor,iface)
+                        note(iface ? 'I' : 'R', type, method, descriptor)
+                    }
+                }
+            }
+        }
+    }
+}
+
+android.sourceSets.debug.java.srcDir(rootProject.file("tests/api-coverage/device"))
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { v ->
+    def targets = file(providers.gradleProperty("gsyDeviceTargets").get()).readLines()
+    v.instrumentation.transformClassesWith(DeviceFactory, InstrumentationScope.ALL) { options ->
+        options.signatures.set(targets)
+    }
+    v.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS)
+}

@@ -41,7 +41,7 @@ def verify(args):
             classpath = Path(args.host_classpath).read_text(encoding="utf-8").split(os.pathsep)
         else:
             classpath = [str(args.stdlib.resolve())]
-            for module in ("compose", "java", "base"):
+            for module in ("compose", "java", "base", "core", "ui-compose", "ui"):
                 name = "gsyVideoPlayer-" + module
                 aar = ROOT / name / "build/outputs/aar" / (name + "-release.aar")
                 jar = folder / (name + ".jar")

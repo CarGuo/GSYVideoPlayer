@@ -1,0 +1,4 @@
+<resources>
+    <item name="gsy_player_seek" type="id" />
+    <item name="gsy_player_play" type="id" />
+</resources>

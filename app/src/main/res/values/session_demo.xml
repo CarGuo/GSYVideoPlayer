@@ -1,0 +1,36 @@
+<resources>
+    <string name="demo_brand">GSYVideoPlayer 17</string>
+    <string name="demo_heading">Playback examples</string>
+    <string name="demo_lead">Try the same session controls in a View or Compose, or swipe through a short video feed.</string>
+    <string name="demo_standard_view">Standard View</string>
+    <string name="demo_standard_compose">Native Compose</string>
+    <string name="demo_engine_picker">Playback engine</string>
+    <string name="demo_sample_picker">Media</string>
+    <string name="demo_sample_local">Local · H.264</string>
+    <string name="demo_sample_vertical">Portrait · H.264</string>
+    <string name="demo_sample_audio">Audio · MP3</string>
+    <string name="demo_sample_signal">Dual audio · Test tones</string>
+    <string name="demo_signal_rate">Pulses per second · %1$d</string>
+    <string name="demo_online_mp4">Online · MP4</string>
+    <string name="demo_online_hls">Online · HLS</string>
+    <string name="demo_online_dash">Online · DASH</string>
+    <string name="demo_audio_track">Audio tracks</string>
+    <string name="demo_track_unavailable">No selectable audio tracks for this source and engine.</string>
+    <string name="demo_track_number">Track %1$d</string>
+    <string name="demo_track_auto">Automatic</string>
+    <string name="demo_track_failed">This track cannot be selected.</string>
+    <string name="demo_ali_notice">AliPlayer requires a license for this app. Configure it before continuing.</string>
+    <string name="demo_ali_rejected">AliPlayer rejected the license. Check the app ID and license.</string>
+    <string name="demo_session_timed_out">Preparation timed out. Check the connection or try another source.</string>
+    <string name="demo_ali_continue">License configured</string>
+    <string name="demo_engine_ali_name">AliPlayer</string>
+    <string name="demo_engine_system_name">System player</string>
+    <string name="demo_engine_ijk_name">IJK</string>
+    <string name="demo_engine_media3_name">Media3</string>
+    <string name="demo_action_label">%1$s   ·   %2$s</string>
+    <string name="demo_session_label">Session %1$d</string>
+    <string name="demo_session_timing">Session %1$d   ·   First frame %2$d ms</string>
+    <string name="demo_session_audio">Session %1$d   ·   Audio ready</string>
+    <string name="demo_session_seek_failed">Seek unavailable for this source</string>
+    <string name="demo_stop_session">Stop</string>
+</resources>

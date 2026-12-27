@@ -25,8 +25,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
  *     cap.connect(device, connectCallback);
  * </pre>
  * <p>线程规约：本类所有 public 方法都可以在主线程调用；provider 负责在自己维护的后台线程执行
- * 网络 IO，然后 postMain 回调到 CastCapability 聚合再向外分发。CastCapability 不做主线程切换，
- * 因为约定 provider 就已经保证在主线程回调。</p>
+ * 网络 IO，然后 postMain 回调到 CastCapability 聚合再向外分发。CastCapability 保证发现、
+ * 连接和会话事件都在主线程回调，包括建立连接前的参数检查错误。</p>
  * <p>与 androidx.media3.common.Player 语义的对齐：CastCapability ≈ 「Player 池」，
  * ActiveSession ≈ 「当前 Player」，Provider ≈ 「渲染后端」，CastListener/SessionListener ≈ Player.Listener。</p>
  */
@@ -179,8 +179,9 @@ public final class CastCapability {
      * @param callback 用户业务回调，主线程
      */
     public void connect(final CastDevice device, final CastProvider.ConnectCallback callback) {
+        // 17.0.0. Validation failures have the same main-thread contract as provider replies.
         if (device == null) {
-            if (callback != null) callback.onError(new IllegalArgumentException("device null"));
+            if (callback != null) runOnMain(() -> callback.onError(new IllegalArgumentException("device null")));
             return;
         }
         final CastProvider provider;
@@ -189,8 +190,10 @@ public final class CastCapability {
         }
         if (provider == null) {
             Throwable e = new IllegalStateException("no provider for protocol " + device.getProtocol());
-            if (callback != null) callback.onError(e);
-            dispatchError(e);
+            runOnMain(() -> {
+                if (callback != null) callback.onError(e);
+                dispatchError(e);
+            });
             return;
         }
         final long generation;

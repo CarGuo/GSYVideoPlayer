@@ -115,13 +115,13 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
 
     @Override
     public void onResume() {
+        // 17.0.0. GLSurfaceView does not create a GL thread until setRenderer.
+        if (!mRendererInitialized || closed) return;
         super.onResume();
         if (mRenderer != null) {
             mRenderer.initRenderSize();
         }
-        if (mRendererInitialized) {
-            requestRender();
-        }
+        requestRender();
     }
 
     @Override
@@ -223,6 +223,7 @@ public class GSYVideoGLView extends GLSurfaceView implements GLSurfaceListener, 
 
     @Override
     public void onRenderPause() {
+        if (!mRendererInitialized || closed) return;
         requestLayout();
         onPause();
 

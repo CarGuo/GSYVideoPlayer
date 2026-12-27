@@ -9,5 +9,8 @@ public interface PlaybackStartGuard {
         boolean allowed();
     }
 
+    /** 17.0.0. Prepared decoders that implement their own stop/start reprepare cycle. */
+    default boolean canRestartAfterStop() { return false; }
+
     void bindStartPermission(Permission permission);
 }

@@ -1,5 +1,7 @@
 # IJK PR #2 player-only native update
 
+> Historical change record. Use the [current native inventory](IJK_FFMPEG6_NATIVE.md) for library hashes and the [pinned build](BUILD_SO_EN.md) for reproduction.
+
 This update imports the H.264 output-size fix from [CarGuo/ijkplayer PR #2](https://github.com/CarGuo/ijkplayer/pull/2), merged as [`247dd7db9a59722137e586e7a1d077053e4b0a08`](https://github.com/CarGuo/ijkplayer/commit/247dd7db9a59722137e586e7a1d077053e4b0a08).
 
 When MediaCodec reports `INFO_OUTPUT_FORMAT_CHANGED`, IJK now propagates the H.264 visible dimensions, including crop-only and one-axis changes. HEVC behavior, invalid-size handling and the legacy TI policy remain covered by the original PR tests. This change does not recreate the decoder or supply format notifications that a device does not emit.

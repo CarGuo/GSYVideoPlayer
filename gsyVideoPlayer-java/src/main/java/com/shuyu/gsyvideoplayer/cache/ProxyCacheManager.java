@@ -469,7 +469,9 @@ public class ProxyCacheManager implements ICacheManager, CacheListener, CachePre
     }
 
     public TrustManager[] getTrustAllCerts() {
-        return trustAllCerts;
+        // 17.0.0. A caller inspecting TLS configuration must not mutate a later request.
+        TrustManager[] snapshot = trustAllCerts;
+        return snapshot == null ? null : snapshot.clone();
     }
 
     public void setTrustAllCerts(TrustManager[] managers) {

@@ -2,9 +2,10 @@ package com.shuyu.gsyvideoplayer.preview;
 
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 
-import static org.junit.Assert.assertSame;
+import static org.junit.Assert.*;
 
 public class PreviewTimelineTest {
     @Test public void retainsPrecedingFrameAcrossGapsAndHandlesNestedFrames() {
@@ -20,5 +21,21 @@ public class PreviewTimelineTest {
         assertSame(nested, provider.getPreviewFrame(2500));
         assertSame(middle, provider.getPreviewFrame(3000));
         assertSame(last, provider.getPreviewFrame(5000));
+    }
+
+    @Test public void interfaceOwnsAnImmutableTimelineIndependentOfTheSourceAndWindow() {
+        GSYVideoPreviewFrame sprite = new GSYVideoPreviewFrame(100, 200, "sheet", 16, 8, 64, 32);
+        GSYVideoPreviewFrame other = new GSYVideoPreviewFrame(200, 300, "cover");
+        ArrayList<GSYVideoPreviewFrame> source = new ArrayList<>(Arrays.asList(other, sprite));
+        GSYVideoPreviewProvider provider = new GSYVideoPreviewListProvider(source);
+        source.clear();
+        assertEquals(Arrays.asList(sprite, other), provider.getFrames());
+        assertThrows(UnsupportedOperationException.class, () -> provider.getFrames().clear());
+        assertTrue(provider.getPreviewFrame(199).hasCrop());
+        assertFalse(provider.getPreviewFrame(200).hasCrop());
+        provider.release();
+        provider.release();
+        assertEquals("sheet", sprite.getImageUrl());
+        assertEquals(64, sprite.getCropWidth());
     }
 }

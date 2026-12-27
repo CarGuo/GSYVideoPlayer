@@ -14,6 +14,8 @@ import android.util.AttributeSet;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
+import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -26,7 +28,11 @@ import android.widget.Toast;
 
 
 import com.shuyu.gsyvideoplayer.R;
+import com.shuyu.gsyvideoplayer.core.PlaybackController;
+import com.shuyu.gsyvideoplayer.ui.VideoSurface;
 import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
+import com.shuyu.gsyvideoplayer.listener.GSYStateUiListener;
+import com.shuyu.gsyvideoplayer.listener.GSYVideoProgressListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotSaveListener;
 import com.shuyu.gsyvideoplayer.render.GSYRenderView;
@@ -89,6 +95,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
     protected int mDialogProgressHighLightColor = -11;
 
     protected int mDialogProgressNormalColor = -11;
+    private boolean dialogColorsSet;
 
     /**
      * 1.5.0开始加入，如果需要不同布局区分功能，需要重载
@@ -117,7 +124,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         }
 
         if (mBottomShowProgressDrawable != null) {
-            mProgressBar.setProgressDrawable(mBottomProgressDrawable);
+            mProgressBar.setProgressDrawable(mBottomShowProgressDrawable);
         }
 
         if (mBottomShowProgressThumbDrawable != null) {
@@ -136,11 +143,97 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         return R.layout.video_layout_standard;
     }
 
+    @Override protected SessionWidget sessionWidget() {
+        if (widget != null) return widget;
+        SessionWidget output = super.sessionWidget();
+        output.setGSYVideoProgressListener(mGSYVideoProgressListener);
+        output.setGSYStateUiListener(mGsyStateUiListener);
+        if (mBottomShowProgressDrawable != null || mBottomShowProgressThumbDrawable != null) {
+            output.setBottomShowProgressBarDrawable(mBottomShowProgressDrawable, mBottomShowProgressThumbDrawable);
+        }
+        if (mBottomProgressDrawable != null) output.setBottomProgressBarDrawable(mBottomProgressDrawable);
+        if (mThumbImageView != null) output.setThumbImageView(mThumbImageView);
+        return output;
+    }
+
+    @Override public void setGSYStateUiListener(GSYStateUiListener listener) {
+        super.setGSYStateUiListener(listener);
+        if (widget != null) widget.setGSYStateUiListener(listener);
+    }
+
+    @Override public void setGSYVideoProgressListener(GSYVideoProgressListener listener) {
+        super.setGSYVideoProgressListener(listener);
+        if (widget != null) widget.setGSYVideoProgressListener(listener);
+    }
+
+    @Override public void setThumbImageView(View view) {
+        if (widget == null) super.setThumbImageView(view);
+        else {
+            mThumbImageView = view;
+            widget.setThumbImageView(view);
+        }
+    }
+
+    @Override public void clearThumbImageView() {
+        if (widget == null) super.clearThumbImageView();
+        else setThumbImageView(null);
+    }
+
+    @Override public TextView getTitleTextView() {
+        return widget == null ? super.getTitleTextView() : widget.getTitleTextView();
+    }
+
+    @Override public View getStartButton() {
+        return widget == null ? super.getStartButton()
+            : widget.getPlayerView().findViewById(com.shuyu.gsyvideoplayer.ui.R.id.gsy_player_play);
+    }
+
+    @Override public ImageView getBackButton() {
+        return widget == null ? super.getBackButton() : widget.getBackButton();
+    }
+
+    @Override public ImageView getFullscreenButton() {
+        return widget == null ? super.getFullscreenButton() : widget.getFullscreenButton();
+    }
+
+    @Override public GSYVideoPlayer getFullWindowPlayer() {
+        return widget == null ? super.getFullWindowPlayer() : (widget.isIfCurrentIsFullscreen() ? this : null);
+    }
+
+    @Override public GSYBaseVideoPlayer getCurrentPlayer() {
+        return widget == null ? super.getCurrentPlayer() : this;
+    }
+
+    @Override public boolean setUpLazy(String url, boolean cacheWithPlay, File cachePath,
+            java.util.Map<String, String> headers, String title) {
+        // 17.0.0. A session widget already defers opening until startPlayLogic.
+        return widget == null ? super.setUpLazy(url, cacheWithPlay, cachePath, headers, title)
+            : setUp(url, cacheWithPlay, cachePath, headers, title);
+    }
+
     /**
      * 开始播放
      */
     @Override
     public void startPlayLogic() {
+        if (widget != null) {
+            if (widget.getController() == null) {
+                // setEngineFactory may be chosen after setUp. A same-URL setUp has
+                // already retired the old session and frozen its own header map.
+                if (widget.getUrl() == null && !widget.setUp(mSetUpLazy ? mOriginUrl : mUrl,
+                        mCache, mCachePath, mMapHeadData, mTitle)) return;
+                widget.setLooping(mLooping);
+                widget.setSpeed(mSpeed);
+                widget.setSeekOnStart(mSeekOnStart);
+                mSeekOnStart = 0;
+                widget.setStartAfterPrepared(mStartAfterPrepared);
+                widget.setOverrideExtension(mOverrideExtension);
+                widget.setPlayPosition(mPlayPosition);
+                widget.setPlayTag(mPlayTag);
+            }
+            widget.startPlayLogic();
+            return;
+        }
         Object binding = mPlaybackBinding;
         GSYMediaPlayerListener owner = getGSYVideoManager().listener();
         if (mVideoAllCallBack != null) {
@@ -211,10 +304,10 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             mProgressDialog.getWindow().addFlags(32);
             mProgressDialog.getWindow().addFlags(16);
             mProgressDialog.getWindow().setLayout(getWidth(), getHeight());
-            if (mDialogProgressNormalColor != -11 && mDialogTotalTime != null) {
+            if ((dialogColorsSet || mDialogProgressNormalColor != -11) && mDialogTotalTime != null) {
                 mDialogTotalTime.setTextColor(mDialogProgressNormalColor);
             }
-            if (mDialogProgressHighLightColor != -11 && mDialogSeekTime != null) {
+            if ((dialogColorsSet || mDialogProgressHighLightColor != -11) && mDialogSeekTime != null) {
                 mDialogSeekTime.setTextColor(mDialogProgressHighLightColor);
             }
             WindowManager.LayoutParams localLayoutParams = mProgressDialog.getWindow().getAttributes();
@@ -374,6 +467,10 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      */
     @Override
     public GSYBaseVideoPlayer startWindowFullscreen(Context context, boolean actionBar, boolean statusBar) {
+        if (widget != null) {
+            widget.startWindowFullscreen(context, actionBar, statusBar);
+            return this;
+        }
         GSYBaseVideoPlayer gsyBaseVideoPlayer = super.startWindowFullscreen(context, actionBar, statusBar);
         if (gsyBaseVideoPlayer != null) {
             StandardGSYVideoPlayer gsyVideoPlayer = (StandardGSYVideoPlayer) gsyBaseVideoPlayer;
@@ -803,7 +900,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             standardGSYVideoPlayer.setBottomProgressBarDrawable(mBottomProgressDrawable);
         }
 
-        if (mBottomShowProgressDrawable != null && mBottomShowProgressThumbDrawable != null) {
+        if (mBottomShowProgressDrawable != null || mBottomShowProgressThumbDrawable != null) {
             standardGSYVideoPlayer.setBottomShowProgressBarDrawable(mBottomShowProgressDrawable,
                 mBottomShowProgressThumbDrawable);
         }
@@ -816,7 +913,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             standardGSYVideoPlayer.setDialogProgressBar(mDialogProgressBarDrawable);
         }
 
-        if (mDialogProgressHighLightColor != -11 && mDialogProgressNormalColor != -11) {
+        if (dialogColorsSet || (mDialogProgressHighLightColor != -11 && mDialogProgressNormalColor != -11)) {
             standardGSYVideoPlayer.setDialogProgressColor(mDialogProgressHighLightColor, mDialogProgressNormalColor);
         }
     }
@@ -825,12 +922,16 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      * 底部进度条-弹出的
      */
     public void setBottomShowProgressBarDrawable(Drawable drawable, Drawable thumb) {
-        mBottomShowProgressDrawable = drawable;
-        mBottomShowProgressThumbDrawable = thumb;
-        if (mProgressBar != null) {
-            mProgressBar.setProgressDrawable(drawable);
-            mProgressBar.setThumb(thumb);
+        if (drawable != null) {
+            mBottomShowProgressDrawable = drawable;
+            if (widget == null && mProgressBar != null) mProgressBar.setProgressDrawable(drawable);
         }
+        if (thumb != null) {
+            mBottomShowProgressThumbDrawable = thumb;
+            if (widget == null && mProgressBar != null) mProgressBar.setThumb(thumb);
+        }
+        // 17.0.0. Drawable only keeps one callback. The active output owns invalidation.
+        if (widget != null) widget.setBottomShowProgressBarDrawable(drawable, thumb);
     }
 
     /**
@@ -838,9 +939,8 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      */
     public void setBottomProgressBarDrawable(Drawable drawable) {
         mBottomProgressDrawable = drawable;
-        if (mBottomProgressBar != null) {
-            mBottomProgressBar.setProgressDrawable(drawable);
-        }
+        if (widget != null) widget.setBottomProgressBarDrawable(drawable);
+        else if (mBottomProgressBar != null) mBottomProgressBar.setProgressDrawable(drawable);
     }
 
     /**
@@ -862,12 +962,58 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      * 中间进度条字体颜色
      */
     public void setDialogProgressColor(int highLightColor, int normalColor) {
+        dialogColorsSet = true;
         mDialogProgressHighLightColor = highLightColor;
         mDialogProgressNormalColor = normalColor;
     }
 
 
     /************************************* 关于截图的 ****************************************/
+
+    private final FrameCapture outputCapture = new FrameCapture();
+
+    private static View outputChild(View view) {
+        if (view instanceof SurfaceView || view instanceof TextureView) return view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View result = outputChild(group.getChildAt(i));
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+
+    // 17.0.0. Look only beneath the active VideoSurface. A thumbnail or ad overlay
+    // may contain a separate decoder whose pixels must never satisfy this request.
+    private VideoSurface outputContainer() {
+        ViewGroup target = widget != null ? widget.getPlayerView() : mTextureViewContainer;
+        if (target != null) for (int i = 0; i < target.getChildCount(); i++) {
+            View view = target.getChildAt(i);
+            if (view instanceof VideoSurface) return (VideoSurface) view;
+        }
+        return null;
+    }
+
+    private void captureOutput(VideoSurface target, boolean high, GSYVideoShotListener listener) {
+        if (listener == null) return;
+        PlaybackController owner = getController();
+        View output = outputChild(target);
+        if (owner == null || owner.isReleased() || owner.state().index < 0 || output == null || !output.isAttachedToWindow()) {
+            listener.getBitmap(null);
+            return;
+        }
+        long selection = owner.state().selection;
+        long outputId = owner.getPlaybackSnapshot().outputId;
+        outputCapture.read(output, high, bitmap -> {
+            if (owner.isReleased() || owner != getController() || owner.state().index < 0 || owner.state().selection != selection
+                    || owner.getPlaybackSnapshot().outputId != outputId || target != outputContainer()
+                    || output != outputChild(target) || !output.isAttachedToWindow()) {
+                if (bitmap != null) bitmap.recycle();
+                listener.getBitmap(null);
+            } else listener.getBitmap(bitmap);
+        });
+    }
 
     /**
      * 获取截图
@@ -886,7 +1032,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             new Handler(Looper.getMainLooper()).post(() -> taskShotPic(gsyVideoShotListener, high));
             return;
         }
-        GSYRenderView render = getCurrentPlayer().getRenderProxy();
+        StandardGSYVideoPlayer player = getCurrentStandardPlayer();
+        VideoSurface target = player.outputContainer();
+        if (target != null) {
+            player.captureOutput(target, high, gsyVideoShotListener);
+            return;
+        }
+        GSYRenderView render = player.getRenderProxy();
         if (render != null) {
             render.taskShotPic(gsyVideoShotListener, high);
         } else if (gsyVideoShotListener != null) {
@@ -911,7 +1063,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             new Handler(Looper.getMainLooper()).post(() -> saveFrame(file, high, gsyVideoShotSaveListener));
             return;
         }
-        GSYRenderView render = getCurrentPlayer().getRenderProxy();
+        StandardGSYVideoPlayer player = getCurrentStandardPlayer();
+        VideoSurface target = player.outputContainer();
+        if (target != null) {
+            player.captureOutput(target, high, bitmap -> FileUtils.saveFrameAsync(bitmap, file, gsyVideoShotSaveListener));
+            return;
+        }
+        GSYRenderView render = player.getRenderProxy();
         if (render != null) {
             render.saveFrame(file, high, gsyVideoShotSaveListener);
         } else if (gsyVideoShotSaveListener != null) {
@@ -946,15 +1104,18 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         }
 
         final StandardGSYVideoPlayer currentPlayer = getCurrentStandardPlayer();
-        if (currentPlayer.getWidth() <= 0 || currentPlayer.getHeight() <= 0) {
+        final ViewGroup visible = currentPlayer.widget != null && currentPlayer.widget.isDetachedOutput()
+                ? currentPlayer.widget.getPlayerView() : currentPlayer;
+        if (visible.getWidth() <= 0 || visible.getHeight() <= 0) {
             gsyVideoShotListener.getBitmap(null);
             return;
         }
 
         final Bitmap.Config bitmapConfig = high ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
-        final GSYRenderView renderProxy = currentPlayer.getRenderProxy();
-        final View renderView = renderProxy != null ? renderProxy.getShowView() : null;
-        final int width = currentPlayer.getWidth(), height = currentPlayer.getHeight();
+        final VideoSurface target = currentPlayer.outputContainer();
+        final GSYRenderView renderProxy = target == null ? currentPlayer.getRenderProxy() : null;
+        final View renderView = target != null ? outputChild(target) : renderProxy != null ? renderProxy.getShowView() : null;
+        final int width = visible.getWidth(), height = visible.getHeight();
         if (renderView == null || !FrameCapture.fitsBudget(width, height, high ? 8 : 4)) {
             gsyVideoShotListener.getBitmap(null);
             return;
@@ -962,12 +1123,12 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         currentPlayer.taskShotPic(bitmap -> {
             Bitmap result = null;
             try {
-                if (bitmap != null && currentPlayer.getRenderProxy() == renderProxy
-                        && currentPlayer.getWidth() == width && currentPlayer.getHeight() == height) {
+                if (bitmap != null && (target != null || currentPlayer.getRenderProxy() == renderProxy)
+                        && visible.getWidth() == width && visible.getHeight() == height) {
                     result = Bitmap.createBitmap(width, height, bitmapConfig);
                     Canvas canvas = new Canvas(result);
-                    canvas.drawBitmap(bitmap, null, resolveRenderRect(currentPlayer, renderView), null);
-                    drawPlayerOverlay(currentPlayer, renderView, result);
+                    canvas.drawBitmap(bitmap, null, resolveRenderRect(visible, renderView), null);
+                    drawOverlayChildren(canvas, visible, renderView, currentPlayer.mTextureViewContainer);
                 }
             } catch (RuntimeException failed) {
                 if (result != null) result.recycle();
@@ -1008,7 +1169,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         return this;
     }
 
-    private Rect resolveRenderRect(StandardGSYVideoPlayer player, View renderView) {
+    private Rect resolveRenderRect(View player, View renderView) {
         if (renderView == null || renderView.getWidth() <= 0 || renderView.getHeight() <= 0) {
             return new Rect(0, 0, player.getWidth(), player.getHeight());
         }
@@ -1019,11 +1180,6 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         int left = renderLocation[0] - playerLocation[0];
         int top = renderLocation[1] - playerLocation[1];
         return new Rect(left, top, left + renderView.getWidth(), top + renderView.getHeight());
-    }
-
-    private void drawPlayerOverlay(StandardGSYVideoPlayer player, View renderView, Bitmap bitmap) {
-        Canvas canvas = new Canvas(bitmap);
-        drawOverlayChildren(canvas, player, renderView, player.mTextureViewContainer);
     }
 
     private void drawOverlayChildren(Canvas canvas, ViewGroup parent, View renderView, View renderContainer) {

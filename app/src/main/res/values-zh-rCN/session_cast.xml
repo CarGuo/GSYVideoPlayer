@@ -1,0 +1,29 @@
+<resources>
+    <string name="session_cast_title">投屏到电视</string>
+    <string name="session_cast_instructions">默认预览只在本机播放。手机与电视需连接同一局域网。选择可信的 DLNA 接收器后会发送完整网址，请使用无需登录且不含令牌的公开视频。</string>
+    <string name="session_cast_address">公开的 HTTP 或 HTTPS 视频网址</string>
+    <string name="session_cast_invalid">请输入有效且不含登录信息的 HTTP 或 HTTPS 网址。</string>
+    <string name="session_cast_preview">在手机上播放</string>
+    <string name="session_cast_discover">查找接收器</string>
+    <string name="session_cast_idle">可先在手机上预览，或直接查找接收器。</string>
+    <string name="session_cast_searching">暂未找到接收器，请检查无线网络并开启电视的 DLNA 功能。</string>
+    <string name="session_cast_pick">请选择可信的接收器</string>
+    <string name="session_cast_device">投屏到 %1$s · %2$s</string>
+    <string name="session_cast_play">在电视上继续</string>
+    <string name="session_cast_pause">暂停电视播放</string>
+    <string name="session_cast_seek">调整电视播放进度</string>
+    <string name="session_cast_volume">设置电视音量</string>
+    <string name="session_cast_percent">%1$d%%</string>
+    <string name="session_cast_return">停止投屏并返回手机</string>
+    <string name="session_cast_detach">仅断开连接</string>
+    <string name="session_cast_detach_warning">电视可能仍在播放，手机将保持暂停。请先确认电视状态，再恢复手机播放。</string>
+    <string name="session_cast_status">%1$s · %2$s\n%3$s / %4$s</string>
+    <string name="session_cast_unknown">—</string>
+    <string name="session_cast_connecting">正在连接</string>
+    <string name="session_cast_stopping">等待电视确认停止</string>
+    <string name="session_cast_playing">电视播放中</string>
+    <string name="session_cast_paused">电视已暂停</string>
+    <string name="session_cast_buffering">正在缓冲</string>
+    <string name="session_cast_failed">无法发现设备或启动投屏，请检查网络和视频格式后重试。</string>
+    <string name="session_cast_warning">电视未确认操作，请核实电视状态后再切回手机。</string>
+</resources>

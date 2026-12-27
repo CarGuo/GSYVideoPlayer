@@ -5,7 +5,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 
 import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
@@ -56,7 +55,7 @@ public class GSYVideoManager extends GSYVideoBaseManager {
         GSYVideoManager videoManager = instance();
         GSYVideoManager gsyVideoManager = new GSYVideoManager();
         gsyVideoManager.bufferPoint = videoManager.bufferPoint;
-        gsyVideoManager.optionModelList = PlaybackSession.copyOptions(videoManager.optionModelList);
+        gsyVideoManager.optionModelList = copyOptions(videoManager.optionModelList);
         gsyVideoManager.copyConfigurationFrom(videoManager);
         gsyVideoManager.initSource = new WeakReference<>(videoManager);
         gsyVideoManager.playTag = videoManager.playTag;
@@ -121,15 +120,10 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      */
     @SuppressWarnings("ResourceType")
     public static boolean backFromWindowFull(Context context) {
-        boolean backFrom = false;
-        ViewGroup vp = (ViewGroup) (CommonUtil.scanForActivity(context)).findViewById(Window.ID_ANDROID_CONTENT);
-        View oldF = vp.findViewById(FULLSCREEN_ID);
-        if (oldF != null) {
-            backFrom = true;
-            GSYMediaPlayerListener target = instance().lastListener();
-            if (target != null) target.onBackFullscreen();
-        }
-        return backFrom;
+        if (!isFullState(CommonUtil.scanForActivity(context))) return false;
+        GSYMediaPlayerListener target = instance().lastListener();
+        if (target != null) target.onBackFullscreen();
+        return true;
     }
 
     /**
@@ -174,13 +168,9 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      */
     @SuppressWarnings("ResourceType")
     public static boolean isFullState(Activity activity) {
-        ViewGroup vp = (ViewGroup) (CommonUtil.scanForActivity(activity)).findViewById(Window.ID_ANDROID_CONTENT);
-        final View full = vp.findViewById(FULLSCREEN_ID);
-        GSYVideoPlayer gsyVideoPlayer = null;
-        if (full != null) {
-            gsyVideoPlayer = (GSYVideoPlayer) full;
-        }
-        return gsyVideoPlayer != null;
+        // 17.0.0. An application context or a reused host ID must not consume Back.
+        View content = activity == null ? null : activity.findViewById(Window.ID_ANDROID_CONTENT);
+        return content != null && content.findViewById(FULLSCREEN_ID) instanceof GSYVideoPlayer;
     }
 
 }

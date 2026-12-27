@@ -1,288 +1,92 @@
-# 托管方式
+# View 接入与依赖
 
-**[Click to see the English version](DEPENDENCIES_EN.md)**
+[English](DEPENDENCIES_EN.md) · [项目首页](../README_CN.md) · [文档目录](GSYVIDEO_PLAYER_PROJECT_INFO.md)
 
-目前有三种托管方式：
+## 最小组合
 
-- MavenCentral : 11.0.0 版本以后才有，所有基类包都发布托管在这里
-- Github Package ： 9.1.0 版本开始才有， 但是 11.0.0 之前， GSYIjkJava 的基础依赖还是在托管在 jitpack
-- Jitpack IO ：依然会发布，但是存在托管平台随机丢包
-
-### v16.0.0 的 ABI 与依赖选择
-
-`gsyvideoplayer` 整包已包含 Java、Exo2 和 `ex_so`。分模块接入 IJK 时，选择 `ex_so` 或所需的独立 ABI 模块；同一 ABI 不要同时引入两套 so。
-
-| 原生模块 | ABI | 本版原生库 |
-| --- | --- | --- |
-| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
-| `gsyvideoplayer-arm64` | `arm64-v8a` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-armv7a` | `armeabi-v7a` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-x64` | `x86_64` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | 旧 `armeabi` / `x86` | 历史库，未升级到 FFmpeg 6，仅旧架构项目按需使用 |
-
-新版独立 ABI 模块与 `ex_so` 的格式/协议配置一致，不再按“普通版不支持 MPEG，扩展版才支持”选择。`compose`、`cast`、`aliplay` 仍按需添加；`cast` 要求 API 26，其余核心最低 API 23。编解码配置与构建见 [DECODERS.md](DECODERS.md) 和 [BUILD_SO.md](BUILD_SO.md)。
-
-本版可选的 AliyunPlayer 7.5.0-full 仅在 `arm64-v8a` 和 `armeabi-v7a` 提供播放原生库。在 `x86_64` 应选用其他可用后端。开启 R8 不会补齐缺少的原生库。详见[实际产物检查](DEVELOPMENT.md)。
-
-从 14.1.0 升级时请统一使用 `16.0.0`，检查应用的 `jniLibs` 是否残留旧库。每个 ABI 的三个 IJK 库按未压缩大小合计，ARM64 增加约 2.57 MiB，ARMv7 增加约 0.09 MiB，x86_64 增加约 1.35 MiB。实际下载增量取决于压缩与 ABI 拆分。详见[哈希清单](IJK_FFMPEG6_NATIVE.md)和[迁移说明](UPDATE_VERSION.md#v1600-2026-12-27)。
-
-### 1、mavenCentral 引用(推荐)
-
-由于 jitpack 不断丢包，目前已迁移至 MavenCentral，使用方式如下：
-
-#### First 添加
-
-```groovy
-allprojects {
-    repositories {
-        ///...
-        mavenCentral()
-        maven { url "https://maven.aliyun.com/repository/public" }
-    }
-}
-```
-
-**你可以选择下面三种的其中一种，在module下的build.gradle添加。**
-
-#### A、直接引入
-
-```groovy
- //完整版引入
-
-implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
-
-
-//是否需要AliPlayer模式
-implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-// 可选 DLNA/UPnP 投屏（API 26）
-implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
-```
-
-#### B、添加java和你想要的so支持：
-
-```groovy
- implementation 'io.github.carguo:gsyvideoplayer-java:16.0.0'
-
- //是否需要ExoPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
-
- //可选直接依赖；exo2 已经通过 api 传递 RTMP 模块
- implementation 'io.github.carguo:gsyvideoplayer-rtmp:16.0.0'
-
- //可选投屏实现；不投屏不要添加（该模块真实 minSdk 为 26）
- implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
-
- //是否需要AliPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
- //选择需要的 ABI；不要再同时添加 ex_so
- implementation 'io.github.carguo:gsyvideoplayer-arm64:16.0.0'
- implementation 'io.github.carguo:gsyvideoplayer-armv7a:16.0.0'
- implementation 'io.github.carguo:gsyvideoplayer-x64:16.0.0'
-```
-
-#### C、分模块引入三 ABI 原生库
-
-`ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
-
-```groovy
- implementation 'io.github.carguo:gsyvideoplayer-java:16.0.0'
-
- //是否需要ExoPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
-
- //是否需要AliPlayer模式
- implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
- //三 ABI 的 IJK 原生库
- implementation 'io.github.carguo:gsyvideoplayer-ex_so:16.0.0'
-
-```
-
-#### D、Jetpack Compose 支持（可选）
-
-```groovy
- implementation 'io.github.carguo:gsyvideoplayer-compose:16.0.0'
-```
-
-`gsyvideoplayer-compose` 依赖 `gsyvideoplayer-java`，如果需要 ExoPlayer / AliPlayer / 指定 IJK so，仍按上面的方式额外引入对应模块。
-
-### 2、GitHub Packages（可选）
-
-公开版本优先使用上方 Maven Central 坐标。需要 GitHub Packages 时，只对该仓库的 com.shuyu 组配置读取权限。凭据由宿主环境提供，请勿写入源码或日志。
-
-```groovy
-repositories {
-    maven {
-        url = uri("https://maven.pkg.github.com/CarGuo/GSYVideoPlayer")
-        content { includeGroup("com.shuyu") }
-        credentials {
-            username = providers.environmentVariable("GITHUB_ACTOR").get()
-            password = providers.environmentVariable("GITHUB_TOKEN").get()
-        }
-    }
-}
-```
-
-#### A、直接引入
-
-```groovy
- //完整版引入
- implementation 'com.shuyu:gsyvideoplayer:16.0.0'
-
-
- //是否需要AliPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-// 可选 DLNA/UPnP 投屏（API 26）
-implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
-```
-
-#### B、添加java和你想要的so支持：
-
-```groovy
- implementation 'com.shuyu:gsyvideoplayer-java:16.0.0'
-
- //是否需要ExoPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
-
- //可选直接依赖；exo2 已经通过 api 传递 RTMP 模块
- implementation 'com.shuyu:gsyvideoplayer-rtmp:16.0.0'
-
- //可选投屏实现；不投屏不要添加（该模块真实 minSdk 为 26）
- implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
-
- //是否需要AliPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
- //选择需要的 ABI；不要再同时添加 ex_so
- implementation 'com.shuyu:gsyvideoplayer-armv7a:16.0.0'
- implementation 'com.shuyu:gsyvideoplayer-arm64:16.0.0'
- implementation 'com.shuyu:gsyvideoplayer-x64:16.0.0'
-```
-
-#### C、分模块引入三 ABI 原生库
-
-`ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
-
-```groovy
- implementation 'com.shuyu:gsyvideoplayer-java:16.0.0'
-
- //是否需要ExoPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
-
-
- //是否需要AliPlayer模式
- implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
- //三 ABI 的 IJK 原生库
- implementation 'com.shuyu:gsyvideoplayer-ex_so:16.0.0'
-
-```
-
-#### D、Jetpack Compose 支持（可选）
-
-```groovy
- implementation 'com.shuyu:gsyvideoplayer-compose:16.0.0'
-```
-
-### 3、Jitpack 引入方法（会继续发布，但不是很推荐）
-
-历史包可能会出现随机丢包，而且还不好补充，可见 [#4144](https://github.com/CarGuo/GSYVideoPlayer/issues/4144)：
-
-#### First、在project下的build.gradle添加
-
-```groovy
-allprojects {
-    repositories {
-		//...
-        maven { url 'https://jitpack.io' }
-        maven { url "https://maven.aliyun.com/repository/public" }
-        mavenCentral()
-    }
-}
-```
-
-**你可以选择下面三种的其中一种，在module下的build.gradle添加。**
-
-#### A、直接引入
-
-```groovy
- //完整版引入
-
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0'
-
-
- //是否需要AliPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-// 可选 DLNA/UPnP 投屏（API 26）
-implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
-```
-
-#### B、添加java和你想要的so支持：
-
-```groovy
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v16.0.0'
-
- //是否需要ExoPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
-
- //可选投屏实现；不投屏不要添加（该模块真实 minSdk 为 26）
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
-
- //是否需要AliPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
- //选择需要的 ABI；不要再同时添加 ex_so
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v16.0.0'
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v16.0.0'
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v16.0.0'
-```
-
-#### C、分模块引入三 ABI 原生库
-
-`ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
-
-```groovy
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v16.0.0'
-
- //是否需要ExoPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
-
- //是否需要AliPlayer模式
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
- //三 ABI 的 IJK 原生库
- implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v16.0.0'
-
-```
-
-## 投屏（DLNA/UPnP）依赖
-
-从 13.2.1 起，协议无关的 `CastCapability` / `CastProvider` / `CastSession` SPI 保留在
-`gsyvideoplayer-java`，jUPnP/Jetty 和默认 DLNA 实现迁入独立发布的
-`gsyvideoplayer-cast`。默认播放器依赖不再传递 jUPnP/Jetty。
-
-依赖坐标（Maven Central）：
+使用 API 23 及以上的应用，在同一工程内引入界面和一个内核。使用网络地址时，在应用清单声明 `android.permission.INTERNET`。引入投屏模块的宿主最低为 API 26。
 
 ```groovy
 dependencies {
-    implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
-    implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
+    implementation project(':gsyVideoPlayer-ui')
+    implementation project(':gsyVideoPlayer-system')
 }
 ```
 
-不需要再手动声明 jUPnP 或 Jetty；`gsyvideoplayer-cast` 的 POM 会统一传递兼容版本。
+使用 AndroidX Activity 宿主。以下布局保存为 `res/layout/activity_video.xml`，在 `res/raw/test.mp4` 放一段本地视频。
 
-注意事项：
+```xml
+<com.shuyu.gsyvideoplayer.ui.PlayerView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/video"
+    android:layout_width="match_parent"
+    android:layout_height="220dp" />
+```
 
-- 最低版本：默认 `gsyvideoplayer` 受 Media3 1.10.1 约束，最低为 API 23；显式添加投屏 module 后，Jetty 9.4.53 将真实下限提高到 API 26。
-- 网络权限：接收端和发送端需要 `INTERNET`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE`、`ACCESS_NETWORK_STATE`。同一 Wi-Fi 局域网内 SSDP 才能发现设备。
-- Android 独立进程：Demo 的 `Loopback Receiver` 在独立 `:dlna` 进程，避免 jUPnP static 状态污染主进程；下游自集成时可参考 [DevReceiverService](../app/src/main/java/com/example/gsyvideoplayer/cast/DevReceiverService.java)。
-- Android 13+ 需要给内部广播加 `RECEIVER_NOT_EXPORTED`，参考 [CastReceiverManager](../app/src/main/java/com/example/gsyvideoplayer/video/manager/CastReceiverManager.java)。
-- 悬浮窗接收端需要 `SYSTEM_ALERT_WINDOW` 权限，正式集成建议改成 `Activity` 或 `Surface` 呈现，不必沿用悬浮窗。
-- 不需要投屏就不要引入 `gsyvideoplayer-cast`；核心 SPI 仍可用于接入其他投屏 Provider。
+```java
+import android.os.Bundle;
+import androidx.activity.ComponentActivity;
+import com.shuyu.gsyvideoplayer.core.PlaybackController;
+import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.system.SystemPlaybackEngine;
+import com.shuyu.gsyvideoplayer.ui.PlayerView;
 
-更多能力目标与测试判据见 [CAST_FEATURE_PLAN.md](CAST_FEATURE_PLAN.md) 与 [CAST_TEST_PLAYBOOK.md](CAST_TEST_PLAYBOOK.md)。
+public final class VideoActivity extends ComponentActivity {
+    private PlayerView view;
+    private PlaybackController session;
+
+    @Override protected void onCreate(Bundle savedState) {
+        super.onCreate(savedState);
+        setContentView(R.layout.activity_video);
+        view = findViewById(R.id.video);
+        session = new PlaybackController.Builder(this, SystemPlaybackEngine::new)
+            .withAudioFocus().build();
+        view.setController(session);
+        String url = "android.resource://" + getPackageName() + "/" + R.raw.test;
+        session.setMediaItem(new PlaybackItem("intro", url));
+        session.play();
+    }
+
+    @Override protected void onDestroy() {
+        view.setController(null);
+        session.close();
+        super.onDestroy();
+    }
+}
+```
+
+需要播放自己的视频时替换 `url`。`PlayerView` 会根据宿主生命周期、可见性和输出状态接管前台播放。切到后台时无需改写用户是否暂停的选择。解绑和关闭在主线程执行。
+
+## 组合模块
+
+| 工程模块 | 用途 |
+| --- | --- |
+| `gsyVideoPlayer-core` | 控制、状态、请求、引擎契约、离线接口和扩展 |
+| `gsyVideoPlayer-ui` · `gsyVideoPlayer-ui-compose` | View 和 Compose，支持共享自定义输出 |
+| `gsyVideoPlayer-system` · `gsyVideoPlayer-ijk` · `gsyVideoPlayer-media3` · `gsyVideoPlayer-ali` | 独立内核，按需选择 |
+| `gsyVideoPlayer-base` | 管理器、缓存及来源配置的公共协议 |
+| `gsyVideoPlayer-java` · `gsyVideoPlayer-compose` | 带配置构建器和常用回调的组件 |
+| `gsyVideoPlayer-proxy_cache` · `gsyVideoPlayer-rtmp` | 渐进点播代理和 RTMP 传输 |
+| `gsyVideoPlayer-cast` | DLNA 发现和控制 |
+| `gsyVideoPlayer-ex_so` | IJK 原生库合集，含 arm64-v8a、armeabi-v7a、x86_64 |
+| `gsyVideoPlayer-armv64` · `gsyVideoPlayer-armv7a` · `gsyVideoPlayer-x86_64` | IJK 独立 ABI 包 |
+| `gsyVideoPlayer` | 标准控件、Media3、系统、IJK 及原生库合集 |
+
+按需接入时，系统播放器只需要系统内核和所选界面。不需要引入 IJK 原生库。单独使用 IJK 时，在 `ex_so` 和独立 ABI 包之间选择一种来源。聚合包已经包含 `ex_so` 和公开的 `exo_player2` 适配接口。自定义 Gradle 依赖请同时核对 Release 运行时依赖与 APK 内的原生库。
+
+## 已有调用方
+
+`gsyVideoPlayer-base` 提供已有管理器和缓存接口需要的类型。`gsyVideoPlayer-exo_player2` 与 `gsyVideoPlayer-aliplay` 是原有 API 的独立适配模块。直接创建 `Media3Engine` 或 `AliPlaybackEngine` 时分别依赖 `gsyVideoPlayer-media3` 或 `gsyVideoPlayer-ali`。普通会话不需要通过 IJK 接口来调用 Media3。
+
+[升级时核对 API](MIGRATION_17.md)
+
+## 模块名和发布坐标
+
+以下工程路径和发布名不同。构建本地消费端前，按各模块的 `gradle.properties` 核对坐标。同一应用中的 GSY 模块请保持同渠道、同版本。
+
+| 工程路径 | 发布名 |
+| --- | --- |
+| [`gsyVideoPlayer-armv64`](../gsyVideoPlayer-armv64/gradle.properties) | `gsyvideoplayer-arm64` |
+| [`gsyVideoPlayer-exo_player2`](../gsyVideoPlayer-exo_player2/gradle.properties) | `gsyvideoplayer-exo2` |
+| [`gsyVideoPlayer-proxy_cache`](../gsyVideoPlayer-proxy_cache/gradle.properties) | `gsyvideoplayer-androidvideocache` |
+| [`gsyVideoPlayer-x86_64`](../gsyVideoPlayer-x86_64/gradle.properties) | `gsyvideoplayer-x64` |

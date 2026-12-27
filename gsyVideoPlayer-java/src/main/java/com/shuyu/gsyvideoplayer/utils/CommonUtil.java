@@ -4,8 +4,6 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.ContextWrapper;
-import android.net.ConnectivityManager;
-import android.net.NetworkInfo;
 import android.os.Build;
 
 import androidx.appcompat.app.ActionBar;
@@ -49,12 +47,8 @@ public class CommonUtil {
     }
 
     public static boolean isWifiConnected(Context context) {
-        ConnectivityManager connectivityManager = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-        NetworkInfo wifiNetworkInfo = connectivityManager.getNetworkInfo(ConnectivityManager.TYPE_WIFI);
-        if (wifiNetworkInfo == null) {
-            return false;
-        }
-        return wifiNetworkInfo.isConnected();
+        // 17.0.0: the consent dialog must use the same active route as NetworkUtils.
+        return NetworkUtils.isWifiConnected(context);
     }
 
     /**

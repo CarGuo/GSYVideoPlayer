@@ -67,7 +67,7 @@ public final class PlaybackDeviceTest {
         int id = random.nextInt(Integer.MAX_VALUE - 1) + 1;
         // 16.0.0: launch as a test operator, as the local adb runner does. App
         // launches from a background instrumentation process can be rejected by OEMs.
-        String launch = "am start -W -n com.shuyu.gsy.fulltest/.LabActivity"
+        String launch = "am start -W -n " + app.getPackageName() + "/" + ACTIVITY
                 + " --es mode " + mode + " --ei engine " + engine + " --ei run " + id
                 + " --ei seconds " + SWITCH_SECONDS + " --ei count " + count;
         File measurement = new File(app.getCacheDir(), "measurement.txt");

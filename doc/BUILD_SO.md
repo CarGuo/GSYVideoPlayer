@@ -1,10 +1,12 @@
-# v16.0.0 IJK / FFmpeg 6 原生库构建
+# v17.0.0 IJK / FFmpeg 6 原生库构建
 
 [English](BUILD_SO_EN.md)
 
-直接接入 GSYVideoPlayer 时，按[依赖说明](DEPENDENCIES.md)选择整包或独立 ABI 模块即可。仓库内原生库的 SHA-256 见[三 ABI 清单](IJK_FFMPEG6_NATIVE.md)。
+[17.0.0 的 IJK 适配器](ENGINES_17.md)在三个 ABI 上都更新了 `libijkplayer.so`，修复切换 SoundTouch 模式时音频可能无法启动的问题。`libijkffmpeg.so` 和 `libijksdl.so` 与 16.0.0 一致。单独接入 System、Ali 或 Media3 时无需 IJK 原生库。
 
-**复建 16.0.0 请使用本仓库的 [rebuild.py](../third_party/gsy-ijk/rebuild.py)。** 它在固定上游版本上应用 [IJK](../third_party/gsy-ijk/patches/ijk.patch)、[FFmpeg](../third_party/gsy-ijk/patches/ffmpeg.patch) 和 [SoundTouch](../third_party/gsy-ijk/patches/soundtouch.patch) 补丁，包含片尾循环、HTTP 断流与定位、整数采样溢出的修复。直接运行固定上游的构建脚本会得到 15.0.0 基线。
+按[依赖说明](DEPENDENCIES.md)为 `gsyvideoplayer-ijk` 选择 `ex_so` 或独立 ABI 模块。升级时检查宿主的 `jniLibs` 和最终安装包，避免旧的 `libijkplayer.so` 覆盖新版。三种库的 SHA-256 见[原生库清单](IJK_FFMPEG6_NATIVE.md#files)。
+
+**复建这套原生库请使用本仓库的 [rebuild.py](../third_party/gsy-ijk/rebuild.py)。** 它在固定上游版本上应用 [IJK](../third_party/gsy-ijk/patches/ijk.patch)、[FFmpeg](../third_party/gsy-ijk/patches/ffmpeg.patch) 和 [SoundTouch](../third_party/gsy-ijk/patches/soundtouch.patch) 补丁，包含 AudioTrack 启动、片尾循环、HTTP 断流与定位、整数采样溢出的修复。直接运行固定上游的构建脚本会得到 15.0.0 基线。
 
 ## 源码和工具链
 
@@ -34,13 +36,13 @@ git -C "$ijk" checkout --detach FETCH_HEAD
 "$ijk/init-android-ffmpeg6.sh"
 ```
 
-## 离线复建 16.0.0
+## 离线复建 17.0.0 原生库
 
 [复建脚本](../third_party/gsy-ijk/README.md)核对五个仓库的提交和工作区状态，在临时副本中应用补丁，再按 [sources.sha256](../third_party/gsy-ijk/sources.sha256) 核对源码、测试与三份 ABI 配置。请保持输入仓库干净，避免手动重复打补丁。输出目录须尚不存在。只需检查输入及脚本语法时，可运行 `python3 -B third_party/gsy-ijk/rebuild.py "$ijk" --check`。
 
 ```bash
 set -euo pipefail
-out="$work/ijk-16"
+out="$work/ijk-17"
 python3 -B third_party/gsy-ijk/rebuild.py "$ijk" --ndks "$ANDROID_HOME/ndk" --out "$out"
 (cd "$out" && sha256sum -c SHA256SUMS)
 printf '%s\n' "$out"

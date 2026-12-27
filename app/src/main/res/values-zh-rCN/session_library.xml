@@ -1,0 +1,25 @@
+<resources>
+    <string name="session_library_playlist">选集与自动连播</string>
+    <string name="session_library_multi">双路独立播放</string>
+    <string name="session_library_popup">小窗与画中画</string>
+    <string name="session_library_tv">电视遥控</string>
+    <string name="session_library_fold">折叠屏布局</string>
+    <string name="session_library_web">网页内嵌播放</string>
+    <string name="session_library_current">%1$s · 第 %2$d 集，共 %3$d 集</string>
+    <string name="session_library_episode">第 %1$d 集 · %2$s</string>
+    <string name="session_library_autoplay">自动播放下一集</string>
+    <string name="session_library_first">播放或暂停上路</string>
+    <string name="session_library_second">播放或暂停下路</string>
+    <string name="session_library_audio">将声音切到第 %1$d 路</string>
+    <string name="session_library_pop">切换小窗</string>
+    <string name="session_library_expand">展开播放器</string>
+    <string name="session_library_pip">进入系统画中画</string>
+    <string name="session_library_unavailable">画中画不可用，请检查系统授权，或使用应用内小窗。</string>
+    <string name="session_library_tv_help">确定键播放或暂停，左右键快退或快进 10 秒，上下键切换剧集。</string>
+    <string name="session_library_fold_help">展开设备或调整折叠角度。出现分隔折痕时，视频与控件将分布在折痕两侧。</string>
+    <string name="session_library_fold_wide">左右分屏</string>
+    <string name="session_library_fold_stack">上下分屏</string>
+    <string name="session_library_web_help">点选网页中的剧集即可播放。调整页面大小时，内嵌的原生播放器会保留当前会话。</string>
+    <string name="session_library_web_failed">无法使用系统 WebView。</string>
+    <string name="session_library_failed">当前剧集无法播放，请切换剧集或重试。</string>
+</resources>

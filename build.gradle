@@ -16,7 +16,7 @@ buildscript {
 
 apply plugin: 'io.github.gradle-nexus.publish-plugin'
 
-version = project.findProperty("PROJ_VERSION") ?: "16.0.0"
+version = project.findProperty("PROJ_VERSION") ?: "17.0.0"
 
 nexusPublishing {
     packageGroup = project.findProperty("PROJ_GROUP_MAVEN_CENTRAL") ?: "io.github.carguo"
@@ -49,26 +49,26 @@ def verifiedPublication = (project.findProperty("PUBLISH_TARGET") ?: "github") =
         ? [taskSuffix: "MavenCentral", directory: "mavenCentral"]
         : [taskSuffix: "Release", directory: "release"]
 // Post-15.0.0: resolve project owners during configuration, not from the task action.
-def verifiedPoms = [":gsyVideoPlayer-java", ":gsyVideoPlayer", ":gsyVideoPlayer-cast"].collect { path ->
+def verifiedPoms = [":gsyVideoPlayer-core", ":gsyVideoPlayer", ":gsyVideoPlayer-cast"].collect { path ->
     project(path).layout.buildDirectory.file("publications/${verifiedPublication.directory}/pom-default.xml")
 }
 tasks.register("verifyCastDependencyIsolation") {
     dependsOn(
-            ":gsyVideoPlayer-java:generatePomFileFor${verifiedPublication.taskSuffix}Publication",
+            ":gsyVideoPlayer-core:generatePomFileFor${verifiedPublication.taskSuffix}Publication",
             ":gsyVideoPlayer:generatePomFileFor${verifiedPublication.taskSuffix}Publication",
             ":gsyVideoPlayer-cast:generatePomFileFor${verifiedPublication.taskSuffix}Publication")
 
     inputs.files(verifiedPoms)
     doLast {
-        def (javaPom, aggregatePom, castPom) = verifiedPoms.collect { it.get().asFile.getText("UTF-8") }
+        def (corePom, aggregatePom, castPom) = verifiedPoms.collect { it.get().asFile.getText("UTF-8") }
 
-        [javaPom, aggregatePom].each { pom ->
+        [corePom, aggregatePom].each { pom ->
             if (pom.contains("<groupId>org.jupnp</groupId>")
                     || pom.contains("<groupId>org.eclipse.jetty</groupId>")) {
                 throw new GradleException("Default GSY artifacts must not publish jUPnP/Jetty")
             }
         }
-        if (!castPom.contains("<artifactId>gsyvideoplayer-java</artifactId>")
+        if (!castPom.contains("<artifactId>gsyvideoplayer-core</artifactId>")
                 || !castPom.contains("<groupId>org.jupnp</groupId>")
                 || !castPom.contains("<groupId>org.eclipse.jetty</groupId>")) {
             throw new GradleException("Cast POM is missing its core, jUPnP, or Jetty dependency")

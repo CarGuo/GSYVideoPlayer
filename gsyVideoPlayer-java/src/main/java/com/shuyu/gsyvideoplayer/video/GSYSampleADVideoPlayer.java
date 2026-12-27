@@ -129,10 +129,12 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
     protected boolean setUp(List<GSYVideoModel> url, boolean cacheWithPlay, int position, File cachePath, Map<String, String> mapHeadData, boolean changeState) {
         clearStagedHeaders();
         if (url == null || position < 0 || position >= url.size()) return false;
-        while (position < url.size() - 1 && url.get(position) instanceof GSYADVideoModel
+        // 17.0.0. A skipped tail is end-of-queue. Reject it before replacing the current row.
+        while (position < url.size() && url.get(position) instanceof GSYADVideoModel
             && ((GSYADVideoModel) url.get(position)).isSkip()) {
             position++;
         }
+        if (position == url.size()) return false;
         if (!super.setUp(url, cacheWithPlay, position, cachePath, mapHeadData, changeState)) return false;
         GSYVideoModel item = mUriList.get(mPlayPosition);
         isAdModel = item instanceof GSYADVideoModel && ((GSYADVideoModel) item).getType() == GSYADVideoModel.TYPE_AD;
@@ -143,6 +145,7 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
     @Override
     void resetPlaylist() {
         super.resetPlaylist();
+        isFirstPrepared = false;
         if (isAdModel) {
             isAdModel = false;
             changeAdUIState();
@@ -158,9 +161,13 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
 
     @Override
     public void onPrepared() {
+        // 17.0.0. A prepared callback can synchronously replace the item or move
+        // playback into a fullscreen copy. Only the current binding may reveal skip.
+        if (mCurrentState == CURRENT_STATE_PREPAREING && isCurrentMediaListener()) {
+            isFirstPrepared = true;
+            changeAdUIState();
+        }
         super.onPrepared();
-        isFirstPrepared = true;
-        changeAdUIState();
     }
 
     @Override
@@ -219,18 +226,12 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
         }
     }
 
-    /**
-     * 广告期间不需要触摸
-     */
     @Override
     protected void touchSurfaceUp() {
-        if (mChangePosition && isAdModel) {
-            return;
-        }
+        // 17.0.0: suppress only the seek. The common end-of-drag path resumes progress updates.
+        if (isAdModel) mChangePosition = false;
         super.touchSurfaceUp();
-
     }
-
 
     @Override
     protected void hideAllWidget() {

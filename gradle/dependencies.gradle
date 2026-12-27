@@ -1,7 +1,4 @@
 ext {
-    gsyVideoVersion = "v10.0.0"
-    danmakuFlameMasterSoVersion = "0.9.25"
-    glideVersion = "4.12.0"
     mediaVersion = "1.10.1"
     // Kotlin & Compose（Demo 与 gsyVideoPlayer-compose 共用）
     kotlinVersion = "2.2.10"
@@ -48,8 +45,6 @@ ext {
 
     viewDependencies = [
         ijkplayer            : "io.github.carguo:gsyijkjava:1.0.0",
-        danmakuFlameMaster   : "com.github.CarGuo.DanmakuFlameMaster:DanmakuFlameMaster:${danmakuFlameMasterSoVersion}",
-        floatWindow          : "com.github.yhaolpz:FloatWindow:1.0.6",
 
         // 13.2.1: DLNA/UPnP implementation dependencies are isolated in the optional
         // gsyVideoPlayer-cast module. Core player artifacts must not expose jUPnP/Jetty.
@@ -61,19 +56,7 @@ ext {
         jettyServlet         : "org.eclipse.jetty:jetty-servlet:9.4.53.v20231009",
         jettyClient          : "org.eclipse.jetty:jetty-client:9.4.53.v20231009",
 
-        ndkBitmap            : [
-            "com.github.CarGuo.DanmakuFlameMaster:ndkbitmap-armv7a:${danmakuFlameMasterSoVersion}",
-            "com.github.CarGuo.DanmakuFlameMaster:ndkbitmap-x86:${danmakuFlameMasterSoVersion}",
-            "com.github.CarGuo.DanmakuFlameMaster:ndkbitmap-armv5:${danmakuFlameMasterSoVersion}",
-        ],
-        glide                : [
-            "com.github.bumptech.glide:glide:${glideVersion}",
-            "com.github.bumptech.glide:okhttp3-integration:$glideVersion"
-        ],
-        // 16.0.0: Only the shared player APIs belong here. RTMP and Cast have
-        // separate publication scopes in gsyVideoPlayer-exo_player2.
         mediaRtmp       : "androidx.media3:media3-datasource-rtmp:${mediaVersion}",
-        mediaCast       : "androidx.media3:media3-cast:${mediaVersion}",
         media           : [
             "androidx.media3:media3-exoplayer:${mediaVersion}",
             "androidx.media3:media3-exoplayer-dash:${mediaVersion}",
@@ -85,23 +68,10 @@ ext {
             "androidx.media3:media3-ui:${mediaVersion}",
         ],
         aliplay:  [
-            // 2026-08-19: 7.5.0 is the first AliPlayer release whose native
-            // downloader is officially built for 16 KB pages. 7.2.0's
-            // libsaasDownloader.so is the only failing ELF in the demo APK.
-            "com.aliyun.sdk.android:AliyunPlayer:7.5.0-full"
+            // 17.0.0: pin the session adapter to the same full SDK.
+            // Recheck JNI registration, 16 KiB ELF segments and license errors on every upgrade.
+            "com.aliyun.sdk.android:AliyunPlayer:7.20.0-full"
         ]
     ]
 
-    dataDependencies = [
-        leakcanary                    : "com.squareup.leakcanary:leakcanary-android:2.7",
-        okhttp                        : "com.squareup.okhttp3:okhttp:4.11.0",
-
-
-        // M7-a-4: NanoHTTPD backs the in-app Loopback DevReceiver's HTTP control endpoint
-        // (POST /cast/{load,play,pause,stop,seek} + GET /cast/status). 2.3.1 targets Java 6
-        // bytecode, no transitive deps, LGPL 2.1 — compatible with our Apache 2.0 downstream
-        // as an unmodified linked library. Only referenced by :app for local receipt tooling;
-        // never ships through gsyVideoPlayer-cast / library AARs.
-        nanohttpd                     : "org.nanohttpd:nanohttpd:2.3.1",
-    ]
 }

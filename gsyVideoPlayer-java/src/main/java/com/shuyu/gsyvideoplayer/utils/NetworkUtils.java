@@ -53,7 +53,12 @@ public class NetworkUtils {
     private static NetworkInfo getActiveNetworkInfo(Context context) {
         ConnectivityManager cm = (ConnectivityManager) context
                 .getSystemService(Context.CONNECTIVITY_SERVICE);
-        return cm.getActiveNetworkInfo();
+        // 17.0.0: an active route can disappear during handoff, or be hidden by the host.
+        try {
+            return cm == null ? null : cm.getActiveNetworkInfo();
+        } catch (SecurityException denied) {
+            return null;
+        }
     }
 
     /**
@@ -86,7 +91,8 @@ public class NetworkUtils {
      */
     public static boolean is4G(Context context) {
         NetworkInfo info = getActiveNetworkInfo(context);
-        return info != null && info.isAvailable() && info.getSubtype() == TelephonyManager.NETWORK_TYPE_LTE;
+        return info != null && info.isConnected() && info.getType() == ConnectivityManager.TYPE_MOBILE
+                && info.getSubtype() == TelephonyManager.NETWORK_TYPE_LTE;
     }
 
     /**
@@ -97,9 +103,8 @@ public class NetworkUtils {
      * @return true: 连接<br>false: 未连接
      */
     public static boolean isWifiConnected(Context context) {
-        ConnectivityManager cm = (ConnectivityManager) context
-                .getSystemService(Context.CONNECTIVITY_SERVICE);
-        return cm != null && cm.getActiveNetworkInfo().getType() == ConnectivityManager.TYPE_WIFI;
+        NetworkInfo info = getActiveNetworkInfo(context);
+        return info != null && info.isConnected() && info.getType() == ConnectivityManager.TYPE_WIFI;
     }
 
     /**
@@ -188,9 +193,9 @@ public class NetworkUtils {
                     default:
 
                         String subtypeName = info.getSubtypeName();
-                        if (subtypeName.equalsIgnoreCase("TD-SCDMA")
-                                || subtypeName.equalsIgnoreCase("WCDMA")
-                                || subtypeName.equalsIgnoreCase("CDMA2000")) {
+                        if ("TD-SCDMA".equalsIgnoreCase(subtypeName)
+                                || "WCDMA".equalsIgnoreCase(subtypeName)
+                                || "CDMA2000".equalsIgnoreCase(subtypeName)) {
                             netType = NETWORK_3G;
                         } else {
                             netType = NETWORK_UNKNOWN;

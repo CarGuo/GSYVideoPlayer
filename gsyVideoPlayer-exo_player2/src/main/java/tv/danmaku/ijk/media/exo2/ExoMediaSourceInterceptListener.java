@@ -1,5 +1,7 @@
 package tv.danmaku.ijk.media.exo2;
 
+import com.shuyu.gsyvideoplayer.media3.Media3SourceInterceptor;
+
 import androidx.annotation.Nullable;
 import androidx.media3.datasource.DataSink;
 import androidx.media3.datasource.DataSource;
@@ -15,7 +17,8 @@ import java.util.Map;
  * Created by guoshuyu
  * Date: 2018-08-22
  */
-public interface ExoMediaSourceInterceptListener {
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
+public interface ExoMediaSourceInterceptListener extends Media3SourceInterceptor {
     /**
      * @param dataSource  链接
      * @param preview     是否带上header，默认有header自动设置为true

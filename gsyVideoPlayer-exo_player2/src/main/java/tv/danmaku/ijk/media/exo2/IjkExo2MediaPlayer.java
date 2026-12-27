@@ -4,6 +4,9 @@ package tv.danmaku.ijk.media.exo2;
 import static androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK;
 
 import android.content.Context;
+import com.shuyu.gsyvideoplayer.media3.Media3Engine;
+import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.core.TrackSelection;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager.WithVolume;
 import com.shuyu.gsyvideoplayer.player.PlaybackStartGuard;
@@ -52,13 +55,40 @@ import tv.danmaku.ijk.media.player.misc.IjkTrackInfo;
 
 /**
  * Created by guoshuyu on 2018/1/10.
- * Exo
+ * 17.0.0. Optional IMediaPlayer surface over one Media3Engine. The protected player
+ * is a borrowed reference for analytics, custom bindings and compiled subclasses.
  */
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Listener, AnalyticsListener, WithVolume.Controlled {
 
     public static int ON_POSITION_DISCOUNTINUITY = 2702;
 
-    private static final String TAG = "IjkExo2MediaPlayer";
+    private Session engine;
+    private boolean logEnabled;
+    private SeekParameters seekPreference;
+    private SurfaceHolder display;
+    private boolean keepScreen;
+    private int wakeMode = C.WAKE_MODE_NONE;
+
+    private final class Session extends Media3Engine {
+        Session(Context app, DefaultRenderersFactory renderers, LoadControl load, MappingTrackSelector selector) {
+            super(app, renderers, null, false, load, selector);
+        }
+        ExoPlayer player() { return sessionPlayer(); }
+        void prepare(boolean startNow) {
+            String url = mDataSource != null ? mDataSource : mMediaSource.getMediaItem().mediaId;
+            PlaybackItem request = new PlaybackItem.Builder("source", url.isEmpty() ? "media3://source" : url)
+                .headers(mHeaders).cache(isCache).cacheDir(mCacheDir).looping(isLooping)
+                .overrideExtension(mOverrideExtension).build();
+            selectSource(request, 0, startNow, mMediaSource);
+        }
+        @Override protected void bindMediaSource(ExoPlayer target, MediaSource source) {
+            MediaSource original = mMediaSource;
+            mMediaSource = source;
+            try { IjkExo2MediaPlayer.this.bindMediaSource(target); }
+            finally { if (mMediaSource == source) mMediaSource = original; }
+        }
+    }
 
     protected Context mAppContext;
     protected ExoPlayer mInternalPlayer;
@@ -142,18 +172,6 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     }
 
 
-    private int getVideoRendererIndex() {
-        if (mInternalPlayer != null) {
-            for (int i = 0; i < mInternalPlayer.getRendererCount(); i++) {
-                if (mInternalPlayer.getRendererType(i) == C.TRACK_TYPE_VIDEO) {
-                    return i;
-                }
-            }
-        }
-        return 0;
-    }
-
-
     public Format getVideoFormat() {
         if (mInternalPlayer != null) {
             return mInternalPlayer.getVideoFormat();
@@ -163,8 +181,12 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
 
     public Renderer getVideoRenderer() {
-        if (mInternalPlayer != null) {
-            return mInternalPlayer.getRenderer(getVideoRendererIndex());
+        // 17.0.0. A custom factory may return audio-only renderers. Index zero
+        // is not necessarily video and can be absent altogether.
+        ExoPlayer player = mInternalPlayer;
+        if (player == null) return null;
+        for (int i = 0; i < player.getRendererCount(); i++) {
+            if (player.getRendererType(i) == C.TRACK_TYPE_VIDEO) return player.getRenderer(i);
         }
         return null;
     }
@@ -172,6 +194,9 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void setDisplay(SurfaceHolder sh) {
+        if (display != null && display != sh) display.setKeepScreenOn(false);
+        display = sh;
+        if (display != null) display.setKeepScreenOn(keepScreen);
         if (sh == null) setSurface(null);
         else setSurface(sh.getSurface());
     }
@@ -179,14 +204,11 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     @Override
     public void setSurface(Surface surface) {
         mSurface = surface != null && surface.isValid() ? surface : null;
-        if (mInternalPlayer != null) mInternalPlayer.setVideoSurface(mSurface);
+        if (engine != null) engine.setSurface(mSurface);
     }
 
     public void clearVideoSurface() {
-        mSurface = null;
-        if (mInternalPlayer != null) {
-            mInternalPlayer.clearVideoSurface();
-        }
+        setSurface(null);
     }
 
 
@@ -240,7 +262,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
             pendingStart = true;
             return;
         }
-        mInternalPlayer.setPlayWhenReady(true);
+        engine.setPlayWhenReady(startPermission == null || startPermission.allowed());
     }
 
     @Override
@@ -248,12 +270,13 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
         pendingStart = false;
         cancelPreparation();
         if (mInternalPlayer != null) {
-            mInternalPlayer.setPlayWhenReady(false);
-            mInternalPlayer.stop();
+            Session released = engine;
+            engine = null;
             mInternalPlayer.removeListener(this);
             mInternalPlayer.removeAnalyticsListener(this);
-            mInternalPlayer.release();
+            if (mEventLogger != null) mInternalPlayer.removeListener(mEventLogger);
             mInternalPlayer = null;
+            released.release();
         }
         lastReportedPlaybackState = Player.STATE_IDLE;
         isLastReportedPlayWhenReady = false;
@@ -266,23 +289,39 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     public void pause() throws IllegalStateException {
         pendingStart = false;
         if (mInternalPlayer == null) return;
-        mInternalPlayer.setPlayWhenReady(false);
+        engine.setPlayWhenReady(false);
     }
 
     @Override
     public void setWakeMode(Context context, int mode) {
-        // FIXME: implement
+        wakeMode = mode == 0 ? C.WAKE_MODE_NONE : C.WAKE_MODE_LOCAL;
+        if (mInternalPlayer != null) mInternalPlayer.setWakeMode(wakeMode);
     }
 
     @Override
     public void setScreenOnWhilePlaying(boolean screenOn) {
-        // TODO: do nothing
+        keepScreen = screenOn;
+        if (display != null) display.setKeepScreenOn(screenOn);
     }
 
     @Override
     public IjkTrackInfo[] getTrackInfo() {
-        // TODO: implement
-        return null;
+        if (engine == null) return new IjkTrackInfo[0];
+        java.util.List<TrackSelection.Track> tracks = engine.capability(TrackSelection.class).tracks();
+        IjkTrackInfo[] result = new IjkTrackInfo[tracks.size()];
+        for (int i = 0; i < tracks.size(); i++) {
+            TrackSelection.Track track = tracks.get(i);
+            tv.danmaku.ijk.media.player.IjkMediaMeta.IjkStreamMeta metadata =
+                new tv.danmaku.ijk.media.player.IjkMediaMeta.IjkStreamMeta(i);
+            metadata.mMeta = new android.os.Bundle();
+            metadata.mLanguage = track.language;
+            metadata.mCodecLongName = track.label;
+            result[i] = new IjkTrackInfo(metadata);
+            result[i].setTrackType(track.type == TrackSelection.AUDIO ? IjkTrackInfo.MEDIA_TRACK_TYPE_AUDIO
+                : track.type == TrackSelection.VIDEO ? IjkTrackInfo.MEDIA_TRACK_TYPE_VIDEO
+                : IjkTrackInfo.MEDIA_TRACK_TYPE_SUBTITLE);
+        }
+        return result;
     }
 
     @Override
@@ -317,19 +356,19 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
             || !mInternalPlayer.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)) {
             throw new IllegalStateException("Seek is unavailable for the current media item");
         }
-        mInternalPlayer.seekTo(msec);
+        engine.seekTo(msec);
     }
 
     @Override
     public long getCurrentPosition() {
         if (mInternalPlayer == null) return 0;
-        return mInternalPlayer.getCurrentPosition();
+        return engine.getCurrentPosition();
     }
 
     @Override
     public long getDuration() {
         if (mInternalPlayer == null) return 0;
-        return mInternalPlayer.getDuration();
+        return engine.getDuration();
     }
 
     @Override
@@ -345,6 +384,8 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     @Override
     public void reset() {
         stop();
+        if (display != null) display.setKeepScreenOn(false);
+        display = null;
         mMediaSource = null;
         mHeaders.clear();
         audioSessionId = C.AUDIO_SESSION_ID_UNSET;
@@ -392,7 +433,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     @Override
     public void setOutputVolume(float leftVolume, float rightVolume) {
         requestedVolume = (leftVolume + rightVolume) / 2;
-        if (mInternalPlayer != null) mInternalPlayer.setVolume(requestedVolume);
+        if (engine != null) engine.setVolume(leftVolume, rightVolume);
     }
 
     @Override
@@ -403,12 +444,21 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public MediaInfo getMediaInfo() {
-        return null;
+        MediaInfo info = new MediaInfo();
+        info.mMediaPlayerName = "Media3";
+        Format format = getVideoFormat();
+        if (format != null) info.mVideoDecoder = format.sampleMimeType;
+        return info;
     }
 
     @Override
     public void setLogEnabled(boolean enable) {
-        // do nothing
+        if (logEnabled == enable) return;
+        logEnabled = enable;
+        if (mInternalPlayer != null) {
+            if (enable) mInternalPlayer.addListener(mEventLogger);
+            else mInternalPlayer.removeListener(mEventLogger);
+        }
     }
 
     @Override
@@ -418,12 +468,10 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void setAudioStreamType(int streamtype) {
-        // do nothing
     }
 
     @Override
     public void setKeepInBackground(boolean keepInBackground) {
-        // do nothing
     }
 
     @Override
@@ -432,6 +480,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
         pendingStart = false;
         reset();
         mEventLogger = null;
+        volumeManager = null;
     }
 
     private void cancelPreparation() {
@@ -441,8 +490,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     }
 
     protected void prepareAsyncInternal() {
-        Looper looper = Looper.myLooper();
-        prepareHandler = new Handler(looper == null ? Looper.getMainLooper() : looper);
+        prepareHandler = new Handler(Looper.getMainLooper());
         pendingPrepare = new Runnable() {
             @Override public void run() {
                 if (pendingPrepare != this) return;
@@ -462,20 +510,28 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
                                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
                     }
                     if (mLoadControl == null) mLoadControl = new DefaultLoadControl();
-                    ExoPlayer player = new ExoPlayer.Builder(mAppContext, mRendererFactory)
-                            .setLooper(Looper.myLooper()).setTrackSelector(mTrackSelector)
-                            .setLoadControl(mLoadControl).build();
+                    engine = new Session(mAppContext, mRendererFactory, mLoadControl, mTrackSelector);
+                    ExoPlayer player = engine.player();
                     mInternalPlayer = player;
                     player.addListener(IjkExo2MediaPlayer.this);
                     player.addAnalyticsListener(IjkExo2MediaPlayer.this);
-                    player.addListener(mEventLogger);
-                    player.setPlayWhenReady(startOnBuild);
-                    player.setVolume(requestedVolume);
+                    if (logEnabled) player.addListener(mEventLogger);
+                    // 17.0.0. A caller may configure seek accuracy from the
+                    // initialization callback, before ExoPlayer has been built.
+                    if (seekPreference != null) player.setSeekParameters(seekPreference);
+                    if (wakeMode != C.WAKE_MODE_NONE) player.setWakeMode(wakeMode);
+                    engine.setVolume(requestedVolume, requestedVolume);
                     if (mSpeedPlaybackParameters != null) player.setPlaybackParameters(mSpeedPlaybackParameters);
-                    if (isLooping) player.setRepeatMode(Player.REPEAT_MODE_ALL);
-                    if (mSurface != null && mSurface.isValid()) player.setVideoSurface(mSurface);
-                    bindMediaSource(player);
-                    if (mInternalPlayer == player) player.prepare();
+                    if (mSurface != null && mSurface.isValid()) engine.setSurface(mSurface);
+                    engine.setListener(new com.shuyu.gsyvideoplayer.core.PlaybackEngine.Listener() {
+                        @Override public void onError(PlaybackItem item, Throwable error, boolean preload) {
+                            if (mInternalPlayer == player && !(error instanceof PlaybackException)) {
+                                playbackFailure = error;
+                                notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
+                            }
+                        }
+                    });
+                    engine.prepare(startOnBuild);
                 } catch (RuntimeException | LinkageError failure) {
                     playbackFailure = failure;
                     release();
@@ -531,6 +587,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
      * 设置seek 的临近帧。
      **/
     public void setSeekParameter(@Nullable SeekParameters seekParameters) {
+        seekPreference = seekParameters;
         if (mInternalPlayer != null) mInternalPlayer.setSeekParameters(seekParameters);
     }
 
@@ -587,7 +644,8 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
     }
 
     public float getSpeed() {
-        return mInternalPlayer.getPlaybackParameters().speed;
+        return mInternalPlayer != null ? mInternalPlayer.getPlaybackParameters().speed
+            : mSpeedPlaybackParameters == null ? 1f : mSpeedPlaybackParameters.speed;
     }
 
     public int getBufferedPercentage() {

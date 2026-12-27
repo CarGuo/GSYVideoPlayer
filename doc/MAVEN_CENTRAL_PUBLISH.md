@@ -1,6 +1,6 @@
 # Maven Central 自动发布与本地核对
 
-> v16.0.0 使用下文列出的 Gradle 发布目标和签名任务。实际可下载时间取决于 Maven Central 同步进度。
+> [17 源码依赖](DEPENDENCIES.md) · [本地验证](DEVELOPMENT.md)。本页记录维护流程，版本可用性以公开仓库中的实际 POM 和 AAR 为准。
 
 ## 当前实现
 

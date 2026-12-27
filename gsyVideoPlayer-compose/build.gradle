@@ -1,16 +1,3 @@
-// ---------------------------------------------------------------------------
-// gsyvideoplayer-compose
-//
-// 注意：本模块本身不直接依赖 androidx.media3.*，因此【没有】出现 ${mediaVersion}。
-// media3 的版本统一由根工程 gradle/dependencies.gradle 中的
-//     mediaVersion = "1.x.y"
-// 控制，并仅在测试中引入 :gsyVideoPlayer-exo_player2，不向下游
-// 传递。这里通过 `api project(":gsyVideoPlayer-java")` 间接消费 GSY 内核，避免
-// compose 模块自行钉死 media3 版本，保持与父工程版本对齐。
-//
-// 升级流程：只需在 gradle/dependencies.gradle 改 mediaVersion 即可，本文件无须改动。
-// ---------------------------------------------------------------------------
-
 apply plugin: "org.jetbrains.kotlin.plugin.compose"
 
 apply from: "$rootDir/gradle/lib.gradle"
@@ -35,6 +22,8 @@ android {
     testOptions {
         // 14.1.0 / #4267: Exercise the real Host/Builder state path in JVM regressions.
         unitTests.includeAndroidResources = true
+        // 17.0.0. Robolectric's ParcelFileDescriptor pipe accesses FileDescriptor on JDK 21.
+        unitTests.all { jvmArgs "--add-opens=java.base/java.io=ALL-UNNAMED" }
     }
 }
 
@@ -48,26 +37,13 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach
 
 dependencies {
     api "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
-    implementation rootProject.ext.androidDependencies.appCompat
-    implementation rootProject.ext.androidDependencies.core
-
     api project(":gsyVideoPlayer-java")
-
-    implementation rootProject.ext.composeDependencies.activityCompose
+    api project(":gsyVideoPlayer-ui-compose")
+    implementation project(":gsyVideoPlayer-media3")
     implementation rootProject.ext.composeDependencies.lifecycleRuntime
-
-    def composeBom = platform(rootProject.ext.composeDependencies.bom)
-    implementation composeBom
-    implementation rootProject.ext.composeDependencies.ui
     implementation rootProject.ext.composeDependencies.foundation
-    implementation rootProject.ext.composeDependencies.runtime
-    implementation rootProject.ext.composeDependencies.material
     implementation rootProject.ext.composeDependencies.material3
     implementation rootProject.ext.composeDependencies.materialIcons
-    implementation rootProject.ext.composeDependencies.uiToolingPreview
-    debugImplementation rootProject.ext.composeDependencies.uiTooling
-
     testImplementation rootProject.ext.testDependencies.robolectric
     testImplementation project(":gsyVideoPlayer-exo_player2")
-    testImplementation project(":gsyVideoPlayer-aliplay")
 }

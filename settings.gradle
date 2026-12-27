@@ -7,25 +7,32 @@ pluginManagement {
 }
 
 include ":app",
+    ":gsyVideoPlayer-core",
+    ":gsyVideoPlayer-base",
+    ":gsyVideoPlayer-exo_player2",
+    ":gsyVideoPlayer-aliplay",
+    ":gsyVideoPlayer-media3",
+    ":gsyVideoPlayer-ijk",
+    ":gsyVideoPlayer-system",
+    ":gsyVideoPlayer-ali",
+    ":gsyVideoPlayer-ui",
+    ":gsyVideoPlayer-ui-compose",
     ":gsyVideoPlayer",
     ":gsyVideoPlayer-java",
-    ":gsyVideoPlayer-armv5",
     ":gsyVideoPlayer-armv7a",
     ":gsyVideoPlayer-armv64",
-    ":gsyVideoPlayer-x86",
     ":gsyVideoPlayer-x86_64",
     ":gsyVideoPlayer-ex_so",
     ":gsyVideoPlayer-proxy_cache",
     ":gsyVideoPlayer-cast",
     ":gsyVideoPlayer-rtmp",
-    ":gsyVideoPlayer-exo_player2",
-    ":gsyVideoPlayer-base",
-    ":gsyVideoPlayer-aliplay",
     ":gsyVideoPlayer-compose"
 
 // Post-15.0.0: independent application, no demo keep rules or publication plugins.
 // 16.0.0: skip on JitPack so library-only builds do not configure/shrink test apps.
 if (!System.getenv("JITPACK")) {
+    include ":session-consumer"
+    project(":session-consumer").projectDir = file("tests/session-consumer")
     // 16.0.0: a task that changes output directories can remove its previous APK as stale.
     // Keep each isolated consumer's Gradle task identity stable across incremental builds.
     def consumer = providers.gradleProperty("gsyComposeSmoke").isPresent() ? ":r8-compose-smoke" :

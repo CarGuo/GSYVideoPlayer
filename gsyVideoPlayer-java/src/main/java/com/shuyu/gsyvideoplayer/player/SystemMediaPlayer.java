@@ -23,7 +23,7 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
     private float requestedSpeed = 1f;
     private float appliedSpeed = 1f;
     private boolean outputChanged, volumeChanged;
-    private Surface nextOutput;
+    private Surface requestedOutput;
     private float nextLeft, nextRight;
 
     SystemMediaPlayer() {
@@ -91,8 +91,7 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
         pendingSeek = -1;
         try {
             if (outputChanged) {
-                Surface output = nextOutput;
-                nextOutput = null;
+                Surface output = requestedOutput;
                 outputChanged = false;
                 setSurface(output != null && output.isValid() ? output : null);
             }
@@ -220,19 +219,24 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
         appliedSpeed = 1f;
         outputChanged = false;
         volumeChanged = false;
-        nextOutput = null;
+        requestedOutput = null;
         super.reset();
         bindPlatformListeners();
     }
+
+    // 17.0.0. Include pending requests so a release during prepare cannot
+    // resurrect an old window or displace a newer caller-owned output.
+    boolean hasOutput(Surface surface) { return requestedOutput == surface; }
 
     @Override public void setSurface(Surface output) {
         if (terminal()) return;
         if (preparing()) {
             outputChanged = true;
-            nextOutput = output;
+            requestedOutput = output;
             return;
         }
         super.setSurface(output);
+        requestedOutput = output;
         // #3649: some devices resume on setSurface despite an earlier pause or non-playing state.
         if (state != State.PLAYING && ready() && super.isPlaying()) super.pause();
     }
@@ -262,7 +266,7 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
         state = State.RELEASED;
         startPermission = null;
         manager = null;
-        nextOutput = null;
+        requestedOutput = null;
         super.release();
     }
 }

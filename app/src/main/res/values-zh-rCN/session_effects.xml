@@ -1,0 +1,39 @@
+<resources>
+    <string name="effects_title">视频滤镜、弹幕与广告</string>
+    <string name="effects_gl">滤镜</string>
+    <string name="effects_danmaku">弹幕</string>
+    <string name="effects_ads">广告</string>
+    <string name="effects_gl_hint">播放中可以切换着色器，也可以暂停后对比同一帧的效果。</string>
+    <string name="effects_gl_error">GPU 渲染失败，切换模式可恢复直出画面。</string>
+    <string name="effects_next_filter">切换滤镜</string>
+    <string name="effects_original">原图</string>
+    <string name="effects_mono">黑白</string>
+    <string name="effects_warm">暖色</string>
+    <string name="effects_negative">反色</string>
+    <string name="effects_pixelate">马赛克</string>
+    <string name="effects_contrast">高对比度</string>
+    <string name="effects_comment_hint">暂停或拖动进度条，查看弹幕如何跟随视频进度。新发的弹幕只在本机展示。</string>
+    <string name="effects_comment_input">输入弹幕</string>
+    <string name="effects_send">发送弹幕</string>
+    <string name="effects_ad_intro">前贴广告</string>
+    <string name="effects_ad_mid">中插广告</string>
+    <string name="effects_ad_countdown">%1$s · 剩余 %2$d 秒</string>
+    <string name="effects_ad_hint">正片播放到第 8 秒时插入第二段广告，广告结束后从中断位置继续播放。</string>
+    <string name="effects_ad_failed">广告加载失败，继续播放正片。</string>
+    <string name="effects_ad_done">广告已播完，回看时不会重复插播。</string>
+    <string name="effects_ad_replay">重播正片与广告</string>
+    <string name="effects_skip">跳过广告</string>
+    <string name="effects_skip_wait">%1$d 秒后可跳过</string>
+    <string-array name="effects_comments">
+        <item>开始啦！</item>
+        <item>这个景色好美</item>
+        <item>最喜欢这段了</item>
+        <item>再看一遍</item>
+        <item>试试暂停视频</item>
+        <item>弹幕也跟着停了</item>
+        <item>进度过半啦</item>
+        <item>拖动进度条可以回看</item>
+        <item>刚好赶上了</item>
+        <item>最后一个镜头</item>
+    </string-array>
+</resources>

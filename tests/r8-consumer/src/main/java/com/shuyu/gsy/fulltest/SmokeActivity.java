@@ -47,7 +47,42 @@ public final class SmokeActivity extends AppCompatActivity {
     private boolean done;
     private volatile IMediaPlayer initialized;
 
-    public static final class Engine extends IjkPlayerManager { public Engine() {} }
+    // 17.0.0. Sample on the engine's own looper. Reading the native handle
+    // from the UI thread can turn a delayed sample into a release race.
+    private int clockRounds, clockRound;
+    private long lastDiagnostic;
+    public static final class Engine extends IjkPlayerManager {
+        volatile long sampledAt, position;
+        volatile int samples, starts, pauses;
+        volatile boolean playing;
+        public Engine() {}
+        @Override public void start() { super.start(); starts++; }
+        @Override public void pause() { super.pause(); pauses++; }
+        @Override public long getCurrentPosition() {
+            long now = super.getCurrentPosition();
+            position = now;
+            sampledAt = SystemClock.elapsedRealtime();
+            samples++;
+            return now;
+        }
+        @Override public boolean isPlaying() {
+            playing = super.isPlaying();
+            return playing;
+        }
+    }
+
+    private void traceClock(long now, long viewPosition) {
+        GSYVideoManager manager = GSYVideoManager.instance();
+        if (!(manager.getPlayer() instanceof Engine)) return;
+        Engine driver = (Engine) manager.getPlayer();
+        Log.i(TAG, "clock round=" + clockRound + " age=" + (now - start)
+                + " state=" + host.getCurrentState() + " visible=" + host.isShown()
+                + " view=" + viewPosition + " manager=" + manager.getCurrentPosition()
+                + " native=" + driver.position + " nativePlaying=" + driver.playing
+                + " samples=" + driver.samples + " lag=" + (now - driver.sampledAt)
+                + " starts=" + driver.starts + " pauses=" + driver.pauses
+                + " prepared=" + (preparedAt != 0) + " frame=" + (firstFrameAt != 0));
+    }
     public static final class Cache extends ProxyCacheManager { public Cache() {} }
 
     public static final class Host extends StandardGSYVideoPlayer {
@@ -91,6 +126,17 @@ public final class SmokeActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Log.i(TAG, "BEGIN " + getIntent().getIntExtra("run", 0));
+        try {
+            android.content.pm.ActivityInfo info = getPackageManager().getActivityInfo(getComponentName(), 0);
+            if (!info.enabled || !info.exported || !"android.permission.DUMP".equals(info.permission)) {
+                fail("manifest");
+                return;
+            }
+        } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            fail("missing manifest entry");
+            return;
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
         setContentView(root);
@@ -112,6 +158,7 @@ public final class SmokeActivity extends AppCompatActivity {
                 return;
             }
             main.post(() -> {
+                clockRounds = Math.min(200, Math.max(0, getIntent().getIntExtra("ijkClockRounds", 0)));
                 url = file.getAbsolutePath();
                 next();
             });
@@ -120,6 +167,12 @@ public final class SmokeActivity extends AppCompatActivity {
 
     private void next() {
         if (done) return;
+        if (clockRounds > 0 && clockRound == clockRounds) {
+            done = true;
+            Log.i(TAG, "PASS IJK clocks " + clockRounds);
+            finish();
+            return;
+        }
         if (backend == 3) {
             done = true;
             Log.i(TAG, "PASS all");
@@ -155,9 +208,17 @@ public final class SmokeActivity extends AppCompatActivity {
     private void waitForPlayback() {
         if (done) return;
         long position = host.getCurrentPositionWhenPlaying();
+        long now = SystemClock.elapsedRealtime();
+        if (backend == 0 && (clockRounds > 0 || now - start > 1500) && now - lastDiagnostic >= 400) {
+            traceClock(now, position);
+            lastDiagnostic = now;
+        }
         if (preparedAt == 0 || position < 400 || firstFrameAt == 0) {
             if (SystemClock.elapsedRealtime() - start > 15000) {
-                fail("timeout prepared=" + preparedAt + " position=" + position + " frame=" + firstFrameAt);
+                GSYVideoManager manager = GSYVideoManager.instance();
+                fail("timeout prepared=" + preparedAt + " position=" + position + " frame=" + firstFrameAt
+                    + " state=" + host.getCurrentState() + " active=" + manager.isPlaying()
+                    + " clock=" + manager.getCurrentPosition() + " duration=" + manager.getDuration());
             } else main.postDelayed(this::waitForPlayback, 100);
             return;
         }
@@ -168,6 +229,19 @@ public final class SmokeActivity extends AppCompatActivity {
         }
         Log.i(TAG, "playing " + backend + " preparedMs=" + (preparedAt - start)
                 + " firstFrameMs=" + (firstFrameAt - start));
+        if (clockRounds > 0) {
+            traceClock(now, position);
+            if (!GSYVideoManager.instance().isPlaying() || position != GSYVideoManager.instance().getCurrentPosition()) {
+                fail("clock disagreement");
+                return;
+            }
+            clockRound++;
+            host.release();
+            GSYVideoManager.releaseAllVideos();
+            root.removeView(host);
+            main.postDelayed(this::next, 150);
+            return;
+        }
         host.onVideoPause();
         host.seekTo(1600);
         host.seekTo(3000);

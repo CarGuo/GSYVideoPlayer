@@ -14,7 +14,6 @@ import com.shuyu.gsyvideoplayer.cast.CastProvider;
 import com.shuyu.gsyvideoplayer.cast.CastSession;
 
 import org.jupnp.android.AndroidUpnpService;
-import org.jupnp.android.AndroidUpnpServiceImpl;
 import org.jupnp.model.message.header.STAllHeader;
 import org.jupnp.model.meta.Device;
 import org.jupnp.model.meta.RemoteDevice;
@@ -68,7 +67,7 @@ public class JupnpDlnaProvider implements CastProvider {
         Discovery discovery = new Discovery(app, listener);
         active = discovery;
         try {
-            discovery.bound = app.bindService(new Intent(app, AndroidUpnpServiceImpl.class),
+            discovery.bound = app.bindService(new Intent(app, JupnpDiscoveryService.class),
                     discovery, Context.BIND_AUTO_CREATE);
             if (!discovery.bound) notifyError(new IllegalStateException("Cannot bind UPnP service"));
         } catch (RuntimeException failure) {

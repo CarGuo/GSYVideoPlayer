@@ -1,6 +1,6 @@
 # Maven Central 发布快速开始
 
-> v16.0.0 使用双渠道发布配置。各渠道的任务和工作流见[双渠道发布说明](DUAL_CHANNEL_PUBLISH.md)。
+> 接入 17 源码见[模块依赖](DEPENDENCIES.md)。版本号由源码决定，提交、标签和实际发布是独立操作。各渠道任务与工作流见[双渠道发布说明](DUAL_CHANNEL_PUBLISH.md)。
 
 ## 1. 配置凭据与签名
 

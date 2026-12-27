@@ -6,13 +6,34 @@ import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.util.AtomicFile;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /** 16.0.0: shell-only, fixed read-only result file. No intents, media paths or headers recorded. */
 public final class LabResults extends ContentProvider {
     static File file(Context context) { return new File(context.getCacheDir(), "measurement.txt"); }
+    // 17.0.0. Log buffers can drop terminal results under load. Publish a complete
+    // marker on the test worker. The existing DUMP-only provider is read-only.
+    static void terminal(Context context, String test, int run, boolean passed) {
+        AtomicFile output = new AtomicFile(file(context));
+        FileOutputStream stream = null;
+        try {
+            stream = output.startWrite();
+            String result = test + " " + run + (passed ? " PASS" : " FAIL");
+            stream.write(result.getBytes(StandardCharsets.US_ASCII));
+            output.finishWrite(stream);
+        } catch (IOException problem) {
+            if (stream != null) output.failWrite(stream);
+            Log.e("GSYDeviceTest", "Unable to persist test result", problem);
+        }
+    }
+
     @Override public boolean onCreate() { return true; }
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode) || !"/last".equals(uri.getPath()) || getContext() == null) {

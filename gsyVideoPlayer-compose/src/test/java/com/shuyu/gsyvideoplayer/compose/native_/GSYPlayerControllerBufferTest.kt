@@ -7,8 +7,6 @@ class GSYPlayerControllerBufferTest {
 
     @Test
     fun exoPollingBufferUsedWhenHostBufferPointIsZero() {
-        // Issue #4261: Exo2PlayerManager + ExoPlayerCacheManager never fires onBufferingUpdate,
-        // so hostBufferPoint stays 0 while managerBufferedPercentage reports 0..100.
         assertEquals(
             42,
             resolveBufferPercent(
@@ -57,8 +55,6 @@ class GSYPlayerControllerBufferTest {
 
     @Test
     fun ijkCallbackBufferUsedWhenManagerReturnsNegativeOne() {
-        // IjkPlayerManager / SystemPlayerManager return -1 from getBufferedPercentage()
-        // and update hostBufferPoint via onBufferingUpdate.
         assertEquals(
             55,
             resolveBufferPercent(

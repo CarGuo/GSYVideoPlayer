@@ -1,26 +1,34 @@
 package com.shuyu.gsyvideoplayer.compose.native_
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import com.shuyu.gsyvideoplayer.compose.common.LifecycleEffect
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine
+import com.shuyu.gsyvideoplayer.GSYVideoManager
 
-/**
- * 创建/记忆一个 Compose 原生模式控制器。
- *
- * @param url            可空。若提供则等同于调用 controller.setUp(url)
- * @param cacheWithPlay  是否边播边存
- * @param title          视频标题
- * @param autoPlay       attach 完成后是否自动 startPlayLogic
- * @param autoPauseResume 是否在宿主 ON_PAUSE 时暂停绑定的播放。默认 `true`，
- *                       ON_RESUME 仅恢复因宿主进入后台而暂停的播放。
- *                       少数业务（如悬浮窗 / PiP / 自定义后台播放）需要保持后台播放，可显式传 `false`。
- */
+// 17.0.0. Only the original no-factory overload participates in the shared manager contract.
+internal val configuredFactory = PlaybackEngine.Factory { context ->
+    GSYVideoManager.instance().createPlaybackEngine(context)
+}
+
+/** Keep the original JVM entry point including the Compose default-argument mask. */
 @Composable
 fun rememberGSYPlayerController(
     url: String? = null,
@@ -28,20 +36,23 @@ fun rememberGSYPlayerController(
     title: String = "",
     autoPlay: Boolean = false,
     autoPauseResume: Boolean = true,
+): GSYPlayerController = rememberGSYPlayerController(
+    url, cacheWithPlay, title, autoPlay, autoPauseResume, configuredFactory,
+)
+
+/** 17.0.0. Supply a stable factory to choose any engine without changing process defaults. */
+@Composable
+fun rememberGSYPlayerController(
+    url: String? = null,
+    cacheWithPlay: Boolean = false,
+    title: String = "",
+    autoPlay: Boolean = false,
+    autoPauseResume: Boolean = true,
+    factory: PlaybackEngine.Factory,
 ): GSYPlayerController {
-    val controller = remember { GSYPlayerController() }
-    if (url != null) {
-        // 关键约束：不能在 remember 的 calculation lambda 里执行 controller.setUp(...)，
-        // 那是把"副作用"放在了"读 state"的位置——重组期会被多次调用，
-        // 也无法保证只在 key 变化时触发一次。改用 LaunchedEffect：
-        //   - key 变化时取消上一次协程并重新执行
-        //   - 离开 composition 时自动清理
-        //   - 在主线程的协程作用域内执行，避免 race
-        LaunchedEffect(controller, url, cacheWithPlay, title, autoPlay) {
-            controller.setUp(url, cacheWithPlay, title, autoPlay)
-        }
-    }
-    if (autoPauseResume) {
+    val context = LocalContext.current.applicationContext
+    val controller = remember(context, factory) { GSYPlayerController(context, factory) }
+    if (autoPauseResume) key(controller) {
         LifecycleEffect { event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> controller.onHostPause()
@@ -50,28 +61,48 @@ fun rememberGSYPlayerController(
             }
         }
     }
-    DisposableEffect(controller) {
-        onDispose { controller.dispose() }
+    DisposableEffect(controller) { onDispose { controller.dispose() } }
+    LaunchedEffect(controller, url, cacheWithPlay, title, autoPlay) {
+        if (url != null) controller.setUp(url, cacheWithPlay, title, autoPlay)
     }
     return controller
 }
 
-/**
- * 渲染层：仅承载视频画面，不绘制任何控制 UI。
- * 用户可在它之上叠加任意 Compose 控制层。
- */
+/** A recomposition can move the video output. Only the current host may disconnect it. */
 @Composable
-fun GSYPlayerSurface(
-    controller: GSYPlayerController,
-    modifier: Modifier = Modifier,
-) {
+fun GSYPlayerSurface(controller: GSYPlayerController, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val activity = remember(context) {
+        generateSequence<Context>(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()
+    }
+    if (controller.isFullscreen && activity != null) {
+        Dialog(
+            onDismissRequest = { controller.exitFullscreen(activity) },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(controller, window) {
+                val actionBar = activity.actionBar?.takeIf { controller.hideActionBar && it.isShowing }
+                actionBar?.hide()
+                if (controller.hideStatusBar) window?.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+                onDispose { if (!activity.isDestroyed) actionBar?.show() }
+            }
+            Box(Modifier.fillMaxSize()) {
+                VideoHost(controller, Modifier.matchParentSize())
+                GSYDefaultControls(controller, Modifier.matchParentSize())
+            }
+        }
+    } else VideoHost(controller, modifier)
+}
+
+@Composable
+private fun VideoHost(controller: GSYPlayerController, modifier: Modifier) {
     key(controller) {
         AndroidView(
             modifier = modifier,
-            factory = { ctx -> GSYComposeHostPlayer(ctx).also(controller::attachHost) },
-            onRelease = { player ->
-                if (controller.host === player) controller.detachHost()
-            },
+            factory = { context -> GSYComposeHostPlayer(context).also(controller::attachHost) },
+            onRelease = { if (controller.host === it) controller.detachHost() },
         )
     }
 }

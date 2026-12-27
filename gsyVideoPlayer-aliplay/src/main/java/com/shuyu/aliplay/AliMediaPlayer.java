@@ -14,11 +14,11 @@ import android.view.SurfaceHolder;
 import androidx.annotation.Size;
 
 import com.aliyun.player.AliPlayer;
-import com.aliyun.player.AliPlayerFactory;
-import com.aliyun.player.IPlayer;
-import com.aliyun.player.nativeclass.PlayerConfig;
-import com.aliyun.player.bean.InfoBean;
-import com.aliyun.player.bean.InfoCode;
+import com.shuyu.gsyvideoplayer.ali.AliPlaybackEngine;
+import com.shuyu.gsyvideoplayer.ali.AliPlaybackException;
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
+import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.core.TrackSelection;
 import com.aliyun.player.source.UrlSource;
 
 import java.io.FileDescriptor;
@@ -38,495 +38,220 @@ import tv.danmaku.ijk.media.player.misc.ITrackInfo;
  */
 public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Controlled {
 
-    private String TAG = AliMediaPlayer.class.getSimpleName();
-
+    // 17.0.0. Explicit IMediaPlayer requests own a single SDK engine. The vendor
+    // handle is borrowed for clients compiled against the protected field.
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private AliPlaybackEngine engine;
+    private WithVolume volumeManager;
+    private PlaybackStartGuard.Permission startPermission;
+    private boolean pendingStart, released;
+    private float volume = 1f, speed = 1f;
+    private int code;
+    private Throwable failure;
+    private String trace;
+    private SurfaceHolder display;
+    private boolean screenOn;
     protected Context mAppContext;
     protected Surface mSurface;
     protected AliPlayer mInternalPlayer;
     protected Map<String, String> mHeaders = new HashMap<>();
     protected String mDataSource;
     protected UrlSource mMediaSource;
-    protected int mVideoWidth;
-    protected int mVideoHeight;
-
-    //原视频的buffered
-    private long mVideoBufferedPosition = 0;
-    //原视频的currentPosition
-    private long mCurrentPosition = 0;
-
-    public AliMediaPlayer(Context context) {
-        mAppContext = context.getApplicationContext();
-    }
-
-    @Override
-    public void setDisplay(SurfaceHolder sh) {
-        if (sh == null)
-            setSurface(null);
-        else
-            setSurface(sh.getSurface());
-    }
-
-    @Override
-    public void setSurface(Surface surface) {
-        mSurface = surface != null && surface.isValid() ? surface : null;
-        if (mInternalPlayer != null) mInternalPlayer.setSurface(mSurface);
-    }
-
-    @Override
-    public void setDataSource(Context context, Uri uri, Map<String, String> headers) throws IOException, IllegalArgumentException, SecurityException, IllegalStateException {
-        // Post-15.0.0: preserve the map shared with the source factory, never reuse old headers.
-        Map<String, String> snapshot = headers == null ? null : new HashMap<>(headers);
-        mHeaders.clear();
-        if (snapshot != null) mHeaders.putAll(snapshot);
-        mDataSource = uri.toString();
-        UrlSource urlSource = new UrlSource();
-        urlSource.setUri(uri.toString());//播放地址，可以是第三方点播地址，或阿里云直播服务中的拉流地址。
-        mMediaSource = urlSource;
-    }
-
-    @Override
-    public void setDataSource(String path) throws IOException, IllegalArgumentException, SecurityException, IllegalStateException {
-        setDataSource(mAppContext, Uri.parse(path));
-    }
-
-    @Override
-    public void setDataSource(Context context, Uri uri) throws IOException, IllegalArgumentException, SecurityException, IllegalStateException {
-        setDataSource(context, uri, null);
-    }
-
-
-    @Override
-    public void setDataSource(FileDescriptor fd) throws IOException, IllegalArgumentException, IllegalStateException {
-        throw new UnsupportedOperationException("no support");
-    }
-
-
-    @Override
-    public String getDataSource() {
-        return mDataSource;
-    }
-
-    @Override
-    public void prepareAsync() throws IllegalStateException {
-        if (mInternalPlayer != null || pendingPrepare != null)
-            throw new IllegalStateException("can't prepare a prepared player");
-        prepareAsyncInternal();
-
-        isWaitOnSeekComplete = false;
-    }
-
-    private PlaybackStartGuard.Permission startPermission;
-    private boolean pendingStart;
-
-    void bindStartPermission(PlaybackStartGuard.Permission permission) {
-        startPermission = permission;
-    }
-
-    @Override
-    public void start() throws IllegalStateException {
-        if (mInternalPlayer == null || isPreparing) {
-            pendingStart = true;
-            return;
-        }
-        mInternalPlayer.start();
-    }
-
-    @Override
-    public void stop() throws IllegalStateException {
-        pendingStart = false;
-        cancelPreparation();
-        isWaitOnSeekComplete = false;
-        if (mInternalPlayer == null)
-            return;
-        mInternalPlayer.stop();
-    }
-
-    @Override
-    public void pause() throws IllegalStateException {
-        pendingStart = false;
-        if (mInternalPlayer == null)
-            return;
-        mInternalPlayer.pause();
-    }
-
-    @Override
-    public void setScreenOnWhilePlaying(boolean screenOn) {
-
-    }
-
-    @Override
-    public int getVideoWidth() {
-        return mVideoWidth;
-    }
-
-    @Override
-    public int getVideoHeight() {
-        return mVideoHeight;
-    }
-
-    @Override
-    public boolean isPlaying() {
-        if (mInternalPlayer == null) {
-            return false;
-        }
-
-        return mPlayState == IPlayer.started;
-    }
-
-    /**
-     * 是否等待Seek完成
-     */
-    private boolean isWaitOnSeekComplete = false;
-
-    @Override
-    public void seekTo(long msec) throws IllegalStateException {
-        if (mInternalPlayer == null) {
-            // 16.0.0: 让 Manager 结算当前定位，不能静默留下无法完成的等待。
-            throw new IllegalStateException("AliPlayer is not initialized");
-        }
-
-        if (msec < 0) {
-            notifyOnSeekComplete();
-            return;
-        }
-        long duration = getDuration();
-        if (duration > 0 && msec > duration) {
-            msec = duration;
-        }
-
-        isWaitOnSeekComplete = true;
-        long previous = mCurrentPosition;
-        mCurrentPosition = msec;
-        try {
-            mInternalPlayer.seekTo(msec);
-        } catch (RuntimeException failure) {
-            isWaitOnSeekComplete = false;
-            mCurrentPosition = previous;
-            throw new IllegalStateException("AliPlayer rejected seek", failure);
-        }
-    }
-
-    @Override
-    public long getCurrentPosition() {
-        if (mInternalPlayer == null)
-            return 0;
-        return mCurrentPosition;
-    }
-
-    @Override
-    public long getDuration() {
-        if (mInternalPlayer == null)
-            return 0;
-        return mInternalPlayer.getDuration();
-    }
-
-    @Override
-    public int getVideoSarNum() {
-        return 1;
-    }
-
-    @Override
-    public int getVideoSarDen() {
-        return 1;
-    }
-
-    @Override
-    public void reset() {
-        pendingStart = false;
-        startPermission = null;
-        cancelPreparation();
-        AliPlayer previous = mInternalPlayer;
-        mInternalPlayer = null;
-        if (previous != null) previous.release();
-        mMediaSource = null;
-        mHeaders.clear();
-        mCurrentPosition = mVideoBufferedPosition = 0;
-        netSpeedLong = 0;
-        isPreparing = true;
-        isWaitOnSeekComplete = false;
-        mSurface = null;
-        mDataSource = null;
-        mVideoWidth = 0;
-        mVideoHeight = 0;
-        mPlayState = IPlayer.unknow;
-    }
-
-    @Override
-    public void release() {
-        reset();
-    }
-
-    private WithVolume volumeManager;
-
-    @Override
-    public void setVolumeManager(WithVolume manager) {
-        volumeManager = manager;
-    }
-
-    @Override
-    public void setVolume(float leftVolume, float rightVolume) {
-        if (volumeManager != null) volumeManager.onPlayerVolume(this, leftVolume, rightVolume);
-        else setOutputVolume(leftVolume, rightVolume);
-    }
-
-    @Override
-    public void setOutputVolume(float leftVolume, float rightVolume) {
-        requestedVolume = (leftVolume + rightVolume) / 2;
-        if (mInternalPlayer != null) mInternalPlayer.setVolume(requestedVolume);
-    }
-
+    protected int mVideoWidth, mVideoHeight;
     protected int audioSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE;
+    protected boolean isPreparing = true, isLooping, isPreview;
 
-    @Override
-    public int getAudioSessionId() {
-        return audioSessionId;
+    public AliMediaPlayer(Context context) { mAppContext = context.getApplicationContext(); }
+
+    @Override public void setDisplay(SurfaceHolder holder) {
+        if (display != null && display != holder) display.setKeepScreenOn(false);
+        display = holder;
+        if (holder != null) holder.setKeepScreenOn(screenOn);
+        setSurface(holder == null ? null : holder.getSurface());
     }
-
-    @Override
-    public MediaInfo getMediaInfo() {
-        return null;
+    @Override public void setSurface(Surface value) {
+        mSurface = value != null && value.isValid() ? value : null;
+        if (engine != null) engine.setSurface(mSurface);
     }
-
-    @Override
-    public void setLogEnabled(boolean enable) {
-
+    @Override public void setDataSource(Context context, Uri uri, Map<String, String> headers) throws IOException {
+        if (engine != null) throw new IllegalStateException("Reset the session before changing source");
+        mHeaders = headers == null ? new HashMap<>() : new HashMap<>(headers);
+        mDataSource = uri.toString();
+        mMediaSource = new UrlSource();
+        mMediaSource.setUri(mDataSource);
     }
-
-    @Override
-    public boolean isPlayable() {
-        return false;
+    @Override public void setDataSource(String path) throws IOException { setDataSource(mAppContext, Uri.parse(path)); }
+    @Override public void setDataSource(Context context, Uri uri) throws IOException { setDataSource(context, uri, null); }
+    @Override public void setDataSource(FileDescriptor fd) throws IOException {
+        throw new UnsupportedOperationException("Use a content Uri for AliPlayer");
     }
-
-    @Override
-    public void setAudioStreamType(int streamtype) {
-
+    @Override public String getDataSource() { return mDataSource; }
+    public void setDeviceId(String id) { trace = id; }
+    void bindStartPermission(PlaybackStartGuard.Permission value) { startPermission = value; }
+    @Override public void prepareAsync() {
+        if (released || engine != null) throw new IllegalStateException("Session already prepared or released");
+        prepareAsyncInternal();
     }
-
-    @Override
-    public void setKeepInBackground(boolean keepInBackground) {
-
-    }
-
-    @Override
-    public void setWakeMode(Context context, int mode) {
-
-    }
-
-    protected boolean isLooping = false;
-
-    @Override
-    public void setLooping(boolean looping) {
-        isLooping = looping;
-        if (mInternalPlayer != null) mInternalPlayer.setLoop(looping);
-    }
-
-    @Override
-    public boolean isLooping() {
-        return isLooping;
-    }
-
-    @Override
-    public ITrackInfo[] getTrackInfo() {
-        return new ITrackInfo[0];
-    }
-
-
-    private String deviceId;
-
-    public void setDeviceId(String deviceId) {
-        this.deviceId = deviceId;
-    }
-
-
-    // Post-15.0.0: queued creation and all SDK callbacks are scoped to one player.
-    private Handler prepareHandler;
-    private Runnable pendingPrepare;
-    private float requestedVolume = 1f;
-    private float requestedSpeed = 1f;
-    private Throwable prepareFailure;
-    private int lastErrorCode;
-
-    public Throwable getPrepareFailure() { return prepareFailure; }
-    public int getLastErrorCode() { return lastErrorCode; }
-
-    private void cancelPreparation() {
-        if (pendingPrepare != null) prepareHandler.removeCallbacks(pendingPrepare);
-        pendingPrepare = null;
-        prepareHandler = null;
-    }
-
     protected void prepareAsyncInternal() {
-        Looper looper = Looper.myLooper();
-        prepareHandler = new Handler(looper == null ? Looper.getMainLooper() : looper);
-        pendingPrepare = new Runnable() {
-            @Override public void run() {
-                if (pendingPrepare != this) return;
-                cancelPreparation();
-                prepareFailure = null;
-                lastErrorCode = 0;
-                try {
-                    if (mMediaSource == null) throw new IllegalStateException("Missing media source");
-                    AliPlayer player = AliPlayerFactory.createAliPlayer(mAppContext);
-                    mInternalPlayer = player;
-                    if (mSurface != null && mSurface.isValid()) player.setSurface(mSurface);
-                    if (deviceId != null && !deviceId.isEmpty()) player.setTraceId(deviceId);
-                    if (!mHeaders.isEmpty()) {
-                        PlayerConfig config = player.getConfig();
-                        if (config != null) {
-                            String[] headers = new String[mHeaders.size()];
-                            int i = 0;
-                            for (Map.Entry<String, String> entry : mHeaders.entrySet()) {
-                                headers[i++] = entry.getKey() + ":" + entry.getValue();
-                            }
-                            config.setCustomHeaders(headers);
-                            player.setConfig(config);
-                        }
-                    }
-                    attachListeners(player);
-                    player.setLoop(isLooping);
-                    player.setVolume(requestedVolume);
-                    player.setSpeed(requestedSpeed);
-                    player.setDataSource(mMediaSource);
-                    player.prepare();
-                } catch (RuntimeException | LinkageError failure) {
-                    prepareFailure = failure;
-                    release();
-                    notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
-                }
-            }
-        };
-        if (!prepareHandler.post(pendingPrepare)) {
-            cancelPreparation();
-            throw new IllegalStateException("Player looper has stopped");
-        }
-    }
-
-    protected boolean isPreview = false;
-
-    /**
-     * 是否需要带上header
-     * setDataSource之前生效
-     */
-    public void setPreview(boolean preview) {
-        isPreview = preview;
-    }
-
-    public boolean isPreview() {
-        return isPreview;
-    }
-
-
-    /**
-     * 倍速播放
-     *
-     * @param speed 倍速播放，默认为1
-     */
-    public void setSpeed(@Size(min = 0) float speed) {
-        if (!GSYModel.isValidSpeed(speed)) return;
-        requestedSpeed = speed;
-        if (mInternalPlayer != null) {
-            mInternalPlayer.setSpeed(speed);
-        }
-    }
-
-    public float getSpeed() {
-        return mInternalPlayer == null ? requestedSpeed : mInternalPlayer.getSpeed();
-    }
-
-    public int getBufferedPercentage() {
-        if (mInternalPlayer == null) {
-            return 0;
-        }
-        int percent = 0;
-        if (getDuration() > 0) {
-            percent = (int) ((float) mVideoBufferedPosition / getDuration() * 100f);
-        }
-        //Log.e(TAG, "getBufferedPercentage percent = " + percent + " mVideoBufferedPosition = " + mVideoBufferedPosition + " getDuration = " + getDuration());
-        return percent;
-    }
-
-
-    protected boolean isPreparing = true;
-
-    private void attachListeners(final AliPlayer player) {
-        player.setOnPreparedListener(() -> {
-            if (mInternalPlayer == player && isPreparing) {
+        if (mMediaSource == null) throw new IllegalStateException("Missing media source");
+        final PlaybackItem item = new PlaybackItem.Builder("ali", mMediaSource.getUri()).headers(mHeaders)
+            .looping(isLooping).build();
+        final String traceId = trace;
+        final String path = mMediaSource.getCacheFilePath();
+        final long size = mMediaSource.getOriginSize();
+        code = 0;
+        failure = null;
+        isPreparing = true;
+        final Object attempt = new Object();
+        active = attempt;
+        engine = AliPlaybackEngine.configured(mAppContext, (player, source) -> {
+            if (traceId != null && !traceId.isEmpty()) player.setTraceId(traceId);
+            if (path != null) source.setCacheFilePath(path);
+            if (size > 0) source.setOriginSize(size);
+            main.post(() -> {
+                if (active == attempt) mInternalPlayer = player;
+            });
+        });
+        engine.setListener(new PlaybackEngine.Listener() {
+            @Override public void onReady(PlaybackItem request) {
                 isPreparing = false;
-                boolean startNow = pendingStart;
-                pendingStart = false;
-                if (startNow && (startPermission == null || startPermission.allowed())) {
-                    player.start();
-                }
+                if (pendingStart) start();
                 notifyOnPrepared();
             }
-        });
-        player.setOnRenderingStartListener(() -> {
-            if (mInternalPlayer == player) notifyOnInfo(IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
-        });
-        player.setOnErrorListener(error -> {
-            if (mInternalPlayer != player) return;
-            isWaitOnSeekComplete = false;
-            lastErrorCode = error == null || error.getCode() == null
-                    ? IMediaPlayer.MEDIA_ERROR_UNKNOWN : error.getCode().getValue();
-            notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, lastErrorCode);
-        });
-        player.setOnInfoListener(info -> {
-            if (mInternalPlayer == player) sourceVideoPlayerInfo(info);
-        });
-        player.setOnLoadingStatusListener(new IPlayer.OnLoadingStatusListener() {
-            @Override public void onLoadingBegin() {
-                if (mInternalPlayer == player) notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_START, 0);
+            @Override public void onSeekComplete(PlaybackItem request) { notifyOnSeekComplete(); }
+            @Override public void onSeekRejected(PlaybackItem request, Throwable rejected) {
+                failure = rejected;
+                notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNSUPPORTED);
             }
-            @Override public void onLoadingProgress(int percent, float netSpeed) {}
-            @Override public void onLoadingEnd() {
-                if (mInternalPlayer == player) notifyOnInfo(IMediaPlayer.MEDIA_INFO_BUFFERING_END, 0);
+            @Override public void onFirstFrame(PlaybackItem request) {
+                notifyOnInfo(IMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+            }
+            @Override public void onVideoSizeChanged(PlaybackItem request, int width, int height) {
+                mVideoWidth = width;
+                mVideoHeight = height;
+                notifyOnVideoSizeChanged(width, height, 1, 1);
+            }
+            @Override public void onEnded(PlaybackItem request) { notifyOnCompletion(); }
+            @Override public void onBuffering(PlaybackItem request, boolean active) {
+                notifyOnInfo(active ? IMediaPlayer.MEDIA_INFO_BUFFERING_START
+                    : IMediaPlayer.MEDIA_INFO_BUFFERING_END, getBufferedPercentage());
+            }
+            @Override public void onError(PlaybackItem request, Throwable error, boolean preload) {
+                failure = error;
+                code = error instanceof AliPlaybackException
+                    ? ((AliPlaybackException) error).getCode() : IMediaPlayer.MEDIA_ERROR_UNKNOWN;
+                mInternalPlayer = null;
+                active = null;
+                notifyOnError(IMediaPlayer.MEDIA_ERROR_UNKNOWN, code);
             }
         });
-        player.setOnStateChangedListener(state -> {
-            if (mInternalPlayer == player) mPlayState = state;
-        });
-        player.setOnCompletionListener(() -> {
-            if (mInternalPlayer == player) notifyOnCompletion();
-        });
-        player.setOnVideoSizeChangedListener((width, height) -> {
-            if (mInternalPlayer != player) return;
-            mVideoWidth = width;
-            mVideoHeight = height;
-            notifyOnVideoSizeChanged(width, height, 1, 1);
-        });
-        player.setOnSeekCompleteListener(() -> {
-            if (mInternalPlayer != player || !isWaitOnSeekComplete) return;
-            isWaitOnSeekComplete = false;
-            notifyOnSeekComplete();
-        });
+        if (mSurface != null && mSurface.isValid()) engine.setSurface(mSurface);
+        engine.setVolume(volume, volume);
+        engine.setSpeed(speed);
+        engine.select(item, 0, false);
     }
-
-    private long netSpeedLong = 0;
-
-    /**
-     * 原视频Info
-     */
-    private void sourceVideoPlayerInfo(InfoBean infoBean) {
-        if (isWaitOnSeekComplete) {
-            return;
+    private Object active;
+    @Override public void start() {
+        pendingStart = engine == null || isPreparing;
+        if (!pendingStart) engine.setPlayWhenReady(startPermission == null || startPermission.allowed());
+    }
+    @Override public void pause() {
+        pendingStart = false;
+        if (engine != null) engine.setPlayWhenReady(false);
+    }
+    @Override public void stop() {
+        active = null;
+        pendingStart = false;
+        if (engine != null) engine.release();
+        engine = null;
+        mInternalPlayer = null;
+        isPreparing = true;
+    }
+    @Override public void reset() {
+        stop();
+        startPermission = null;
+        mHeaders.clear();
+        mMediaSource = null;
+        mDataSource = null;
+        mVideoHeight = mVideoWidth = 0;
+        setDisplay(null);
+    }
+    @Override public void release() {
+        released = true;
+        reset();
+        volumeManager = null;
+    }
+    public Throwable getPrepareFailure() { return failure; }
+    public int getLastErrorCode() { return code; }
+    @Override public int getVideoWidth() { return mVideoWidth; }
+    @Override public int getVideoHeight() { return mVideoHeight; }
+    @Override public boolean isPlaying() { return engine != null && engine.isPlaying(); }
+    @Override public void seekTo(long ms) {
+        if (engine == null) throw new IllegalStateException("Missing session");
+        long duration = engine.getDuration();
+        engine.seekTo(Math.max(0, duration > 0 ? Math.min(ms, duration) : ms));
+    }
+    @Override public long getCurrentPosition() { return engine != null ? engine.getCurrentPosition() : 0L; }
+    @Override public long getDuration() { return engine != null ? engine.getDuration() : 0L; }
+    @Override public int getVideoSarNum() { return 1; }
+    @Override public int getVideoSarDen() { return 1; }
+    @Override public void setVolumeManager(WithVolume manager) { volumeManager = manager; }
+    @Override public void setVolume(float left, float right) {
+        if (volumeManager != null) volumeManager.onPlayerVolume(this, left, right);
+        else setOutputVolume(left, right);
+    }
+    @Override public void setOutputVolume(float left, float right) {
+        volume = (left + right) / 2f;
+        if (engine != null) engine.setVolume(left, right);
+    }
+    @Override public int getAudioSessionId() { return audioSessionId; }
+    @Override public MediaInfo getMediaInfo() {
+        MediaInfo info = new MediaInfo();
+        info.mMediaPlayerName = "AliPlayer";
+        return info;
+    }
+    @Override public void setScreenOnWhilePlaying(boolean value) {
+        screenOn = value;
+        if (display != null) display.setKeepScreenOn(value);
+    }
+    @Override public void setLogEnabled(boolean value) { /* vendor logging is process-wide */ }
+    @Override public boolean isPlayable() { return !released; }
+    @Override public void setAudioStreamType(int value) { /* managed by the SDK */ }
+    @Override public void setKeepInBackground(boolean value) { /* controlled by the session owner */ }
+    @Override public void setWakeMode(Context context, int mode) { setScreenOnWhilePlaying(mode != 0); }
+    @Override public void setLooping(boolean value) {
+        isLooping = value;
+        if (engine != null) engine.setLooping(value);
+    }
+    @Override public boolean isLooping() { return isLooping; }
+    @Override public ITrackInfo[] getTrackInfo() {
+        if (engine == null) return new ITrackInfo[0];
+        java.util.List<TrackSelection.Track> tracks = engine.tracks();
+        ITrackInfo[] result = new ITrackInfo[tracks.size()];
+        for (int i = 0; i < tracks.size(); i++) {
+            TrackSelection.Track track = tracks.get(i);
+            tv.danmaku.ijk.media.player.IjkMediaMeta.IjkStreamMeta metadata =
+                new tv.danmaku.ijk.media.player.IjkMediaMeta.IjkStreamMeta(i);
+            metadata.mMeta = new android.os.Bundle();
+            metadata.mLanguage = track.language;
+            metadata.mCodecLongName = track.label;
+            tv.danmaku.ijk.media.player.misc.IjkTrackInfo info = new tv.danmaku.ijk.media.player.misc.IjkTrackInfo(metadata);
+            info.setTrackType(track.type == TrackSelection.AUDIO ? ITrackInfo.MEDIA_TRACK_TYPE_AUDIO
+                : track.type == TrackSelection.VIDEO ? ITrackInfo.MEDIA_TRACK_TYPE_VIDEO : ITrackInfo.MEDIA_TRACK_TYPE_SUBTITLE);
+            result[i] = info;
         }
-        if (infoBean.getCode() == InfoCode.CurrentDownloadSpeed) {
-            // Aliyun InfoCode.CurrentDownloadSpeed is reported in bits/s (bps); normalize to B/s.
-            netSpeedLong = Math.max(0L, infoBean.getExtraValue()) / 8L;
-            //Log.e(TAG, "sourceVideoPlayerInfo CurrentDownloadSpeed = " + netSpeedLong);
-        } else if (infoBean.getCode() == InfoCode.BufferedPosition) {
-            //更新bufferedPosition
-            mVideoBufferedPosition = infoBean.getExtraValue();
-        } else if (infoBean.getCode() == InfoCode.CurrentPosition) {
-            //更新currentPosition
-            mCurrentPosition = infoBean.getExtraValue();
-        }
+        return result;
     }
-
-    public long getNetSpeed() {
-        return netSpeedLong;
+    public void setPreview(boolean preview) { isPreview = preview; }
+    public boolean isPreview() { return isPreview; }
+    public void setSpeed(@Size(min = 0) float value) {
+        if (!GSYModel.isValidSpeed(value)) return;
+        if (engine != null) engine.setSpeed(value);
+        speed = value;
     }
-
-
-    private int mPlayState = IPlayer.unknow;
+    public float getSpeed() { return speed; }
+    public int getBufferedPercentage() {
+        return engine == null ? 0 : Math.max(0, engine.getBufferedPercentage());
+    }
+    public long getNetSpeed() { return engine == null ? 0L : engine.getNetSpeed(); }
 }

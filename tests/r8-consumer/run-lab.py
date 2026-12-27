@@ -7,18 +7,19 @@ import time
 import secrets
 
 PACKAGE = "com.shuyu.gsy.fulltest"
+ADB = ["adb"]
 
 
 def shell(*cmd):
-    return subprocess.check_output(["adb", "shell", *cmd], text=True, timeout=20).strip()
+    return subprocess.check_output([*ADB, "shell", *cmd], text=True, timeout=20).strip()
 
 
-def run(mode, engine, count, seconds, cold=False, video_only=False, http_hook=False, loop_on_error=False):
+def run(mode, engine, count, seconds, cold=False, video_only=False, http_hook=False, loop_on_error=False, package=PACKAGE):
     if cold:
-        shell("am", "force-stop", PACKAGE)
+        shell("am", "force-stop", package)
     marker = secrets.randbelow(2000000000) + 1
     timeout = {"bench": 15 + 10 * count, "switch": seconds + 70, "loop": seconds + 60}.get(mode, 80)
-    launch = shell("am", "start", "-W", "-n", PACKAGE + "/.LabActivity",
+    launch = shell("am", "start", "-W", "-n", package + "/" + PACKAGE + ".LabActivity",
                    "--es", "mode", mode, "--ei", "engine", str(engine),
                    "--ei", "run", str(marker), "--ei", "count", str(count),
                    "--ei", "seconds", str(seconds), "--ez", "videoOnly", str(video_only).lower(),
@@ -37,10 +38,10 @@ def run(mode, engine, count, seconds, cold=False, video_only=False, http_hook=Fa
         time.sleep(15 if mode in ("loop", "switch") and seconds >= 120 else 2)
         if time.monotonic() - heartbeat > 80:
             raise RuntimeError("No heartbeat from playback")
-        running = shell("pidof", PACKAGE).split()
+        running = shell("pidof", package).split()
         if not running or (pid is not None and pid not in running):
             raise RuntimeError("Playback process exited")
-        content = shell("content", "read", "--uri", "content://com.shuyu.gsy.fulltest.results/last")
+        content = shell("content", "read", "--uri", f"content://{package}.results/last")
         lines = [s for s in content.splitlines() if s.startswith(str(marker) + " ")]
         if lines[:len(seen)] != seen:
             raise RuntimeError("The measurement was replaced")
@@ -67,7 +68,7 @@ def run(mode, engine, count, seconds, cold=False, video_only=False, http_hook=Fa
             if event.startswith("FAIL "):
                 raise RuntimeError(event)
             if event.startswith("PASS all"):
-                if line != lines[-1] or pid not in shell("pidof", PACKAGE).split():
+                if line != lines[-1] or pid not in shell("pidof", package).split():
                     raise RuntimeError("Invalid terminal result")
                 if mode == "bench" and total != count:
                     raise RuntimeError(f"Only {total}/{count} samples received")
@@ -78,6 +79,8 @@ def run(mode, engine, count, seconds, cold=False, video_only=False, http_hook=Fa
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
+    cli.add_argument("--serial", help="Choose one authorized test device, or use ANDROID_SERIAL")
+    cli.add_argument("--package", default=PACKAGE, help="Installed lab application ID")
     cli.add_argument("mode", choices=["bench", "switch", "loop", "slow", "broken", "hls", "dash", "rtsp", "redirect"])
     cli.add_argument("--engine", type=int, choices=[0, 1, 2], default=0)
     cli.add_argument("--seconds", type=int, default=120)
@@ -87,6 +90,11 @@ if __name__ == "__main__":
     cli.add_argument("--http-hook", action="store_true", help="Use the IJK HTTP retry hook for progressive MP4")
     cli.add_argument("--loop-on-error", action="store_true", help="Check that a broken IJK stream cannot restart as normal EOF")
     args = cli.parse_args()
+    if not re.fullmatch(r"com\.shuyu\.gsy\.fulltest(?:\.[A-Za-z]\w*)*", args.package, re.ASCII):
+        cli.error("Expected the test application ID, optionally followed by a test suffix")
+    if args.serial:
+        ADB += ["-s", args.serial]
+    del args.serial
     if args.loop_on_error and (args.engine != 0 or args.mode != "broken"):
         cli.error("--loop-on-error requires broken mode with IJK")
     if args.http_hook and (args.engine != 0 or args.mode not in ("slow", "broken")):

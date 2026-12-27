@@ -14,7 +14,7 @@ buildscript {
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 
-def localGSY = providers.gradleProperty("gsyConsumerRepository").getOrElse("../../build/verification-maven")
+def localGSY = providers.gradleProperty("gsyConsumerRepository").getOrElse("../../build/verification-maven17")
 def defaults = new Properties()
 def versionFile = file("../../gradle.properties")
 if (versionFile.isFile()) {

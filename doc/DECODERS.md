@@ -1,8 +1,8 @@
-# v16.0.0 编解码配置与 IJK 选项
+# v17.0.0 编解码配置与 IJK 选项
 
 [English](DECODERS_EN.md)
 
-`gsyvideoplayer-ex_so` 和独立的 `arm64`、`armv7a`、`x64` 模块使用 **FFmpeg n6.1.7 + OpenSSL 3.5.10**。同一 ABI 的两份库完全相同。按[依赖说明](DEPENDENCIES.md)选择一套即可。旧 `armeabi` 和 `x86` 沿用历史库。
+`gsyvideoplayer-ex_so` 和独立的 `arm64`、`armv7a`、`x64` 模块使用 **FFmpeg n6.1.7 + OpenSSL 3.5.10**。同一 ABI 的两份库完全相同。按[依赖说明](DEPENDENCIES.md)选择一套即可。实际交付的 ABI 以最终 APK 或拆分包为准。
 
 ## 如何确认媒体能否播放
 
@@ -19,7 +19,7 @@ flowchart LR
 - **MJPEG 摄像头**通过 HTTP 返回 multipart 时，使用 `mpjpeg` 解复用器。裸 MJPEG 流使用 `mjpeg` 解复用器和解析器。
 - **硬解**由 IJK 单独接入 Android MediaCodec。实际可用性还取决于设备、编码规格和分辨率。
 
-### 16.0.0 实际启用的 FFmpeg 组件
+### 16.0.0 和 17.0.0 共用的 FFmpeg 组件
 
 [原生库清单](IJK_FFMPEG6_NATIVE.md)中的三种 ABI 使用相同的组件配置。下表涵盖 34 个协议配置项、25 个解复用器、12 个解析器、22 个解码器和 2 个编码器。名称来自 `config_components.h` 中值为 `1` 的宏，省略 `CONFIG_` 前缀和类别后缀。例如 `hevc` 表示 H.265。部分协议供 IJK 内部使用。
 
@@ -49,9 +49,15 @@ flowchart LR
 
 [播放列表探测逻辑](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/hls.c#L2663-L2696) 也接受 `audio/mpegurl`。旧的 `application/x-mpegurl` 和 `audio/x-mpegurl` 会触发兼容性警告。以上要求针对播放列表响应，媒体分片应返回各自的内容类型。
 
+## 17.0.0 的 IJK 会话
+
+[IjkPlaybackEngine](ENGINES_17.md) 为每个新播放器设置 `start-on-prepared=0`、`soundtouch=1` 和 `enable-accurate-seek=1`，首次启动由控制器决定。需要指定可信 CA 时使用 `IjkPlaybackEngine.withVerifiedHttps(context, pemFile)`。这个入口仅接受在线 HTTPS，设置 `tls_verify=1` 和 `ca_file` 并绕过代理缓存。普通 IJK 直连沿用原生库默认值 `tls_verify=0`。新内核不读取旧管理器的选项列表。
+
+在 17.0.0 中，通用管理器在首次准备完成时保留初始音频模式，只有显式请求才切换模式。若切换 SoundTouch 时 AudioTrack 已收到真实 PCM 数据，且队列仍有待播数据，新版 `libijkplayer.so` 会在启动阶段继续用当前模式送入音频。设备播完一个硬件缓冲区或队列已空，才允许切换。播放头刚走一步仍可能随即欠载。这样能避免首批数据不足以启动 AudioTrack 时一直等待。升级时按[原生库清单](IJK_FFMPEG6_NATIVE.md#files)核对三个 ABI 的 `libijkplayer.so`。
+
 ## 配置 IJK 选项
 
-在准备播放前，使用 `VideoOptionModel(category, name, value)` 传入选项。类别使用 `IjkMediaPlayer` 常量，值可用整数或字符串。复制已有选项列表，只替换同类别下的同名项，再调用对应管理器的 `setOptionModelList`，避免覆盖其他设置。
+使用旧版管理器时，在准备播放前，使用 `VideoOptionModel(category, name, value)` 传入选项。类别使用 `IjkMediaPlayer` 常量，值可用整数或字符串。复制已有选项列表，只替换同类别下的同名项，再调用对应管理器的 `setOptionModelList`，避免覆盖其他设置。
 
 | 类别 | 用途与源码 |
 | --- | --- |
@@ -76,7 +82,7 @@ flowchart LR
 ./configure --list-protocols
 ```
 
-下面保留旧版编译示例和选项定义，包含已经过时的 API 和本版未启用的组件。复建 16.0.0 请使用上方固定版本的构建参数。
+下面保留旧版编译示例和选项定义，包含已经过时的 API 和本版未启用的组件。复建 17.0.0 时请按[构建指南](BUILD_SO.md)应用本版补丁。
 
 <details>
 <summary>旧版音视频编译示例</summary>
