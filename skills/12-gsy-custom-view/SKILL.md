@@ -21,14 +21,15 @@ references:
 
 ## 继承层次
 
-```
-GSYTextureRenderView（渲染管理）
-  └── GSYVideoView（状态机 / 生命周期）
-        └── GSYVideoControlView（默认控制层：进度条/按钮）
-              └── GSYVideoPlayer（触摸手势）
-                    └── GSYBaseVideoPlayer（全屏/小屏切换）
-                          ├── StandardGSYVideoPlayer（默认 UI）
-                          └── NormalGSYVideoPlayer（无返回/无标题的简版）
+```text
+FrameLayout
+└── GSYTextureRenderView（渲染管理）
+    └── GSYVideoView（播放状态与生命周期）
+        └── GSYVideoControlView（控制条与触摸手势）
+            └── GSYBaseVideoPlayer（全屏与小窗切换）
+                └── GSYVideoPlayer（接入默认 GSYVideoManager）
+                    └── StandardGSYVideoPlayer（默认 UI）
+                        └── NormalGSYVideoPlayer（替换布局和播放按钮样式）
 ```
 
 自定义组件通常继承 [StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) 或 [NormalGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/NormalGSYVideoPlayer.java)。

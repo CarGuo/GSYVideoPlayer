@@ -6,16 +6,42 @@
 
 ## Check whether a stream can play
 
-Check the container, audio and video tracks, and transport. For an MP4 file, the `mov` demuxer separates the tracks. Each track still needs a decoder for its codec. With MediaCodec enabled, hardware decoding also depends on the device, codec profile and resolution.
+Check access to the source, the container and each track. In this MP4 over HTTPS example, the `mov` demuxer separates the tracks. Each track needs its own decoder.
 
-| Purpose | Examples in this build |
-| --- | --- |
-| Video decoding | H.264, HEVC, MPEG-4, VP8, VP9, MJPEG |
-| Audio decoding | AAC, AAC LATM, MP3, FLAC, G.711 A-law (`pcm_alaw`) |
-| Demuxing | MOV/MP4, MPEG-TS, FLV, AVI, HLS, RTSP |
-| MJPEG | HTTP multipart uses the `mpjpeg` demuxer. Raw MJPEG uses the `mjpeg` demuxer and parser. |
+```mermaid
+flowchart LR
+    source["HTTPS"] --> demux["MP4 · mov demuxer"]
+    demux --> video["H.264 decoder"] --> screen["Display"]
+    demux --> audio["AAC decoder"] --> sound["Audio output"]
+```
 
-See the build flags for [arm64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/arm64.flags), [armv7a](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/armv7a.flags) and [x86_64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/x86_64.flags). For a custom build, check `include/config_components.h` in the output directory for the final set of enabled components.
+- **Video plays without sound.** Check the audio codec. This build includes `aac` and `pcm_alaw` (G.711 A-law) decoders. The `ac3` parser can identify frame boundaries, but AC-3 audio also needs a decoder.
+- **MJPEG cameras.** Multipart HTTP uses the `mpjpeg` demuxer. A raw MJPEG stream uses the `mjpeg` demuxer and parser.
+- **Hardware decoding.** IJK integrates Android MediaCodec separately. Availability depends on the device, codec profile and resolution.
+
+### FFmpeg components enabled in 16.0.0
+
+The three ABIs in the [native manifest](IJK_FFMPEG6_NATIVE.md) share the same component configuration. The table covers 34 protocol entries, 25 demuxers, 12 parsers, 22 decoders and 2 encoders. Names come from macros set to `1` in `config_components.h`, omitting the `CONFIG_` prefix and category suffix. For example, `hevc` means H.265. Some protocols are internal to IJK.
+
+| Component | Count | Build identifiers |
+| --- | ---: | --- |
+| Protocols · network | 18 | `http` `https` `httpproxy` `tls` `tcp` `udp` `udplite` `ftp` `gophers` `hls` `rtmp` `rtmpt` `ffrtmphttp` `rtp` `srtp` `prompeg` `ipfs_gateway` `ipns_gateway` |
+| Protocols · files and data | 10 | `file` `fd` `pipe` `data` `async` `cache` `concat` `concatf` `crypto` `tee` |
+| Protocols · IJK | 6 | `ijkhttphook` `ijklongurl` `ijkmediadatasource` `ijksegment` `ijktcphook` `ijkio` |
+| Demuxers · containers | 9 | `mov` `matroska` `avi` `asf` `rm` `flv` `live_flv` `mpegps` `mpegts` |
+| Demuxers · streams and playlists | 8 | `hls` `rtp` `rtsp` `sdp` `webm_dash_manifest` `ijklivehook` `ijklas` `concat` |
+| Demuxers · other inputs | 8 | `aac` `flac` `mp3` `hevc` `mjpeg` `mpjpeg` `mpegvideo` `data` |
+| Bitstream parsers | 12 | `aac` `aac_latm` `ac3` `flac` `h263` `h264` `hevc` `mjpeg` `mpeg4video` `mpegaudio` `mpegvideo` `vp9` |
+| Decoders · video | 12 | `h264` `hevc` `mpeg4` `h263` `h263i` `h263p` `flv` `mjpeg` `vp6` `vp6f` `vp8` `vp9` |
+| Decoders · audio | 10 | `aac` `aac_latm` `flac` `mp3` `mp3float` `mp3adu` `mp3adufloat` `mp3on4` `mp3on4float` `pcm_alaw` |
+| Encoders | 2 | `png` `pcm_alaw` |
+| Muxers | 0 | None enabled |
+
+**Quick reference images** [Protocols](../img/code/code01.jpg) · [Demuxers](../img/code/code02.jpg) · [Bitstream parsers](../img/code/code03.jpg) · [Video decoders](../img/code/code04.jpg) · [Audio decoders](../img/code/code05.jpg) · [Encoding and muxing](../img/code/code06.jpg)
+
+**Check input and output separately.** The `mov` demuxer reads MP4. Although the flags request `--enable-muxer=mp4`, the final configuration sets `CONFIG_MP4_MUXER=0`, so this build cannot mux MP4. The `webm_dash_manifest` entry covers WebM DASH manifests. The general `dash` demuxer is disabled.
+
+See the build flags for [arm64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/arm64.flags), [armv7a](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/armv7a.flags) and [x86_64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/x86_64.flags). The [rebuild script](../third_party/gsy-ijk/README.md) saves the final configuration in `evidence/<ABI>/config_components.h` under the output directory.
 
 ## HLS playlists without a filename extension
 
@@ -31,7 +57,7 @@ Pass options through `VideoOptionModel(category, name, value)` before preparing 
 | --- | --- |
 | `OPT_CATEGORY_FORMAT` | [Demuxer](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/options_table.h) and protocol options, including [RTSP](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/rtsp.c) `timeout` |
 | `OPT_CATEGORY_CODEC` | [Codec options](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavcodec/options_table.h) |
-| `OPT_CATEGORY_SWS` | [Scaling and pixel format conversion](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libswscale/options.c) |
+| `OPT_CATEGORY_SWS` | [Scaling and pixel format conversion](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libswscale/options.c). IJK reads `sws_flags` and related options through the video filter path, which [this build disables](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/config.h#L32-L37). |
 | `OPT_CATEGORY_PLAYER` | [IJK player options](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h), including `soundtouch` and MediaCodec |
 
 - RTSP FORMAT `timeout` uses microseconds. Set `20_000_000` for 20 seconds. PLAYER `rtsp-live-max-buffer-ms` limits the age of queued live packets in milliseconds by discarding old media. The default is `0` (off). Use `500..60000` to enable it. See the [FAQ](QUESTION_EN.md) for playback speed and live settings.
@@ -40,7 +66,20 @@ Pass options through `VideoOptionModel(category, name, value)` before preparing 
 
 ## Historical compilation-option reference
 
-The older option lists and audio examples below include obsolete or currently disabled external encoders/APIs. They are not this release's enabled-codec inventory or a ready-to-copy FFmpeg 6 profile. Use pinned configuration and media/device verification for current capability.
+The following commands list available components in the [FFmpeg source tree](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/configure#L67-L73). See the table above for the components enabled in this build.
+
+```sh
+./configure --list-encoders
+./configure --list-decoders
+./configure --list-muxers
+./configure --list-demuxers
+./configure --list-protocols
+```
+
+The archived examples and option definitions below include obsolete APIs and disabled components. Use the pinned build flags above to reproduce 16.0.0.
+
+<details>
+<summary>Historical audio and video build examples</summary>
 
 ### Summary of Common Audio Compilation Methods
 
@@ -178,19 +217,10 @@ The older option lists and audio examples below include obsolete or currently di
     --enable-decoder=wmv3_vdpau
     --enable-decoder=wmv3image
 
+</details>
 
-
-### Supported encoding, decoding, container formats in ffmpeg are shown below
-
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code01.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code02.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code03.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code04.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code05.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code06.jpg)
-
-
-
+<details>
+<summary>Historical IJK and FFmpeg option definitions</summary>
 
 2. Parameter Meanings
 category
@@ -1059,3 +1089,5 @@ static const AVOption ffp_context_options[] = {
     { NULL }
 };
 ```
+
+</details>

@@ -1,37 +1,23 @@
-## GSYVideoPlayer Project Description (Beta1)
+## GSYVideoPlayer 16.0.0 playback architecture
 
-**[Click to see the Chinese version](GSYVIDEO_PLAYER_PROJECT_INFO.md)**
+[简体中文](GSYVIDEO_PLAYER_PROJECT_INFO.md) · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN)
 
-#### After multiple versions of adjustments, the project's current structure is roughly divided as follows:
+### From controls to video output
 
-* **Player core layer**: IjkMediaPlayer, ExoPlayr2, MediaPlayer (IPlayerManager).
-* **Cache layer**: ProxyCacheManager, ExoPlayerCacheManager (ICacheManager).
-* **Manager core management layer**: GSYVideoManager (GSYVideoBaseManager <- GSYVideoViewBridge).
-* **Video player control layer**: GSYTextureRenderVIew to GSYVideoPlayer five layers.
-* **Render rendering control layer**: TextureView, SurfaceView, GLSurfaceView (GSYRenderView <- IGSYRenderView).
-* **Extension capability layer**: subtitles, preview, screenshots, GL effects, and quality switching are kept in replaceable UI/Manager/Render layers whenever possible, instead of being pushed into the playback core.
+![Playback manager, engines and video output shared by Views and Compose](../img/StructureChart2.jpg)
 
-**Currently, the entire video layer is the traditional controller layer, and it is also the layer that needs to be inherited for custom implementation most of the time.**
+1. **Handle input.** A View screen can use `StandardGSYVideoPlayer` directly. Custom Compose controls use `GSYPlayerController` to operate `GSYComposeHostPlayer`. Both paths reuse the playback logic in `GSYVideoView`.
+2. **Manage the session.** The view requests playback through `GSYVideoViewBridge`. The default manager, `GSYVideoManager`, extends `GSYVideoBaseManager` and delivers events to the active view through `GSYMediaPlayerListener`.
+3. **Select an engine and cache.** `IPlayerManager` controls the backend. `ICacheManager` integrates the cache. See [Engines and caching](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback-EN) for IJK, platform MediaPlayer, Media3 and AliPlayer.
+4. **Bind the output.** `GSYTextureRenderView` uses `GSYRenderView` to manage a TextureView, SurfaceView or GL renderer. The manager passes the output Surface to the backend.
 
-#### The structure is as follows:
+[Module dependencies](../img/p1.png) · [Playback engines](../img/p2.png) · [Cache directories](../img/p4.png)
 
-![Framework diagram](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/StructureChart2.jpg)
+### What changes in fullscreen
 
-```
+In this example, the fullscreen view takes over the running player and binds a new Surface. The `sessionId` and `attemptId` remain the same and `outputId` advances. Moving an existing render view between windows can reuse the same output.
 
-* The management layer GSVideoManager inherits GSYVideoBaseManager and controls the playback core through IPlayerManager.
-
-* The management layer GSVideoManager implements GSYVideoViewBridge and interacts with the UI layer (mainly through the GSYVideoPlayer of the UI layer).
-
-* The Cache layer is mainly for the implementation and management of caching. Currently, there are general proxy caching and exo's CacheDataSourceFactory.
-
-* The UI layer GSYTextureRenderView interacts with the rendering layer through GSYRenderView, which has a built-in IGSYRenderView implementation class.
-
-* The UI layer inherits layer by layer to implement the logic of each layer, and most of the internal methods are protect.
-
-```
-
-**From this, it can be seen that the project's playback core, manager, and rendering layer can all be customized and replaced.**
+![The fullscreen view takes over callbacks and binds a new Surface](../img/StructureChart3.jpg)
 
 ### Recent Features By Layer
 
@@ -39,6 +25,8 @@ Recent playback changes map to the existing architecture like this:
 
 | Feature | Layer | Notes |
 | --- | --- | --- |
+| v16 session snapshots | Manager | Read the session, attempt and output IDs in `PlaybackSnapshot` to distinguish a new preparation from a window transition. |
+| Custom Compose controls | Controller + View | `GSYPlayerController` connects custom controls to the playback view. See the [Compose guide](https://github.com/CarGuo/GSYVideoPlayer/wiki/Compose-EN). |
 | Unified external subtitles | Video/UI layer | `GSYSubtitleController` and `GSYSubtitleView` render SRT/WebVTT by playback position; failures do not affect video playback. |
 | WebVTT seek preview | Demo + preview provider | `PreViewGSYVideoPlayer` consumes `GSYVideoPreviewProvider`; thumbnail files and sprite coordinates come from the app or server side. |
 | Screenshots | Render + Video layer | Render views capture the video frame; `StandardGSYVideoPlayer` adds composed screenshot APIs that include player UI. |
@@ -56,37 +44,12 @@ Recent playback changes map to the existing architecture like this:
 
 See [RECENT_FEATURES_EN.md](RECENT_FEATURES_EN.md) for entry points, APIs, and regression checks.
 
-### Customization Process
+### Customization
 
-#### 1. Implementation through API
-The project currently mainly provides control APIs and a small number of configuration APIs:
-[API address](https://github.com/CarGuo/GSYVideoPlayer/wiki/%E5%9F%BA%E7%A1%80Player-API).
+1. **Control playback.** Start with the [Player API](https://github.com/CarGuo/GSYVideoPlayer/wiki/Player-API-EN). Use `player.getCurrentPlayer()` to operate the visible player, including fullscreen and floating windows.
+2. **Replace the layout.** Extend `StandardGSYVideoPlayer`, override `getLayoutId()` and keep the IDs of the controls you reuse. In `cloneParams(from, to)`, call the superclass method before copying your own state. See [SampleCoverVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCoverVideo.java).
+3. **Change gestures and dialogs.** [EmptyControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/EmptyControlVideo.java) demonstrates `touchSurfaceMoveFullLogic` and `touchDoubleUp`. Override `showWifiDialog`, `showProgressDialog` or `showVolumeDialog` as needed.
+4. **Handle fullscreen transitions.** Follow `startWindowFullscreen` and `resolveNormalVideoShow` in `GSYBaseVideoPlayer` to see how it creates a view, transfers the listener and restores the original view.
+5. **Play multiple videos at once.** See [ListMultiVideoActivity](../app/src/main/java/com/example/gsyvideoplayer/ListMultiVideoActivity.java), [CustomManager](../app/src/main/java/com/example/gsyvideoplayer/video/manager/CustomManager.java) and [MultiSampleVideo](../app/src/main/java/com/example/gsyvideoplayer/video/MultiSampleVideo.java) for an example that assigns a separate manager to each stream.
 
-#### 2. Implement custom UI by inheritance
-Most of the methods and variables in the UI layer of the project are currently protect. Although this is not very good in terms of encapsulation, you can quickly implement your customization after inheritance.
-
-For example:
-
-* Override the `getLayoutId()` method to return your custom layout. The controls of the reused logic can be consistent as long as the control IDs are consistent. If you need to add new controls, you can override the `init(Context context)` method to refer to the source code for implementation. Note that if there are custom parameters, you need to override `cloneParams` to achieve synchronization of large and small screens. You can even override `startWindowFullscreen` and `resolveNormalVideoShow`. It's very simple to refer to the source code and demo, such as in the Demo: [SampleCoverVideo](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/SampleCoverVideo.java).
-
-* As in the Demo: [EmptyControlVideo](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/EmptyControlVideo.java), `touchSurfaceMoveFullLogic` and `touchDoubleUp` are overridden to implement touch-related customization.
-
-* Similarly, `showWifiDialog`, `showProgressDialog`, `showVolumeDialog`, etc. can be overridden to implement your custom pop-up windows; `onClickUiToggle`, `changeUiTo****`, `OnClick`, `OnTouch`, `touchDoubleUp` and other methods can be overridden to customize gesture behavior.
-
-#### 3. Implementation by replacement
-
-As shown in the figure above, the Player layer, Manger layer, and rendering layer of the playback core can all be replaced. As long as the corresponding interface is implemented and the corresponding implementation class is replaced after inheritance, the internal implementation logic of the corresponding layer can be replaced.
-For example, in the Demo: [ListMultiVideoActivity](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/ListMultiVideoActivity.java), [CustomManager](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/manager/CustomManager.java), [MultiSampleVideo](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/MultiSampleVideo.java) demonstrate how to implement the effect of multiple playback cores playing at the same time through a custom Manager.
-
-
-
-### 4. Full screen and non-full screen are implemented by refactoring the View. The main parameters are the implementation of methods such as `cloneParams`, `resolveFullVideoShow`, `startWindowFullscreen`, etc. In addition, remember to use player.getCurrentPlayer() to distinguish when getting it externally.
-
-
-### 5. A complete set of custom demos
-
-[Demo demonstrating a complete set of customizations](https://github.com/CarGuo/GSYVideoPlayer/tree/master/app/src/main/java/com/example/gsyvideoplayer/exo)
-
-
-
-#### 6. Still can't solve it (｀・ω・´), then file an issue!
+[Media3 customizations](../app/src/main/java/com/example/gsyvideoplayer/exo) · [More examples](https://github.com/CarGuo/GSYVideoPlayer/wiki/Examples-EN) · [Report an issue](https://github.com/CarGuo/GSYVideoPlayer/issues)

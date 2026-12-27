@@ -1,6 +1,6 @@
 ![](./img/home_logo.png)
 
-**[中文文档](README_CN.md)**
+**[中文文档](README_CN.md)** · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
 
 ## Supports [IJKPlayer](https://github.com/CarGuo/ijkplayer), [Media3(EXOPlayer2)](https://github.com/androidx/media), MediaPlayer, AliPlayer, implementing a multi-functional video player. (Please read the following instructions carefully, most questions can be answered below).
 
@@ -429,50 +429,67 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
  **Usage Instructions**      | ***[--- Simple usage, quick start documentation](doc/USE_EN.md)***
  **Recommended Reading**      | ***[--- Basic audio and video knowledge that mobile developers must know 1](https://juejin.cn/post/7057132141875822622), [--- Basic audio and video knowledge that mobile developers must know 2](https://mp.weixin.qq.com/s/HjSdmAsHuvixCH_EWdvk3Q)***
  **Project Analysis Description**    | ***[--- Project analysis description, including project architecture and analysis](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)***
- API Documentation Entrance        | **[--- Usage instructions, API documentation - Entrance](https://github.com/CarGuo/GSYVideoPlayer/wiki)**
+ **API documentation** | [Wiki home](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN) · [First playback](https://github.com/CarGuo/GSYVideoPlayer/wiki/Start-EN) · [Upgrade from v15](https://github.com/CarGuo/GSYVideoPlayer/wiki/Migration-EN) · [Examples](https://github.com/CarGuo/GSYVideoPlayer/wiki/Examples-EN)
  **FAQ Entrance**    | ***[--- FAQ - Entrance (most of the problems you encounter are solved here) ](doc/QUESTION_EN.md)***
  Encoding Format          | **[--- IJK so file configuration format description](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/DECODERS_EN.md)**
  Compile Custom SO       | **[--- IJKPlayer Compile Custom SO - Entrance](doc/BUILD_SO_EN.md)**
  Version Update Instructions        | **[--- Version Update Instructions - Entrance](doc/UPDATE_VERSION_EN.md)**
  compileSdk too high | --- **[#3514](https://github.com/CarGuo/GSYVideoPlayer/issues/3514)**
 
-![Framework diagram](./img/StructureChart2.jpg)
-![Framework diagram2](./img/StructureChart3.jpg)
-![Framework diagram3](./img/p1.png)
-![Framework diagram4](./img/p4.png)
-![Framework diagram5](./img/p2.png)
+### Playback architecture in v16
 
-> More visible: https://codewiki.google/github.com/carguo/gsyvideoplayer
+![How Views and Compose connect to the manager, playback engine, cache and video output](./img/StructureChart2.jpg)
+
+<details>
+<summary>Explore fullscreen transitions, modules, playback engines and caches</summary>
+
+**Fullscreen transition**　Binding a new fullscreen Surface to the running player changes `outputId` while preserving `sessionId` and `attemptId`.
+
+![Sequence of calls from inline playback to fullscreen](./img/StructureChart3.jpg)
+
+**Module dependencies**　Follow the arrows to see what the aggregate and optional modules include.
+
+![Direct dependencies among the 15 Maven Central modules](./img/p1.png)
+
+**Playback engines**　`PlayerFactory` connects four backends through `IPlayerManager`.
+
+![IJK, Media3, platform MediaPlayer and AliPlayer](./img/p2.png)
+
+**Caching**　The proxy, Media3 streaming cache and offline downloads use separate directories.
+
+![Cache implementations, data sources and directories](./img/p4.png)
+
+</details>
+
+[Layers and extension points](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
+
+<a id="player-gallery"></a>
 
 ## IV. Running Effect
 
-* ### 1. Open a playback (rotation, mirror, fill)
+These recordings use v16.0.0 controls on an Android device. The demo page uses a re-encoded project clip, local comments and thumbnails.
 
-<img src="./img/11.gif" width="240px" height="426px"/>
+### Mirroring, rotation and aspect ratio
 
-* ### 2. List/Detail Mode (animation, rotation, small window)
+![Changing the mirror mode, rotation and aspect ratio during playback](./img/11.gif)
 
-<div>
-<img src="./img/22.gif" width="240px" height="426px"/>
-<img src="./img/33.gif" width="240px" height="426px"/>
-<img src="./img/44.gif" width="240px" height="426px"/>
-</div>
+### Lists and windows
 
-* ### 3. Barrage
+| Switch videos | Enter and exit fullscreen | Return from a floating window |
+| :---: | :---: | :---: |
+| <img src="./img/22.gif" alt="Switch videos" width="236"> | <img src="./img/33.gif" alt="Enter and exit fullscreen" width="236"> | <img src="./img/44.gif" alt="Return from a floating window" width="236"> |
 
-<img src="./img/55.gif" width="240px" height="426px"/>
+### Comments and video effects
 
-* ### 4. Filters and GL animation
+| Scrolling comments | Switch GL filters |
+| :---: | :---: |
+| <img src="./img/55.gif" alt="Scrolling comments" width="372"> | <img src="./img/09.gif" alt="Switch GL filters" width="372"> |
 
-<img src="./img/09.gif"/>
+<img src="./img/99.png" alt="Portrait video with blurred side panels" width="600">
 
-* ### 6. Background filled with blur playback
+### Seek previews
 
-<img src="./img/99.png" width="426px" height="240px"/>
-
-* ### 7. Progress bar small window preview
-
-<img src="./img/07.gif" height="240px"/>
+![WebVTT thumbnails follow the seek position](./img/07.gif)
 
 The demo now uses a WebVTT thumbnail track for seek preview instead of extracting many frames from the original video on the client. The VTT can point to separate images or sprite coordinates:
 
@@ -541,8 +558,14 @@ Welcome to ask questions, thank you.
 
 ## Dependency Size Reference
 
-It is recommended to use ndk filtering, please refer to [Reference 4: 4. NDK so support](http://www.jianshu.com/p/86e4b336c17d)
-![](https://ooo.0o0.ooo/2017/06/15/5941f343a39f5.png)
+Measured from the `16.0.0` native artifacts on Maven Central. AAR is the download size. The `.so` column totals all uncompressed native libraries in each artifact. ABI filters, splits and compression affect the final app size.
+
+| Module | ABI | AAR (MiB) | Uncompressed `.so` (MiB) |
+| --- | --- | ---: | ---: |
+| `gsyvideoplayer-arm64` | arm64-v8a | 5.98 | 14.77 |
+| `gsyvideoplayer-armv7a` | armeabi-v7a | 5.12 | 11.14 |
+| `gsyvideoplayer-x64` | x86_64 | 6.22 | 17.90 |
+| `gsyvideoplayer-ex_so` | arm64-v8a, armeabi-v7a, x86_64 | 17.31 | 43.80 |
 
 ## Star History Chart
 

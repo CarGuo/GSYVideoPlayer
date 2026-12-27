@@ -13,7 +13,7 @@
 - 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见 [16.0.0 迁移说明](UPDATE_VERSION.md#v1600-2026-12-27)和[循环、断流与 SoundTouch 整数溢出修复](IJK_FFMPEG6_NATIVE.md)。
 
 
-#### ijkplayer模式的，你可能会需要的option大全 : [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
+参见[第 28 项的 IJK 选项对照表](#28ijk-选项如何生效)和[本版编解码配置](DECODERS.md)。
 
 > 在线分析：https://gpac.github.io/mp4box.js/test/filereader.html
 
@@ -127,7 +127,7 @@ GSYVideoManager.instance().setOptionModelList(list);
 
 3、视频的分辨率和帧数是多少，机器是否支持的了
 
-第3步可以通过尝试降低倍数：
+解码跟不上时，可以评估丢弃迟到的视频帧。示例中的 `framedrop` 不改变播放倍速。
 
 ```
 VideoOptionModel videoOptionModel =
@@ -168,78 +168,36 @@ list.add(videoOptionModel);
 list.add(videoOptionModel2);
 GSYVideoManager.instance().setOptionModelList(list);
 ```
-#### 17、rtsp连接有问题
 
-```
-VideoOptionModel videoOptionModel = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");
-List<VideoOptionModel> list = new ArrayList<>();
-list.add(videoOptionModel);
-GSYVideoManager.instance().setOptionModelList(list);
+#### 17、如何为 RTSP 指定 TCP 和超时
+
+如果服务器支持 TCP，可以在准备播放前指定 `rtsp_transport=tcp`。下面使用默认管理器，并保留已有的其他选项。示例将 [RTSP 套接字超时](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/rtsp.c#L101)设为 20 秒。
+
+```java
+GSYVideoManager manager = GSYVideoManager.instance();
+int format = IjkMediaPlayer.OPT_CATEGORY_FORMAT;
+List<VideoOptionModel> options = new ArrayList<>();
+List<VideoOptionModel> current = manager.getOptionModelList();
+if (current != null) {
+    for (VideoOptionModel item : current) {
+        if (item == null) continue;
+        if (item.getCategory() == format && ("rtsp_transport".equals(item.getName())
+                || "timeout".equals(item.getName()))) continue;
+        options.add(item);
+    }
+}
+options.add(new VideoOptionModel(format, "rtsp_transport", "tcp"));
+options.add(new VideoOptionModel(format, "timeout", 20_000_000));
+manager.setOptionModelList(options);
 ```
 
-更多优化（一个setOption对应gsy中VideoOptionModel）
-```
-//硬解码：1、打开，0、关闭
-//mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", 1);
-//软解码：1、打开，0、关闭
-//mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "videotoolbox", 0);
-
-//rtsp设置 https://ffmpeg.org/ffmpeg-protocols.html#rtsp
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_flags", "prefer_tcp");
-
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_media_types", "video"); //根据媒体类型来配置
-// 16.0.0：FFmpeg 6 的 RTSP timeout 单位是微秒：20_000_000 = 20 秒；20_000 只有 20 毫秒。
-// 新版会保留此选项，不再把 RTSP timeout 当作 RTMP 参数删除。请检查旧配置，勿自动换算。
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 20_000_000L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "buffer_size", 1316);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "infbuf", 1);  // 无限读
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzemaxduration", 100L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 10240L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "flush_packets", 1L);
-// 可按业务需要关闭 packet-buffering；这不是 rtsp-live-max-buffer-ms 的必需条件。
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L);
-```
-对应
-```
-List<VideoOptionModel> list = new ArrayList<>();
-VideoOptionModel videoOptionMode01 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "fast", 1);//不额外优化
-list.add(videoOptionMode01);
-VideoOptionModel videoOptionMode02 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 200);//10240
-list.add(videoOptionMode02);
-VideoOptionModel videoOptionMode03 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "flush_packets", 1);
-list.add(videoOptionMode03);
-//pause output until enough packets have been read after stalling
-VideoOptionModel videoOptionMode04 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0);//是否开启缓冲
-list.add(videoOptionMode04);
-//drop frames when cpu is too slow：0-120
-VideoOptionModel videoOptionMode05 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1);//丢帧,太卡可以尝试丢帧
-list.add(videoOptionMode05);
-//automatically start playing on prepared
-VideoOptionModel videoOptionMode06 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 1);
-list.add(videoOptionMode06);
-VideoOptionModel videoOptionMode07 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_CODEC, "skip_loop_filter", 48);//默认值48
-list.add(videoOptionMode07);
-//max buffer size should be pre-read：默认为15*1024*1024
-VideoOptionModel videoOptionMode11 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 0);//最大缓存数
-list.add(videoOptionMode11);
-VideoOptionModel videoOptionMode12 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 2);//默认最小帧数2
-list.add(videoOptionMode12);
-VideoOptionModel videoOptionMode13 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max_cached_duration", 30);//最大缓存时长
-list.add(videoOptionMode13);
-//input buffer:don't limit the input buffer size (useful with realtime streams)
-VideoOptionModel videoOptionMode14 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1);//是否限制输入缓存数
-list.add(videoOptionMode14);
-VideoOptionModel videoOptionMode15 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "fflags", "nobuffer");
-list.add(videoOptionMode15);
-VideoOptionModel videoOptionMode16 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");//tcp传输数据
-list.add(videoOptionMode16);
-VideoOptionModel videoOptionMode17 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzemaxduration", 100);//分析码流时长:默认1024*1000
-list.add(videoOptionMode17);
-
-GSYVideoManager.instance().setOptionModelList(list);
-```
+| 目标 | 选项 | 16.0.0 注意事项 |
+| --- | --- | --- |
+| 设置连接后的读写超时 | FORMAT `timeout` | 单位为微秒。旧配置中的 `20_000` 只有 20 毫秒，升级时请核对。 |
+| 减少直播积压 | PLAYER `rtsp-live-max-buffer-ms` | 默认 `0` 关闭，启用范围为 `500..60000` 毫秒。1× 直播恢复时会丢弃旧媒体。无需关闭 `packet-buffering`。 |
+| 调整探测 | FORMAT `probesize`、`analyzeduration` | 分别用字节和微秒。过小可能导致轨道信息不全。 |
+| 调整预读 | PLAYER `min-frames`、`max-buffer-size` | [原生默认值](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_def.h#L92-L100)分别为 `50000` 和 15 MiB。`2` 是 `min-frames` 下限。 |
+| 调整解码 | CODEC `skip_loop_filter` | [FFmpeg 默认值](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavcodec/options_table.h#L257-L266)为 `0`。`48` 请求跳过所有帧的环路滤波，可能影响画质。 |
 
 #### 18、url切换400/404（http与https域名共用等）
 
@@ -299,16 +257,17 @@ protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gs
 }
 ```
 
-#### 20、精准的某个时间开始播放
+#### 20、如何指定起播位置
 
-注意，这个是全局地设置，设置之后如果不需要需要清除这个item。
+`startPosition` 以毫秒为单位，实际定位精度取决于媒体和数据源。使用默认管理器时，请在后续播放无需定位时移除此项。
+
+```java
+int startPosition = 6_000;
+VideoOptionModel start = new VideoOptionModel(
+        IjkMediaPlayer.OPT_CATEGORY_PLAYER, "seek-at-start", startPosition);
 ```
-VideoOptionModel videoOptionModel =
-                new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "seek-at-start", startPosition);
-        List<VideoOptionModel> list = new ArrayList<>();
-        list.add(videoOptionModel);
-        GSYVideoManager.instance().setOptionModelList(list);
-```
+
+将 `start` 加入当前选项列表的副本，替换原有的 PLAYER `seek-at-start` 项，再调用 `manager.setOptionModelList(options)`。起播定位也适用于可定位的本地文件。
 
 #### 21、AudioManager泄漏
 
@@ -320,17 +279,9 @@ https://stackoverflow.com/questions/6445052/android-context-memory-leak-listview
 
 16.0.0 的 IJK 管理器允许支持 Range、返回强 ETag 且内容稳定的渐进式 MP4 显式使用 `ijkhttphook:` 前缀。满足[重试条件](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/IjkPlayerManager.java)时，每个播放器实例的默认回调最多放行一次重试。续传时会核对最终地址、强 ETag、总长度和起始偏移。动态内容、带自定义 Range 或已有重连策略的请求应由接入方自行控制。初次建连和读中断的重试选项相互独立。普通直连显式开启 `reconnect=1` 时，若原文件没有强 ETag，仍不能保证前后是同一文件。宿主还需要配置超时。详情见[弱网测试](../tests/r8-consumer/DEVICE.md)。
 
-#### 22、ijk 模式的 mkv 字幕
+#### 22、IJK 能显示 MKV 内嵌字幕吗
 
-出了选择 track 之外，还可以配置
-
-```
-VideoOptionModel videoOptionModel =
- new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "subtitle", 1);
-List<VideoOptionModel> list = new ArrayList<>();
-list.add(videoOptionModel);
-GSYVideoManager.instance().setOptionModelList(list);
-```
+`matroska` 解复用器可以识别容器中的字幕轨。16.0.0 默认三种 ABI 的 [FFmpeg 配置](DECODERS.md)未启用字幕解码器，仅设置 PLAYER `subtitle=1` 或选择轨道仍无法解码字幕。自定义构建时请先核对字幕格式和对应的解码器。
 
 #### 23、封面到播放过程的黑屏问题
 
@@ -380,17 +331,42 @@ GSYVideoManager.instance().setOptionModelList(list);
         });
 ```
 
-## 28、
+### 28、IJK 选项如何生效
 
+在发起播放前，把 [VideoOptionModel](../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/model/VideoOptionModel.java) 列表交给本次播放使用的管理器。每项传入类别、名称和一个 `int` 或 `String` 值。`setOptionModelList` 会替换整个列表。第 17 项演示了如何保留已有配置。
 
+```mermaid
+flowchart TD
+    option["VideoOptionModel"] --> manager["setOptionModelList"]
+    manager -->|准备播放| session["PlaybackSession 复制选项"]
+    session -->|IjkPlayerManager 逐项传入| apply["IjkMediaPlayer.setOption"]
+    apply --> ready["prepareAsync"]
+```
 
+[播放会话](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/PlaybackSession.java)在收到准备请求时保存选项副本。之后更新列表只影响下一次准备。[IjkPlayerManager](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/IjkPlayerManager.java) 按类别下发选项。`FORMAT` 管理协议与解复用，`CODEC` 管理解码器，`PLAYER` 控制播放器。`SWS` 对应缩放和像素转换，本版关闭了读取该组选项的视频滤镜。完整常量见[选项分类](DECODERS.md#配置-ijk-选项)。
 
-#### 更多配置
+**速查图**　[IJK 选项分类](../img/code/option1.jpg) · [从设置到准备播放](../img/code/option2.jpg)
 
-更多配置可通过下方链接和图片参考配置
+#### 输入、显示和定位
 
+左列是旧版桌面 `ffplay` 命令行参数。Android 端请使用右列的接口或选项名。表内默认值取自 [IJK 原生选项表](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)，应用和 GSY 的显式设置可以覆盖它们。
 
-##### [ff_ffplay_options](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
+| 旧命令行参数 | 需求 | GSY 16.0.0 的 Android IJK 实现 |
+| --- | --- | --- |
+| `-x` `-y` `-s` `-fs` `-window_title` | 窗口大小、全屏和标题 | 在 Android 布局和播放器视图中设置。进入全屏用 `startWindowFullscreen(...)`。 |
+| `-an` `-vn` `-nodisp` | 禁用音频、视频或画面显示 | PLAYER 的 `an`、`vn`、`nodisp` 默认都为 `0`。按需把对应项设为 `1`。只需静音时，使用管理器的 `setNeedMute(true)` 保留音轨。 |
+| `-sn` | 禁用字幕 | PLAYER `subtitle` 默认 `0`，设为 `1` 请求解码。默认三种 ABI 未启用字幕解码器。 |
+| `-ss` `-t` `-bytes` | 起播位置、播放时长、按字节定位 | PLAYER `seek-at-start` 默认 `0`，单位为毫秒。播放中调用 `seekTo(ms)`。应用负责按时停止，IJK 未提供同名的字节定位开关。 |
+| `-f` `-codec` | 指定输入格式或解码器 | PLAYER `iformat` 可指定已启用的解复用器，如 `mov`。默认自动探测。`codec` 不能直接作为 PLAYER 键，解码器参数归入 CODEC。 |
+| `-af` `-autorotate` | 音频滤镜、视频旋转 | 此版 [IJK 配置](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/config.h#L32-L37) 关闭滤镜路径。GSY 启用硬解时会设置 PLAYER `mediacodec-auto-rotate=1`。保留 `find_stream_info=1` 读取旋转信息。 |
 
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/option1.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/option2.jpg)
+#### 选轨、同步和缓存
+
+| 旧命令行参数 | 需求 | GSY 16.0.0 的 Android IJK 实现 |
+| --- | --- | --- |
+| `-ast` `-vst` `-sst` | 选音轨、视频轨或字幕轨 | 准备完成后用 `getTrackInfo()` 查询轨道，再对支持的轨道调用 `selectTrack(index)`。索引由当前媒体决定。 |
+| `-stats` `-sync` | 观察帧率、控制同步 | 在 `IjkMediaPlayer` 实例上调用 `getVideoOutputFramesPerSecond()` 读取输出帧率。PLAYER `sync-av-start` 默认 `1`，只控制起播同步，无法用它选择主时钟。 |
+| `-fast` `-framedrop` | 解码优化、丢弃迟到帧 | PLAYER `fast` 和 `framedrop` 默认都为 `0`。`fast=1` 允许偏离规范的优化。`framedrop` 可设为 `-1..120`，数值不代表播放倍速。 |
+| `-infbuf` | 放开输入缓冲限制 | PLAYER `infbuf` 默认 `0`，设为 `1` 可放开常规预读限制，可能增加内存占用。限制实时 RTSP 队列时请看第 17 项。 |
+| `-loop` | 循环播放 | 优先使用 `setLooping(true)`。IJK 的 PLAYER `loop=1` 表示播放一次，`loop=0` 表示持续循环。 |
+| `-autoexit` `-exitonkeydown` `-exitonmousedown` | 播放结束、按键或点击后退出 | 在完成回调、按键和触摸事件中处理退出，按页面生命周期释放播放器。 |

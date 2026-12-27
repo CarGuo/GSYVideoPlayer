@@ -1,37 +1,23 @@
-## GSYVideoPlayer项目说明（Beta1）
+## GSYVideoPlayer 16.0.0 播放架构
 
-**[Click to see the English version](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)**
+[English](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
 
-#### 项目经过多版本调整之后，目前大致结构分为如下 ：
+### 从控件到画面输出
 
-* **Player 播放内核层**：IjkMediaPlayer、ExoPlayr2、MediaPlayer（IPlayerManager）。
-* **Cache 缓存层**：ProxyCacheManager、ExoPlayerCacheManager（ICacheManager）。
-* **Manager 内核管理层**：GSYVideoManager（GSYVideoBaseManager <- GSYVideoViewBridge）。
-* **Video  播放器控件层**：GSYTextureRenderVIew 到 GSYVideoPlayer 五层。
-* **Render 渲染控件层**：TextureView、SurfaceView、GLSurfaceView（GSYRenderView <- IGSYRenderView）。
-* **扩展能力层**：字幕、预览、截图、GL 效果、清晰度切换等能力优先挂在 UI/Manager/Render 这些可替换层，避免直接污染内核层。
+![View 和 Compose 共用的播放管理、内核与画面输出](../img/StructureChart2.jpg)
 
-**目前整个video层即是传统controller层，也是大部分时候自定义实现需要继承的层**
+1. **接收操作**　View 页面可直接使用 `StandardGSYVideoPlayer`。自绘 Compose 控制层通过 `GSYPlayerController` 操作 `GSYComposeHostPlayer`。两条路径都复用 `GSYVideoView` 的播放逻辑。
+2. **管理会话**　控件通过 `GSYVideoViewBridge` 请求播放。默认管理器 `GSYVideoManager` 继承 `GSYVideoBaseManager`，并通过 `GSYMediaPlayerListener` 将事件交给当前控件。
+3. **选择内核和缓存**　`IPlayerManager` 负责操作内核，`ICacheManager` 负责缓存接入。IJK、系统 MediaPlayer、Media3 和阿里云播放器的配置方式见[内核与缓存](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback)。
+4. **绑定画面**　`GSYTextureRenderView` 通过 `GSYRenderView` 管理 TextureView、SurfaceView 或 GL 渲染。输出 Surface 经管理器传给内核。
 
-#### 结构如下图：
+[模块依赖](../img/p1.png) · [播放内核](../img/p2.png) · [缓存路径](../img/p4.png)
 
-![框架图](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/StructureChart2.jpg)
+### 切换全屏时哪些状态会变
 
-```
+下图展示全屏控件接管同一次播放并绑定新 Surface 的过程。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。仅移动原有渲染控件时，不能单凭窗口变化判断是否产生了新输出。
 
-* 管理层GSVideoManager继承GSYVideoBaseManager，通过IPlayerManager控制播放内核。
-
-* 管理层GSVideoManager实现了GSYVideoViewBridge，和UI层交互（主要通过UI层的GSYVideoPlayer）。
-
-* Cache层主要是对缓存的实现和管理，目前有通用的代理缓存，与exo的CacheDataSourceFactory。
-
-* UI层GSYTextureRenderView通过GSYRenderView，内置IGSYRenderView实现类，和渲染层交互。
-
-* UI层逐层继承实现各层逻辑，内部大部分方法为protect。
-
-```
-
-**从这里看出，项目的播放内核、管理器、渲染层都是可以自定义替换的。**
+![全屏控件接管回调并绑定新 Surface](../img/StructureChart3.jpg)
 
 ### 近期能力对应的层级
 
@@ -39,6 +25,8 @@
 
 | 能力 | 所在层级 | 说明 |
 | --- | --- | --- |
+| v16 会话快照 | Manager 层 | 通过 `PlaybackSnapshot` 读取会话、播放尝试和输出标识，区分重新准备与窗口切换。 |
+| Compose 自定义控制层 | Controller + View 层 | `GSYPlayerController` 连接自绘控件与播放视图，详见 [Compose 接入](COMPOSE_USE.md)。 |
 | 通用外挂字幕 | Video/UI 层 | `GSYSubtitleController` 和 `GSYSubtitleView` 根据播放器进度渲染 SRT/WebVTT，加载失败不影响主视频。 |
 | WebVTT 进度条预览 | Demo + Preview Provider | `PreViewGSYVideoPlayer` 消费 `GSYVideoPreviewProvider`，缩略图和 sprite 坐标由业务侧或服务端提供。 |
 | 截图 | Render + Video 层 | Render 层负责取视频帧，`StandardGSYVideoPlayer` 新增组合截图 API，用于叠加播放器 UI。 |
@@ -58,38 +46,10 @@
 
 ### 自定义流程
 
-#### 1、通过API实现
-项目目前内部主要提供控制API和少量配置API：
-[API地址](https://github.com/CarGuo/GSYVideoPlayer/wiki/%E5%9F%BA%E7%A1%80Player-API)。
+1. **控制播放**　先查看[播放器 API](https://github.com/CarGuo/GSYVideoPlayer/wiki/%E5%9F%BA%E7%A1%80Player-API)。需要控制当前显示的控件时使用 `player.getCurrentPlayer()`，包括全屏和小窗。
+2. **替换界面**　继承 `StandardGSYVideoPlayer`，通过 `getLayoutId()` 指定布局。保留要复用的控件 ID。在 `cloneParams(from, to)` 中先调用父类方法，再复制自定义状态，参考 [SampleCoverVideo](../app/src/main/java/com/example/gsyvideoplayer/video/SampleCoverVideo.java)。
+3. **调整手势与弹窗**　[EmptyControlVideo](../app/src/main/java/com/example/gsyvideoplayer/video/EmptyControlVideo.java) 演示了 `touchSurfaceMoveFullLogic` 和 `touchDoubleUp`。可按需重写 `showWifiDialog`、`showProgressDialog` 或 `showVolumeDialog`。
+4. **处理全屏切换**　从 `GSYBaseVideoPlayer` 的 `startWindowFullscreen` 和 `resolveNormalVideoShow` 查看控件创建、监听器移交和退出还原流程。
+5. **同时播放多个视频**　参考 [ListMultiVideoActivity](../app/src/main/java/com/example/gsyvideoplayer/ListMultiVideoActivity.java)、[CustomManager](../app/src/main/java/com/example/gsyvideoplayer/video/manager/CustomManager.java) 和 [MultiSampleVideo](../app/src/main/java/com/example/gsyvideoplayer/video/MultiSampleVideo.java)，为各路播放分配独立管理器。
 
-#### 2、通过继承实现自定义UI
-项目目前UI层大部分方法和变量都是protect，虽然就封装性而言这并不是很好，但你可以继承后快捷实现你的自定义。
-
-例如：
-
-* 重写`getLayoutId()`方法，返回你的自定义布局，重用逻辑的控件只要控件Id一致即可。若需要新增控件，可重载`init(Context context)`方法参考源码实现，其中注意如有自定义参数，需要重载`cloneParams`实现大小屏同步，更甚至可以重载`startWindowFullscreen`和`resolveNormalVideoShow`，参考源码和demo，这很简单， 如Demo中： [SampleCoverVideo](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/SampleCoverVideo.java)。
-
-* 如Demo中：[EmptyControlVideo](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/EmptyControlVideo.java)，重载 `touchSurfaceMoveFullLogic` 和 `touchDoubleUp`，实现了触摸相关的自定义。
-
-* 同样`showWifiDialog`、`showProgressDialog` 、 `showVolumeDialog`等重写实现你的自定义弹窗；onClickUiToggle`、`changeUiTo****`、`OnClick`、`OnTouch`、`touchDoubleUp`等方法重载可自定义手势行为。
-
-#### 3、通过替换实现
-
-如上图所示，前面说过播放内核Player层、Manger层、渲染层都是可以替换的，只要实现了对应的接口，继承后替换对应的实现类，就可以替换对应层的内部实现逻辑。
-例如Demo中： [ListMultiVideoActivity](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/ListMultiVideoActivity.java) 、[CustomManager](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/manager/CustomManager.java) 、[MultiSampleVideo](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/video/MultiSampleVideo.java)  就演示了如何通过自定义Manager实现，多个播放内核同时播放的效果。
-
-
-
-### 4、全屏和非全屏是通过重构 View 来实现的，主要参数有 `cloneParams` \ `resolveFullVideoShow` 、 `startWindowFullscreen` 等方法的实现，另外外部获取记得水涌 player.getCurrentPlayer() 获取区分
-
-
-### 5、整套的自定义demo
-
-[演示整套自定义的Demo](https://github.com/CarGuo/GSYVideoPlayer/tree/master/app/src/main/java/com/example/gsyvideoplayer/exo)
-
-
-
-#### 6、还无法解决(｀・ω・´)，那就提个issue吧！
-
-
-
+[Media3 自定义示例](../app/src/main/java/com/example/gsyvideoplayer/exo) · [更多示例](https://github.com/CarGuo/GSYVideoPlayer/wiki/Examples) · [反馈问题](https://github.com/CarGuo/GSYVideoPlayer/issues)

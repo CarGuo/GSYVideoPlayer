@@ -423,20 +423,24 @@ implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-compose:v16.0.0'
 
 ## 八、模块结构速览
 
-```
-gsyVideoPlayer-compose/
-└── src/main/java/com/shuyu/gsyvideoplayer/compose/
+```text
+gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/
+├── builder/
+│   └── ControllerOptions.kt               # 合并控制器默认值与 Builder 显式参数
+└── compose/
     ├── common/
-    │   └── LifecycleBridge.kt                # 通用 Lifecycle ↔ Compose 桥
+    │   └── LifecycleBridge.kt             # Lifecycle 与 Compose 桥接
     ├── wrapper/
-    │   ├── GSYVideoPlayerView.kt             # 模式一：包装 StandardGSYVideoPlayer
-    │   └── GSYAnyVideoPlayerView.kt          # 模式一通用版：泛型 NormalGSYVideoPlayer
+    │   ├── GSYVideoPlayerView.kt          # 包装 StandardGSYVideoPlayer
+    │   └── GSYAnyVideoPlayerView.kt       # 包装 NormalGSYVideoPlayer 及其子类
     └── native_/
-        ├── GSYComposeHostPlayer.java         # 隐藏 UI 的 host player（仅留 surface_container）
-        ├── GSYPlayerController.kt            # 控制器 + State 同步
-        ├── GSYPlayerState.kt                 # State / Snapshot 数据类
-        ├── GSYPlayerSurface.kt               # Surface + rememberGSYPlayerController
-        └── GSYDefaultControls.kt             # 顶层 GSYComposePlayer + 默认控制条
+        ├── GSYComposeHostPlayer.java      # 仅保留渲染容器的宿主播放器
+        ├── GSYPlayerController.kt         # 控制器与状态同步
+        ├── GSYPlayerState.kt              # 播放状态与快照
+        ├── GSYPlayerEvent.kt              # 一次性播放事件
+        ├── GSYPlayerSurface.kt            # 播放画面与 rememberGSYPlayerController
+        ├── GSYGestureModifier.kt          # 进度、亮度、音量手势
+        └── GSYDefaultControls.kt          # GSYComposePlayer 与默认控制条
 ```
 
 ---

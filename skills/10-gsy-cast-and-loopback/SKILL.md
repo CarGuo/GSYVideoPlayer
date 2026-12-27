@@ -25,14 +25,17 @@ references:
 
 ## 顶层架构
 
-```
-CastCapability (单例)  ← 主线程 API 入口
+```text
+CastCapability（单例，主线程调用）
   ├─ registerProvider(CastProvider)
   ├─ startDiscovery(Context) / stopDiscovery()
   ├─ getAvailableDevices(): List<CastDevice>
-  ├─ connect(device, ConnectCallback) : CastSession（异步）
-  ├─ addListener(CastListener)
-  └─ disconnect()
+  ├─ connect(CastDevice, CastProvider.ConnectCallback): void
+  │   ├─ onConnected(CastSession)
+  │   └─ onError(Throwable)
+  ├─ getActiveSession(): CastSession（可为 null）
+  ├─ addListener(CastListener) / removeListener(CastListener)
+  └─ disconnectIfActive(CastSession) / disconnect()
 ```
 
 对齐 Media3 `Player` 语义：`CastCapability ≈ Player 池`、`activeSession ≈ 当前 Player`、`CastProvider ≈ 渲染后端`、`CastListener/SessionListener ≈ Player.Listener`。见 [CastCapability](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java) 与 [CastProvider](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastProvider.java) 的头 JavaDoc。
@@ -50,7 +53,7 @@ CastCapability (单例)  ← 主线程 API 入口
 | `startDiscovery(Context)` | [#L120-L149](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L120-L149) | 所有已注册 provider 同时开始发现 |
 | `stopDiscovery()` | [#L152-L162](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L152-L162) | 全部停止 |
 | `getAvailableDevices()` | [#L165-L173](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L165-L173) | 快照，跨 provider 聚合 |
-| `connect(CastDevice, ConnectCallback)` | [#L181-L244](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L181-L244) | 会自动 disconnect 旧会话 |
+| `connect(CastDevice, ConnectCallback)` | [#L181-L244](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L181-L244) | 找到对应 Provider 后断开旧会话，通过 `onConnected` 获取新会话 |
 | `disconnectIfActive(CastSession)` | [#L247-L251](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L247-L251) | 仅当指定 session 为当前活跃会话时断开 |
 | `disconnect()` | [#L253-L268](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L253-L268) | release 当前 session |
 | `getActiveSession()` | [#L270-L272](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/CastCapability.java#L270-L272) | 拿当前会话（可能 null） |
@@ -63,7 +66,7 @@ CastCapability (单例)  ← 主线程 API 入口
 | `getProtocol(): String` | 全小写协议 id（`dlna` / `chromecast` / `airplay`） |
 | `startDiscovery(Context, DiscoveryListener)` | 后台线程订阅，回调 postMain |
 | `stopDiscovery()` | 释放订阅、解绑 Service |
-| `connect(CastDevice, ConnectCallback): CastSession` | 建立会话；同步返回 session，异步回调结果 |
+| `connect(CastDevice, ConnectCallback): CastSession` | Provider 层返回会话，DLNA 建连失败时可返回 `null`。连接结果以回调为准 |
 
 线程约定：所有 network IO 由 provider 自己后台跑，回调都 postMain。
 
@@ -115,8 +118,8 @@ app 模块下的 [cast/](../../app/src/main/java/com/example/gsyvideoplayer/cast
 
 ## 常见坑
 
-- 不同 provider 上报的 `CastDevice` 需要用 `getProtocol()` 分组；直接把陌生 protocol 传给 `connect` 会拿到 `IllegalStateException`。
-- Provider 网络 IO 必须在自己线程，`CastCapability` 不做 main 切换。
+- 不同 provider 上报的 `CastDevice` 需要用 `getProtocol()` 分组；未注册的协议会通过 `onError` 报告 `IllegalStateException`。
+- Provider 在后台执行网络 IO。`CastCapability` 将 Provider 的连接结果转到主线程，参数或协议错误可能在调用时直接回调。
 - Wi-Fi 多播锁没拿 → DLNA 发现不到设备：Provider 需要 `WifiManager.MulticastLock`。
 - Loopback 与真实设备同网段时会同时被发现，Demo 里有过滤示例。
 

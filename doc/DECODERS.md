@@ -6,16 +6,42 @@
 
 ## 如何确认媒体能否播放
 
-先看封装和音视频轨道，再看传输方式。以 MP4 为例，`mov` 解复用器负责拆出轨道，视频和音频还分别需要对应的解码器。启用 MediaCodec 时，硬解能力取决于设备、编码规格和分辨率。
+先检查数据能否读到，再检查容器和每条音视频轨道。下面以 HTTPS 上的 MP4 为例。`mov` 解复用器分离两条轨道，视频和音频各自需要可用的解码器。
 
-| 用途 | 本版配置示例 |
-| --- | --- |
-| 视频解码 | H.264、HEVC、MPEG-4、VP8、VP9、MJPEG |
-| 音频解码 | AAC、AAC LATM、MP3、FLAC、G.711 A-law（`pcm_alaw`） |
-| 解复用 | MOV/MP4、MPEG-TS、FLV、AVI、HLS、RTSP |
-| MJPEG | HTTP multipart 使用 `mpjpeg` 解复用器，裸 MJPEG 使用 `mjpeg` 解复用器和解析器 |
+```mermaid
+flowchart LR
+    source["HTTPS"] --> demux["MP4 · mov 解复用"]
+    demux --> video["H.264 解码"] --> screen["画面"]
+    demux --> audio["AAC 解码"] --> sound["声音"]
+```
 
-完整构建选项见 [arm64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/arm64.flags)、[armv7a](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/armv7a.flags) 和 [x86_64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/x86_64.flags)。自定义构建可在输出目录的 `include/config_components.h` 查看最终启用项。
+- **有画面但无声**时，核对音轨编码。例如 `aac` 和 `pcm_alaw`（G.711 A-law）已启用，`ac3` 只有解析器。解析器能识别帧边界，解码音频还需要解码器。
+- **MJPEG 摄像头**通过 HTTP 返回 multipart 时，使用 `mpjpeg` 解复用器。裸 MJPEG 流使用 `mjpeg` 解复用器和解析器。
+- **硬解**由 IJK 单独接入 Android MediaCodec。实际可用性还取决于设备、编码规格和分辨率。
+
+### 16.0.0 实际启用的 FFmpeg 组件
+
+[原生库清单](IJK_FFMPEG6_NATIVE.md)中的三种 ABI 使用相同的组件配置。下表涵盖 34 个协议配置项、25 个解复用器、12 个解析器、22 个解码器和 2 个编码器。名称来自 `config_components.h` 中值为 `1` 的宏，省略 `CONFIG_` 前缀和类别后缀。例如 `hevc` 表示 H.265。部分协议供 IJK 内部使用。
+
+| 组件 | 数量 | 配置名称 |
+| --- | ---: | --- |
+| 协议 · 网络 | 18 | `http` `https` `httpproxy` `tls` `tcp` `udp` `udplite` `ftp` `gophers` `hls` `rtmp` `rtmpt` `ffrtmphttp` `rtp` `srtp` `prompeg` `ipfs_gateway` `ipns_gateway` |
+| 协议 · 文件与数据 | 10 | `file` `fd` `pipe` `data` `async` `cache` `concat` `concatf` `crypto` `tee` |
+| 协议 · IJK | 6 | `ijkhttphook` `ijklongurl` `ijkmediadatasource` `ijksegment` `ijktcphook` `ijkio` |
+| 解复用 · 容器 | 9 | `mov` `matroska` `avi` `asf` `rm` `flv` `live_flv` `mpegps` `mpegts` |
+| 解复用 · 流与列表 | 8 | `hls` `rtp` `rtsp` `sdp` `webm_dash_manifest` `ijklivehook` `ijklas` `concat` |
+| 解复用 · 其他输入 | 8 | `aac` `flac` `mp3` `hevc` `mjpeg` `mpjpeg` `mpegvideo` `data` |
+| 码流解析器 | 12 | `aac` `aac_latm` `ac3` `flac` `h263` `h264` `hevc` `mjpeg` `mpeg4video` `mpegaudio` `mpegvideo` `vp9` |
+| 解码 · 视频 | 12 | `h264` `hevc` `mpeg4` `h263` `h263i` `h263p` `flv` `mjpeg` `vp6` `vp6f` `vp8` `vp9` |
+| 解码 · 音频 | 10 | `aac` `aac_latm` `flac` `mp3` `mp3float` `mp3adu` `mp3adufloat` `mp3on4` `mp3on4float` `pcm_alaw` |
+| 编码器 | 2 | `png` `pcm_alaw` |
+| 复用器 | 0 | 未启用 |
+
+**速查图**　[协议](../img/code/code01.jpg) · [解复用器](../img/code/code02.jpg) · [码流解析器](../img/code/code03.jpg) · [视频解码器](../img/code/code04.jpg) · [音频解码器](../img/code/code05.jpg) · [编码与封装](../img/code/code06.jpg)
+
+**读取和写入要分开查。** `mov` 可读取 MP4。虽然构建参数中有 `--enable-muxer=mp4`，最终 `CONFIG_MP4_MUXER=0`，本版没有 MP4 封装输出。`webm_dash_manifest` 只对应 WebM DASH 清单，通用 `dash` 解复用器未启用。
+
+各 ABI 的 FFmpeg 构建参数见 [arm64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/arm64.flags)、[armv7a](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/armv7a.flags) 和 [x86_64](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/android/contrib/ffmpeg6/x86_64.flags)。按[复建说明](../third_party/gsy-ijk/README.md)构建后，在输出目录的 `evidence/<ABI>/config_components.h` 核对最终结果。
 
 ## HLS 播放列表没有后缀时
 
@@ -31,7 +57,7 @@
 | --- | --- |
 | `OPT_CATEGORY_FORMAT` | [解复用](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/options_table.h)和协议参数，如 [RTSP](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/rtsp.c) 的 `timeout` |
 | `OPT_CATEGORY_CODEC` | [编解码器参数](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavcodec/options_table.h) |
-| `OPT_CATEGORY_SWS` | [缩放和像素格式转换](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libswscale/options.c) |
+| `OPT_CATEGORY_SWS` | [缩放和像素格式转换](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libswscale/options.c)。IJK 通过视频滤镜读取 `sws_flags` 等参数，本版[关闭了这条路径](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/config.h#L32-L37)。 |
 | `OPT_CATEGORY_PLAYER` | [IJK 播放器选项](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)，包括 `soundtouch` 和 MediaCodec |
 
 - RTSP 的 FORMAT `timeout` 单位为微秒，`20_000_000` 表示 20 秒。PLAYER `rtsp-live-max-buffer-ms` 按毫秒限制直播队列，默认 `0` 关闭，启用范围为 `500..60000`。它会丢弃过旧媒体。倍速和直播设置详见[常见问题](QUESTION.md)。
@@ -40,7 +66,20 @@
 
 ## 历史编译选项参考
 
-下面保留旧版选项清单和音频编译示例，包含已过时或未在当前库启用的外部编码器与 API。它们不是本版格式清单或可直接复制的 FFmpeg 6 构建配置；当前能力以固定源码配置、目标媒体和设备验证为准。
+以下命令在 [FFmpeg 源码目录](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/configure#L67-L73)中列出可选项。实际启用情况见上方组件表。
+
+```sh
+./configure --list-encoders
+./configure --list-decoders
+./configure --list-muxers
+./configure --list-demuxers
+./configure --list-protocols
+```
+
+下面保留旧版编译示例和选项定义，包含已经过时的 API 和本版未启用的组件。复建 16.0.0 请使用上方固定版本的构建参数。
+
+<details>
+<summary>旧版音视频编译示例</summary>
 
 ### 常用音频编译方式小结
 
@@ -178,19 +217,10 @@
     --enable-decoder=wmv3_vdpau
     --enable-decoder=wmv3image
 
+</details>
 
-
-### ffmpeg 支持的编码，解码，容器等格式如下图
-
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code01.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code02.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code03.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code04.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code05.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/code06.jpg)
-
-
-
+<details>
+<summary>旧版 IJK 与 FFmpeg 选项定义</summary>
 
 2. 参数含义
 category
@@ -1059,3 +1089,5 @@ static const AVOption ffp_context_options[] = {
     { NULL }
 };
 ```
+
+</details>

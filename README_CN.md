@@ -1,5 +1,5 @@
 
-**[Click to see the English version](README.md)**
+**[Click to see the English version](README.md)** · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki) · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN)
 
 ![](./img/home_logo.png)
 
@@ -430,50 +430,67 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
  **使用说明**      | ***[--- 简单使用，快速上手文档](doc/USE.md)***
  **建议阅读**      | ***[--- 移动开发者必知的音视频基础知识1](https://juejin.cn/post/7057132141875822622)、[--- 移动开发者必知的音视频基础知识2](https://mp.weixin.qq.com/s/HjSdmAsHuvixCH_EWdvk3Q)***
  **项目解析说明**    | ***[--- 项目解析说明、包含项目架构和解析](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md)***
- 接口文档入口        | **[--- 使用说明、接口文档 - 入口](https://github.com/CarGuo/GSYVideoPlayer/wiki)**
+ **接口文档** | [Wiki 首页](https://github.com/CarGuo/GSYVideoPlayer/wiki) · [首次播放](https://github.com/CarGuo/GSYVideoPlayer/wiki/Start) · [从 v15 升级](https://github.com/CarGuo/GSYVideoPlayer/wiki/Migration) · [示例与源码](https://github.com/CarGuo/GSYVideoPlayer/wiki/Examples)
  **问题集锦入口**    | ***[--- 问题集锦 - 入口（大部分你遇到的问题都在这里解决） ](doc/QUESTION.md)***
  编码格式          | **[--- IJK so文件配置格式说明](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/DECODERS.md)**
  编译自定义SO       | **[--- IJKPlayer编译自定义SO - 入口](doc/BUILD_SO.md)**
  版本更新说明        | **[--- 版本更新说明 - 入口](doc/UPDATE_VERSION.md)**
  compileSdk 太高 | --- **[#3514](https://github.com/CarGuo/GSYVideoPlayer/issues/3514)**
 
-![框架图](./img/StructureChart2.jpg)
-![框架图2](./img/StructureChart3.jpg)
-![框架图3](./img/p1.png)
-![框架图4](./img/p4.png)
-![框架图5](./img/p2.png)
+### v16 播放架构
 
-> 更多可见：https://codewiki.google/github.com/carguo/gsyvideoplayer
+![View 和 Compose 如何连接播放管理器、内核、缓存和画面输出](./img/StructureChart2.jpg)
+
+<details>
+<summary>展开查看全屏切换、模块依赖、内核与缓存</summary>
+
+**全屏切换**　同一次播放绑定新的全屏 Surface 时，`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。
+
+![从页面内播放切换到全屏的时序](./img/StructureChart3.jpg)
+
+**模块依赖**　按箭头查看整包和各可选模块引入的依赖。
+
+![Maven Central 上 15 个模块的直接依赖](./img/p1.png)
+
+**播放内核**　`PlayerFactory` 通过 `IPlayerManager` 接入四种内核。
+
+![IJK、Media3、系统 MediaPlayer 与阿里云播放器](./img/p2.png)
+
+**缓存**　代理缓存、Media3 播放缓存和离线下载使用各自的目录。
+
+![缓存实现、数据来源与目录](./img/p4.png)
+
+</details>
+
+[分层说明与扩展点](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
+
+<a id="player-gallery"></a>
 
 ## 四、运行效果
 
-* ### 1、打开一个播放(旋转、镜像、填充)
+以下画面在 Android 真机上录制。演示页使用 v16.0.0 控件、转码后的项目样片、本地弹幕和缩略图。
 
-<img src="./img/11.gif" width="240px" height="426px"/>
+### 镜像、旋转与画面比例
 
-* ### 2、列表/详情模式(动画、旋转、小窗体)
+![播放中切换镜像、旋转角度和画面比例](./img/11.gif)
 
-<div>
-<img src="./img/22.gif" width="240px" height="426px"/>
-<img src="./img/33.gif" width="240px" height="426px"/>
-<img src="./img/44.gif" width="240px" height="426px"/>
-</div>
+### 列表与窗口切换
 
-* ### 3、弹幕
+| 切换列表视频 | 进入全屏再返回 | 小窗播放再回到列表 |
+| :---: | :---: | :---: |
+| <img src="./img/22.gif" alt="切换列表视频" width="236"> | <img src="./img/33.gif" alt="进入全屏再返回" width="236"> | <img src="./img/44.gif" alt="小窗播放再回到列表" width="236"> |
 
-<img src="./img/55.gif" width="240px" height="426px"/>
+### 弹幕与画面效果
 
-* ### 4、滤镜和GL动画
+| 滚动弹幕 | 切换 GL 滤镜 |
+| :---: | :---: |
+| <img src="./img/55.gif" alt="滚动弹幕" width="372"> | <img src="./img/09.gif" alt="切换 GL 滤镜" width="372"> |
 
-<img src="./img/09.gif"/>
+<img src="./img/99.png" alt="竖屏视频居中，两侧填充模糊背景" width="600">
 
-* ### 6、背景铺满模糊播放
+### 拖动进度条预览
 
-<img src="./img/99.png" width="426px" height="240px"/>
-
-* ### 7、进度条小窗口预览
-
-<img src="./img/07.gif" height="240px"/>
+![拖动进度条时显示对应的 WebVTT 缩略图](./img/07.gif)
 
 当前 demo 使用 WebVTT 缩略图轨道实现预览，不再对原视频做客户端批量抽帧。VTT 可以指向独立图片，也可以指向雪碧图坐标，例如：
 
@@ -542,8 +559,14 @@ WEBVTT
 
 ## 依赖大小参考
 
-建议使用ndk过滤，详细参考 [参考第四条 ： 4、NDK的so支持](http://www.jianshu.com/p/86e4b336c17d)
-![](https://ooo.0o0.ooo/2017/06/15/5941f343a39f5.png)
+以下数据来自 Maven Central 发布的 `16.0.0` 原生库。AAR 列为下载文件大小，`.so` 列为包内所有原生库解压后的大小之和。最终安装包大小还取决于 ABI 筛选、拆包和压缩方式。
+
+| 模块 | ABI | AAR (MiB) | 解压后 `.so` (MiB) |
+| --- | --- | ---: | ---: |
+| `gsyvideoplayer-arm64` | arm64-v8a | 5.98 | 14.77 |
+| `gsyvideoplayer-armv7a` | armeabi-v7a | 5.12 | 11.14 |
+| `gsyvideoplayer-x64` | x86_64 | 6.22 | 17.90 |
+| `gsyvideoplayer-ex_so` | arm64-v8a, armeabi-v7a, x86_64 | 17.31 | 43.80 |
 
 ## Star History Chart
 

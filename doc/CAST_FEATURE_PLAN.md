@@ -32,6 +32,8 @@
 
 ## 1. 能力目标
 
+> 第 2、3 节展示 v16.0.0 的实际架构。下表保留立项时的验收目标，第 4、6 至 8 节保留立项时的规划，不代表已交付的功能或测试结果。
+
 在 GSYVideoPlayer 上补齐"投屏"能力，覆盖 5 个可断言的能力点：
 
 | 编号 | 能力 | 判据 |
@@ -46,39 +48,29 @@
 
 ## 2. 分层架构
 
-对齐 [ARCHITECTURE.md](./ARCHITECTURE.md) 中的原则 **"播放内核只负责媒体解码和时间线，跨内核能力尽量放在播放器 UI 或 GSY 管理层"**。
+[播放器分层](./ARCHITECTURE.md)中，Demo 负责本地与远端的播放交接，协议实现通过 SPI 接入。
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│ Demo 层 (app/)                                              │
-│   ├─ MainActivity 新增按钮："投屏DEMO"（追加，不改现有）      │
-│   ├─ CastDemoActivity                                       │
-│   └─ SampleCastControlVideo extends StandardGSYVideoPlayer  │
-├─────────────────────────────────────────────────────────────┤
-│ UI overlay 层                                               │
-│   ├─ CastButton (video_layout_standard.xml 追加，非必现)     │
-│   └─ CastDeviceListDialog                                   │
-├─────────────────────────────────────────────────────────────┤
-│ 内核 SPI 层（gsyVideoPlayer-java，minSdk 23）              │
-│   ├─ CastCapability     ── 能力声明（是否支持 DLNA/其他协议）│
-│   ├─ CastProvider       ── 发现 / 建连 / 会话工厂            │
-│   ├─ CastSession        ── 单次投屏会话：load/play/pause/    │
-│   │                        stop/seek/status/事件回调         │
-│   └─ 三方厂商实现（Chromecast / 乐播 等）走同一 SPI 挂接      │
-├─────────────────────────────────────────────────────────────┤
-│ 可选协议实现（gsyVideoPlayer-cast，minSdk 26）              │
-│   ├─ JupnpDlnaProvider  ── Registry + Discovery             │
-│   └─ JupnpDlnaSession   ── AVTransport1 action 封装         │
-├─────────────────────────────────────────────────────────────┤
-│ 本地 loopback 接收端（Demo 层，用于单机自投自收验收）        │
-│   DevReceiverService(:dlna) 前台 Service 内                 │
-│     ├─ jUPnP LocalDevice（MediaRenderer:1）                 │
-│     └─ LoopbackAvTransportService                           │
-│   通过 jUPnP UDA-SSDP 在本机注册 & 被同 App 内的 sender 发现 │
-└─────────────────────────────────────────────────────────────┘
+```text
+app 发送端
+  MainActivity → CastDemoActivity → SampleCastControlVideo（继承 StandardGSYVideoPlayer）
+  ├─ sample_cast_video.xml 中的 cast_entry → AlertDialog 选择设备
+  └─ cast_remote_overlay 提供远端播放、暂停、定位与断开操作
+                  ↓ GSYVideoManager.instance().getCastCapability()
+gsyVideoPlayer-java（minSdk 23）
+  CastCapability 管理已注册的 Provider、设备列表和当前会话
+  ├─ CastProvider 负责发现与建连 → ConnectCallback.onConnected(CastSession)
+  └─ CastSession 接收播控命令 → SessionListener 回报状态、进度和错误
+                  ↓ Demo 显式注册 JupnpDlnaProvider
+gsyVideoPlayer-cast（可选，minSdk 26）
+  ├─ JupnpDlnaProvider 通过 jUPnP 发现设备，创建 JupnpDlnaSession
+  └─ JupnpDlnaSession 通过 JupnpActions 发命令，使用 PollRound 汇总轮询结果
+                  ↓ DLNA / UPnP
+接收端
+  ├─ 局域网 DLNA 设备
+  └─ 同机 Demo 的 DevReceiverService（:dlna 进程）
 ```
 
-**关键设计**：SPI（CastCapability/CastProvider/CastSession）与 `GSYVideoManager` 解耦，通过事件回调对接 Demo；本地播放器不感知远端存在，只按 Demo 层调度进入"暂停 + 覆盖 CastOverlay"状态。本地验收（同机自投自收）走 `DevReceiverService(:dlna)` 里托管的 jUPnP `LocalDevice` + `LoopbackAvTransportService`，与线上真投屏走**完全相同的 DLNA/UPnP 协议**，仅设备位置不同。
+连接成功后，`SampleCastControlVideo` 释放由当前页面持有的本地播放，显示遥控层，再调用 `setMediaItem`。点击遥控层的“断开投屏”会请求远端停止。只有确认 `STOPPED`、当前页面仍在前台且播放源和会话仍匹配时，才按最后进度恢复本地播放。普通控制失败或位置查询失败不会自动切回本地。
 
 ---
 
@@ -88,25 +80,27 @@
 
 协议无关 SPI 保留在 `gsyVideoPlayer-java`；jUPnP DLNA/UPnP 实现由
 `gsyVideoPlayer-cast` 独立发布。默认播放器不传递 jUPnP/Jetty，维持 API 23 下限；只有显式
-依赖投屏 artifact 的应用受 Jetty 约束要求 API 26。三方厂商 SDK（乐播等闭源）仍走 flavor /
-独立 AAR 分发。
+依赖投屏 artifact 的应用受 Jetty 约束要求 API 26。v16.0.0 提供 DLNA 实现，Chromecast、乐播等仅为可扩展方向。
 
 ### 3.2 SPI 与协议实现目录
 
-```
+```text
 gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cast/
-├── CastCapability.java        （SPI：能力声明）
-├── CastProvider.java          （SPI：发现 / 建连 / 会话工厂）
-├── CastSession.java           （SPI：单次会话生命周期与命令面）
-├── CastState.java             （枚举：IDLE/CONNECTING/PLAYING/PAUSED/...）
-├── CastListener.java          （事件回调）
+├── CastCapability.java        （管理协议、设备与当前会话）
+├── CastProvider.java          （发现与建连接口）
+├── CastSession.java           （会话生命周期与播控接口）
+├── CastState.java             （会话状态）
+├── CastListener.java          （设备列表、会话状态与错误回调）
+├── SessionListener.java       （会话状态、进度与错误回调）
 ├── CastDevice.java
 └── CastMediaInfo.java
 
 gsyVideoPlayer-cast/src/main/java/com/shuyu/gsyvideoplayer/cast/dlna/
-├── DidlLite.java
-├── JupnpDlnaProvider.java     （jUPnP Registry + Discovery）
-└── JupnpDlnaSession.java      （封装 AVTransport1 action）
+├── DidlLite.java              （媒体元数据）
+├── JupnpDlnaProvider.java     （设备发现与建连）
+├── JupnpDlnaSession.java      （命令调度与会话状态）
+├── JupnpActions.java          （AVTransport 与 RenderingControl 操作）
+└── PollRound.java             （汇总一轮播放状态与位置查询）
 ```
 
 > 注：`gsyvideoplayer-cast` 的 POM 统一传递 jUPnP/Jetty，并通过 AAR Manifest 合并所需 Service
@@ -114,15 +108,22 @@ gsyVideoPlayer-cast/src/main/java/com/shuyu/gsyvideoplayer/cast/dlna/
 
 ### 3.3 App 层：本地 loopback 接收端
 
-用于同机自投自收验收（同时也是最直白的 DLNA renderer 参考实现）：
+回环接收端只在 Demo 中提供。授予悬浮窗权限后，`DevReceiverService` 在 `:dlna` 进程中作为 `mediaPlayback` 前台服务运行，用 `LoopbackDeviceFactory` 创建并注册 jUPnP `MediaRenderer:1`。
 
+```text
+app/src/main/java/com/example/gsyvideoplayer/
+├── cast/
+│   ├── DevReceiverService.java
+│   ├── LoopbackDeviceFactory.java
+│   ├── LoopbackAvTransportService.java
+│   ├── LoopbackRenderingControlService.java
+│   └── CastReceiverFloatingWindow.java
+└── video/
+    ├── CastReceiverPlayer.java
+    └── manager/CastReceiverManager.java
 ```
-app/src/main/java/com/example/gsyvideoplayer/cast/
-└── DevReceiverService.java     （前台 Service, foregroundServiceType=mediaPlayback）
-    ├─ jUPnP UpnpService（Registry + StreamServer）
-    ├─ LocalDevice: urn:schemas-upnp-org:device:MediaRenderer:1
-    └─ LoopbackAvTransportService（AVTransport1 服务实现，回调驱动本地 IJK/EXO 起播）
-```
+
+`LoopbackAvTransportService` 将播控命令交给 `CastReceiverFloatingWindow`。窗内的 `CastReceiverPlayer` 通过独立的 `CastReceiverManager` 使用 `IjkPlayerManager`。`LoopbackRenderingControlService` 只记录音量与静音值，不调节实际播放音量。
 
 ---
 
@@ -149,8 +150,8 @@ app/src/main/java/com/example/gsyvideoplayer/cast/
 | [video_layout_standard.xml](../gsyVideoPlayer-java/src/main/res/layout/video_layout_standard.xml) | 零改动 | 投屏按钮放 Demo 层 layout：`sample_cast_video.xml` |
 | [PlayerFactory](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/PlayerFactory.java) 三内核切换 | 零改动 | 投屏通过 SPI 与内核解耦 |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | 架构说明 | 对齐分层原则 |
-| [gradle/dependencies.gradle](../gradle/dependencies.gradle) | 追加 `jUPnP 3.0.3` 可选依赖 | 只在启用 cast 源集时生效，不进入基础 AAR classpath |
-| [publish.gradle](../gradle/publish.gradle) 发布链 | 零改动 | 投屏并入 `gsyVideoPlayer-java`，不新增发布 artifact |
+| [gradle/dependencies.gradle](../gradle/dependencies.gradle) | 追加 `jUPnP 3.0.3` 可选依赖 | 仅由可选的 `gsyVideoPlayer-cast` 模块引入 |
+| [gsyVideoPlayer-cast/build.gradle](../gsyVideoPlayer-cast/build.gradle) 发布配置 | 独立发布协议实现 | SPI 保留在 `gsyVideoPlayer-java`，DLNA 实现由 `gsyvideoplayer-cast` 提供 |
 
 ---
 

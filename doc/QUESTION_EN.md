@@ -13,7 +13,7 @@
 - For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-27) and [native fixes for looping, HTTP reads and SoundTouch integer overflow](IJK_FFMPEG6_NATIVE.md).
 
 
-#### ijkplayer mode, you may need a complete list of options: [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
+See [question 28 for the IJK option tables](#28-how-ijk-options-reach-the-player) and the [codec configuration for this build](DECODERS_EN.md).
 
 > Online analysis: https://gpac.github.io/mp4box.js/test/filereader.html
 
@@ -127,7 +127,7 @@ The simulator does not accept it!
 
 3. What is the resolution and frame rate of the video, and does the machine support it?
 
-Step 3 can be tried by reducing the multiple:
+If decoding falls behind, test dropping late video frames. The `framedrop` option below leaves playback speed unchanged.
 
 ```
 VideoOptionModel videoOptionModel =
@@ -168,78 +168,36 @@ list.add(videoOptionModel);
 list.add(videoOptionModel2);
 GSYVideoManager.instance().setOptionModelList(list);
 ```
-#### 17. There is a problem with rtsp connection
 
-```
-VideoOptionModel videoOptionModel = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");
-List<VideoOptionModel> list = new ArrayList<>();
-list.add(videoOptionModel);
-GSYVideoManager.instance().setOptionModelList(list);
+#### 17. How do I set TCP and a timeout for RTSP?
+
+If the server supports TCP, set `rtsp_transport=tcp` before requesting playback. This example uses the default manager, preserves unrelated options and sets the [RTSP socket timeout](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavformat/rtsp.c#L101) to 20 seconds.
+
+```java
+GSYVideoManager manager = GSYVideoManager.instance();
+int format = IjkMediaPlayer.OPT_CATEGORY_FORMAT;
+List<VideoOptionModel> options = new ArrayList<>();
+List<VideoOptionModel> current = manager.getOptionModelList();
+if (current != null) {
+    for (VideoOptionModel item : current) {
+        if (item == null) continue;
+        if (item.getCategory() == format && ("rtsp_transport".equals(item.getName())
+                || "timeout".equals(item.getName()))) continue;
+        options.add(item);
+    }
+}
+options.add(new VideoOptionModel(format, "rtsp_transport", "tcp"));
+options.add(new VideoOptionModel(format, "timeout", 20_000_000));
+manager.setOptionModelList(options);
 ```
 
-More optimization (one setOption corresponds to VideoOptionModel in gsy)
-```
-//Hard decoding: 1, on, 0, off
-//mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", 1);
-//Soft decoding: 1, on, 0, off
-//mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "videotoolbox", 0);
-
-//rtsp settings https://ffmpeg.org/ffmpeg-protocols.html#rtsp
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_flags", "prefer_tcp");
-
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "allowed_media_types", "video"); //Configure according to media type
-// 16.0.0: FFmpeg 6 RTSP timeout is in microseconds: 20_000_000 = 20 seconds.
-// The option is now preserved for RTSP; review old values without automatic conversion.
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "timeout", 20_000_000L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "buffer_size", 1316);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "infbuf", 1);  // Infinite read
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzemaxduration", 100L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 10240L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "flush_packets", 1L);
-// Disable packet-buffering only when needed; rtsp-live-max-buffer-ms does not require it.
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0L);
-mMediaPlayer.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1L);
-```
-corresponding
-```
-List<VideoOptionModel> list = new ArrayList<>();
-VideoOptionModel videoOptionMode01 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "fast", 1);//No extra optimization
-list.add(videoOptionMode01);
-VideoOptionModel videoOptionMode02 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "probesize", 200);//10240
-list.add(videoOptionMode02);
-VideoOptionModel videoOptionMode03 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "flush_packets", 1);
-list.add(videoOptionMode03);
-//pause output until enough packets have been read after stalling
-VideoOptionModel videoOptionMode04 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "packet-buffering", 0);//Whether to enable buffering
-list.add(videoOptionMode04);
-//drop frames when cpu is too slow：0-120
-VideoOptionModel videoOptionMode05 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1);//Frame dropping, if it is too stuck, you can try to drop frames
-list.add(videoOptionMode05);
-//automatically start playing on prepared
-VideoOptionModel videoOptionMode06 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 1);
-list.add(videoOptionMode06);
-VideoOptionModel videoOptionMode07 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_CODEC, "skip_loop_filter", 48);//Default value 48
-list.add(videoOptionMode07);
-//max buffer size should be pre-read：Default is 15*1024*1024
-VideoOptionModel videoOptionMode11 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max-buffer-size", 0);//Maximum cache number
-list.add(videoOptionMode11);
-VideoOptionModel videoOptionMode12 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "min-frames", 2);//Default minimum frame number 2
-list.add(videoOptionMode12);
-VideoOptionModel videoOptionMode13 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "max_cached_duration", 30);//Maximum cache duration
-list.add(videoOptionMode13);
-//input buffer:don't limit the input buffer size (useful with realtime streams)
-VideoOptionModel videoOptionMode14 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "infbuf", 1);//Whether to limit the input cache number
-list.add(videoOptionMode14);
-VideoOptionModel videoOptionMode15 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "fflags", "nobuffer");
-list.add(videoOptionMode15);
-VideoOptionModel videoOptionMode16 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "rtsp_transport", "tcp");//tcp data transmission
-list.add(videoOptionMode16);
-VideoOptionModel videoOptionMode17 = new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_FORMAT, "analyzemaxduration", 100);//Analysis stream duration: default 1024*1000
-list.add(videoOptionMode17);
-
-GSYVideoManager.instance().setOptionModelList(list);
-```
+| Goal | Option | Notes for 16.0.0 |
+| --- | --- | --- |
+| Set the socket I/O timeout | FORMAT `timeout` | Use microseconds. Check old settings when upgrading. `20_000` means only 20 milliseconds. |
+| Limit the live queue | PLAYER `rtsp-live-max-buffer-ms` | Default `0` disables the limit. Use `500..60000` milliseconds to enable it. Recovery at 1× discards old media. You can leave `packet-buffering` enabled. |
+| Adjust probing | FORMAT `probesize` and `analyzeduration` | Use bytes and microseconds respectively. Very low limits can leave track information incomplete. |
+| Adjust read-ahead | PLAYER `min-frames` and `max-buffer-size` | [Native defaults](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_def.h#L92-L100) are `50000` and 15 MiB respectively. The minimum for `min-frames` is `2`. |
+| Adjust decoding | CODEC `skip_loop_filter` | [FFmpeg defaults](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23756e6a3fa9d1b3097d4/libavcodec/options_table.h#L257-L266) to `0`. `48` requests skipping loop filtering for all frames and may reduce image quality. |
 
 #### 18. url switching 400/404 (http and https domain names are shared, etc.)
 
@@ -299,16 +257,17 @@ protected void resolveNormalVideoShow(View oldF, ViewGroup vp, GSYVideoPlayer gs
 }
 ```
 
-#### 20. Start playing at a precise time
+#### 20. How do I choose a start position?
 
-Note that this is a global setting. After setting, you need to clear this item if you don't need it.
+Set `startPosition` in milliseconds. Seek precision depends on the media and the data source. Remove this option from the default manager before playing another item that should start from the beginning.
+
+```java
+int startPosition = 6_000;
+VideoOptionModel start = new VideoOptionModel(
+        IjkMediaPlayer.OPT_CATEGORY_PLAYER, "seek-at-start", startPosition);
 ```
-VideoOptionModel videoOptionModel =
-                new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "seek-at-start", startPosition);
-        List<VideoOptionModel> list = new ArrayList<>();
-        list.add(videoOptionModel);
-        GSYVideoManager.instance().setOptionModelList(list);
-```
+
+Add `start` to a copy of the current options, replacing any existing PLAYER `seek-at-start` entry. Then call `manager.setOptionModelList(options)`. This also works with seekable local files.
 
 #### 21. AudioManager leak
 
@@ -320,17 +279,9 @@ Direct HTTP does not reconnect by default. A truncated response may end with a r
 
 For stable progressive MP4 resources with range support and a strong ETag, the 16.0.0 IJK manager accepts an explicit `ijkhttphook:` prefix. An [eligible request](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/IjkPlayerManager.java) gets at most one callback retry per player instance. Recovery checks the final URL, strong ETag, total size and range offset. Initial connection retries are separate from read retries. Direct HTTP with `reconnect=1` cannot guarantee identity when the original response has no strong ETag. The host must set a timeout and manage dynamic resources, custom ranges and existing retry policies separately. See the [network tests](../tests/r8-consumer/DEVICE.md).
 
-#### 22. mkv subtitles in ijk mode
+#### 22. Can IJK display embedded MKV subtitles?
 
-In addition to selecting a track, you can also configure
-
-```
-VideoOptionModel videoOptionModel =
- new VideoOptionModel(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "subtitle", 1);
-List<VideoOptionModel> list = new ArrayList<>();
-list.add(videoOptionModel);
-GSYVideoManager.instance().setOptionModelList(list);
-```
+The `matroska` demuxer can identify subtitle tracks. The [FFmpeg configuration](DECODERS_EN.md) for the three default ABIs in 16.0.0 includes no subtitle decoders. Selecting the track or setting PLAYER `subtitle=1` alone cannot decode it. For a custom build, check the subtitle format and its decoder first.
 
 #### 23. Black screen problem from cover to playback
 
@@ -380,17 +331,42 @@ GSYVideoManager.instance().setOptionModelList(list);
         });
 ```
 
-## 28.
+### 28. How IJK options reach the player
 
+Before requesting playback, pass a list of [VideoOptionModel](../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/model/VideoOptionModel.java) entries to the manager for that player. Each entry takes a category, a name and an `int` or `String` value. `setOptionModelList` replaces the entire list. See question 17 for an example that preserves other settings.
 
+```mermaid
+flowchart TD
+    option["VideoOptionModel"] --> manager["setOptionModelList"]
+    manager -->|Prepare request| session["PlaybackSession copies the options"]
+    session -->|IjkPlayerManager applies each entry| apply["IjkMediaPlayer.setOption"]
+    apply --> ready["prepareAsync"]
+```
 
+The [playback session](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/PlaybackSession.java) copies the list when preparation is requested. Later edits apply to the next preparation. [IjkPlayerManager](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/IjkPlayerManager.java) forwards each option by category. Use `FORMAT` for protocols and demuxers, `CODEC` for decoders, and `PLAYER` for player behavior. `SWS` covers scaling and pixel conversion, but this build disables the video filter path that reads those options. See the [category constants](DECODERS_EN.md#configure-ijk-options).
 
-#### More configurations
+**Quick reference images** [IJK option categories](../img/code/option1.jpg) · [From settings to playback preparation](../img/code/option2.jpg)
 
-For more configurations, please refer to the links and pictures below
+#### Input, display and seeking
 
+The first column lists historical desktop `ffplay` flags. Use the Android APIs or option names in the last column. Explicit GSY or app settings can override the defaults in the [native IJK option table](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h).
 
-##### [ff_ffplay_options](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)
+| Historical flags | Purpose | Android IJK in GSY 16.0.0 |
+| --- | --- | --- |
+| `-x` `-y` `-s` `-fs` `-window_title` | Window size, fullscreen and title | Configure the Android layout and player view. Use `startWindowFullscreen(...)` to enter fullscreen. |
+| `-an` `-vn` `-nodisp` | Disable audio, video or display | PLAYER `an`, `vn` and `nodisp` each default to `0`. Set the relevant option to `1`. To keep the audio track and mute it, use the manager’s `setNeedMute(true)`. |
+| `-sn` | Disable subtitles | PLAYER `subtitle` defaults to `0`. Set it to `1` to request decoding. The three default ABIs include no subtitle decoders. |
+| `-ss` `-t` `-bytes` | Start position, duration and byte seeking | PLAYER `seek-at-start` defaults to `0` milliseconds. Use `seekTo(ms)` during playback. The app controls when to stop. IJK exposes no equivalent byte-seek switch. |
+| `-f` `-codec` | Select an input format or decoder | PLAYER `iformat` selects an enabled demuxer such as `mov`. The default is automatic detection. Use CODEC for decoder parameters. PLAYER has no `codec` key. |
+| `-af` `-autorotate` | Audio filtering and rotation | This [IJK build](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/config.h#L32-L37) disables the filter path. GSY sets PLAYER `mediacodec-auto-rotate=1` when enabling hardware decoding. Keep `find_stream_info=1` for rotation metadata. |
 
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/option1.jpg)
-![](https://raw.githubusercontent.com/CarGuo/GSYVideoPlayer/master/img/code/option2.jpg)
+#### Tracks, synchronization and buffering
+
+| Historical flags | Purpose | Android IJK in GSY 16.0.0 |
+| --- | --- | --- |
+| `-ast` `-vst` `-sst` | Select audio, video or subtitle tracks | After preparation, inspect `getTrackInfo()` and call `selectTrack(index)` for a supported track. Indices depend on the media. |
+| `-stats` `-sync` | Monitor frame rate and control synchronization | Call `getVideoOutputFramesPerSecond()` on the `IjkMediaPlayer` instance for output FPS. PLAYER `sync-av-start` defaults to `1`. It synchronizes startup only and cannot select a master clock. |
+| `-fast` `-framedrop` | Optimize decoding or drop late frames | PLAYER `fast` and `framedrop` both default to `0`. `fast=1` allows optimizations that may deviate from the specification. `framedrop` accepts `-1..120` and does not set playback speed. |
+| `-infbuf` | Bypass the input buffer limit | PLAYER `infbuf` defaults to `0`. Setting it to `1` bypasses normal read-ahead limits and can increase memory use. See question 17 to limit live RTSP buffering. |
+| `-loop` | Repeat playback | Prefer `setLooping(true)`. IJK maps PLAYER `loop=1` to a single play and `loop=0` to continuous looping. |
+| `-autoexit` `-exitonkeydown` `-exitonmousedown` | Exit on completion, key press or click | Handle completion, keys and touch in the app. Release the player according to the screen lifecycle. |
