@@ -556,12 +556,16 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
             Debuger.printfLog("onClickStartError");
             mVideoAllCallBack.onClickStartError(mOriginUrl, mTitle, this);
         }
-        if (canContinueStart(binding, owner)) prepareVideo();
+        if (canContinueStart(binding, owner)) {
+            if (widget != null) startPlayLogic();
+            else prepareVideo();
+        }
     }
 
     // 16.0.0: 点击回调允许释放、切源和跨 View 起播。返回时只继续原始请求。
     protected final boolean canContinueStart(Object binding, GSYMediaPlayerListener owner) {
         if (binding != mPlaybackBinding) return false;
+        if (widget != null) return true;
         GSYMediaPlayerListener current = getGSYVideoManager().listener();
         return current == owner || (owner != this && current == null);
     }
@@ -868,6 +872,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
             // 17.0.0. Every accepted request owns a fresh header snapshot, including same-URL changes.
             wantsHostResume = false;
             if (!widget.setUp(url, cacheWithPlay, cachePath, mMapHeadData, title)) return false;
+            if (changeState && useStandardSessionControls()) setStateAndUi(CURRENT_STATE_NORMAL);
             sourceAccepted();
             return true;
         }
@@ -1066,6 +1071,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     @Override
     public void onPrepared() {
+        if (widget != null) return; // The controller owns start intent and callbacks.
 
         if (mCurrentState != CURRENT_STATE_PREPAREING) return;
 
@@ -1100,6 +1106,7 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
 
     @Override
     public void onAutoCompletion() {
+        if (widget != null) return; // Let playlist overrides consume the transition before retiring the UI.
         invalidateBinding();
         Object binding = mPlaybackBinding;
         setStateAndUi(CURRENT_STATE_AUTO_COMPLETE);
@@ -1812,6 +1819,9 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         return owner instanceof GSYVideoBaseManager && owner.listener() == this
             ? ((GSYVideoBaseManager) owner).getController() : null;
     }
+    /** Compose owns its chrome. A standard View keeps its layout and gesture listeners. */
+    protected boolean useStandardSessionControls() { return false; }
+
     protected com.shuyu.gsyvideoplayer.video.SessionWidget sessionWidget() {
         if (widget == null) {
             if (isCurrentMediaListener()) release();
@@ -1823,8 +1833,12 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
             widget.setMuteWhenInline(muteWhenInline);
             if (requestedOutput != null) widget.setVideoOutput(requestedOutput);
             else applySessionRenderOptions();
-            for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(GONE);
-            addView(widget, new android.widget.FrameLayout.LayoutParams(-1,-1));
+            if (useStandardSessionControls() && mTextureViewContainer != null) {
+                mTextureViewContainer.addView(widget, 0, new ViewGroup.LayoutParams(-1, -1));
+            } else {
+                for (int i = 0; i < getChildCount(); i++) getChildAt(i).setVisibility(GONE);
+                addView(widget, new android.widget.FrameLayout.LayoutParams(-1, -1));
+            }
         }
         return widget;
     }
@@ -1832,7 +1846,9 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         if (external == null && widget == null) return;
         if (external != null && external.isReleased()) throw new IllegalArgumentException("Released session");
         if (external != null && widget == null && getController() == external) return;
+        if (widget != null && widget.getController() == external) return;
         wantsHostResume = false;
+        invalidateBinding();
         sessionWidget().setController(external);
     }
     public void setEngineFactory(com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory factory) {

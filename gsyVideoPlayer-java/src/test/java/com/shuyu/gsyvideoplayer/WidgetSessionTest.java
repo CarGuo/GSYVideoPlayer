@@ -4,6 +4,16 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.net.ConnectivityManager;
+import android.net.NetworkInfo;
+import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowNetworkInfo;
+import com.shuyu.gsyvideoplayer.model.GSYVideoModel;
+import com.shuyu.gsyvideoplayer.video.GSYSampleADVideoPlayer;
+import com.shuyu.gsyvideoplayer.video.GSYSampleADVideoPlayer.GSYADVideoModel;
 import android.graphics.SurfaceTexture;
 import android.os.Looper;
 import android.view.MotionEvent;
@@ -45,6 +55,14 @@ public class WidgetSessionTest {
     private boolean wasFrameClockPaused;
     private final List<ManagerSessionTest.Decoder> players = new ArrayList<>();
 
+    // 17.0.0. A tap on cellular now waits for consent. Give tests that exercise
+    // immediate playback a real Wi-Fi route and cover mobile separately below.
+    static void connect(Activity activity, int type) {
+        ConnectivityManager connectivity = (ConnectivityManager) activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+        shadowOf(connectivity).setActiveNetworkInfo(ShadowNetworkInfo.newInstance(
+            NetworkInfo.DetailedState.CONNECTED, type, 0, true, true));
+    }
+
     @Before public void open() {
         // 17.0.0. ENDownloadView loops until the decoder is ready. Bound virtual
         // vsyncs while testing the pending state of the standard player.
@@ -55,6 +73,7 @@ public class WidgetSessionTest {
         activity.setTheme(androidx.appcompat.R.style.Theme_AppCompat);
         host = new StandardGSYVideoPlayer(activity);
         activity.setContentView(host);
+        connect(activity, ConnectivityManager.TYPE_WIFI);
     }
 
     @After public void close() {
@@ -281,5 +300,124 @@ public class WidgetSessionTest {
         assertTrue(host.setUp(URL, false, "again"));
         host.startPlayLogic();
         assertEquals(0, players.get(1).position);
+    }
+
+    @Test public void standardSessionPreservesNetworkConsentAcrossRebinding() {
+        connect(activity, ConnectivityManager.TYPE_MOBILE);
+        host.setEngineFactory(context -> {
+            ManagerSessionTest.Decoder decoder = engine();
+            decoder.synchronous = true;
+            return decoder;
+        });
+        assertTrue(host.setUp(URL, false, "first"));
+        host.getStartButton().performClick();
+        AlertDialog first = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue(first.isShowing());
+        assertTrue(players.isEmpty());
+        assertTrue(host.setUp(URL + "2", false, "replacement"));
+        first.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS);
+        assertTrue(players.isEmpty());
+        host.getStartButton().performClick();
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS);
+        assertTrue(players.isEmpty());
+        host.getStartButton().performClick();
+        ShadowAlertDialog.getLatestAlertDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS);
+        assertEquals(1, players.size());
+        assertEquals(URL + "2", players.get(0).item.url);
+    }
+
+    @Test public void windowKeepsStandardControlsAndActivityBackLeavesDecoderAlive() {
+        host.setEngineFactory(context -> engine());
+        host.setNeedLockFull(true);
+        host.setLockLand(true);
+        int original = activity.getRequestedOrientation();
+        assertTrue(host.setUp(URL, false, "movie"));
+        host.startPlayLogic();
+        players.get(0).prepared();
+        PlaybackController session = host.getController();
+        assertSame(host.findViewById(R.id.start), host.getStartButton());
+        assertTrue(host.getFullscreenButton().performClick());
+        assertTrue(GSYVideoManager.isFullState(activity));
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, activity.getRequestedOrientation());
+        View window = activity.findViewById(GSYVideoManager.FULLSCREEN_ID);
+        assertSame(window.findViewById(R.id.start), host.getStartButton());
+        View lock = window.findViewById(R.id.lock_screen);
+        assertEquals(View.VISIBLE, lock.getVisibility());
+        SeekBar seek = window.findViewById(R.id.progress);
+        lock.performClick();
+        host.onStartTrackingTouch(seek);
+        seek.setProgress(50);
+        host.onStopTrackingTouch(seek);
+        assertEquals(0, players.get(0).position);
+        lock.performClick();
+        host.onStartTrackingTouch(seek);
+        seek.setProgress(50);
+        host.onStopTrackingTouch(seek);
+        assertEquals(15000, players.get(0).position);
+        assertTrue(GSYVideoManager.backFromWindowFull(activity));
+        assertFalse(GSYVideoManager.isFullState(activity));
+        assertFalse(GSYVideoManager.backFromWindowFull(activity));
+        assertEquals(original, activity.getRequestedOrientation());
+        assertSame(session, host.getController());
+        assertFalse(session.isReleased());
+    }
+
+    @Test public void legacyAdSubclassCanCustomizeSkipAfterSuperInitAndSkipOnlyOnce() {
+        // 17.0.0. A v15/16 subclass can still customize the already-bound controls
+        // during construction even though the new host also supports rebinding.
+        GSYSampleADVideoPlayer custom = new GSYSampleADVideoPlayer(activity) {
+            @Override protected void init(Context context) {
+                super.init(context);
+                mJumpAd.setContentDescription("Skip opening ad");
+            }
+        };
+        host = custom;
+        activity.setContentView(host);
+        host.setEngineFactory(context -> engine());
+        assertTrue(custom.setUp(java.util.Arrays.asList(
+            new GSYADVideoModel(URL, "ad", GSYADVideoModel.TYPE_AD, false),
+            new GSYVideoModel(URL + "2", "movie")), false, 0));
+        host.startPlayLogic();
+        ManagerSessionTest.Decoder ad = players.get(0);
+        ad.prepared();
+        View skip = host.findViewById(R.id.jump_ad);
+        assertEquals("Skip opening ad", skip.getContentDescription());
+        assertEquals(View.VISIBLE, skip.getVisibility());
+        assertTrue(skip.performClick());
+        assertEquals(2, players.size());
+        assertEquals(URL + "2", players.get(1).item.url);
+        players.get(1).prepared();
+        ad.callback.onEnded(ad.item);
+        assertEquals(2, players.size());
+        assertEquals(View.GONE, host.findViewById(R.id.jump_ad).getVisibility());
+    }
+
+    @Test public void adCompletionAdvancesTheRealListAndKeepsTheWindow() {
+        host = new GSYSampleADVideoPlayer(activity);
+        activity.setContentView(host);
+        host.setEngineFactory(context -> engine());
+        List<GSYVideoModel> rows = java.util.Arrays.asList(
+            new GSYADVideoModel(URL, "ad", GSYADVideoModel.TYPE_AD, false),
+            new GSYVideoModel(URL + "2", "movie"));
+        assertTrue(((GSYSampleADVideoPlayer) host).setUp(rows, false, 0));
+        host.startPlayLogic();
+        ManagerSessionTest.Decoder ad = players.get(0);
+        ad.prepared();
+        assertEquals(View.VISIBLE, host.findViewById(R.id.jump_ad).getVisibility());
+        host.startWindowFullscreen(activity, false, false);
+        View window = activity.findViewById(GSYVideoManager.FULLSCREEN_ID);
+        assertEquals(View.VISIBLE, window.findViewById(R.id.jump_ad).getVisibility());
+        ad.callback.onEnded(ad.item);
+        assertEquals(2, players.size());
+        assertEquals(1, ad.releases);
+        assertEquals(URL + "2", players.get(1).item.url);
+        players.get(1).prepared();
+        assertEquals(View.GONE, window.findViewById(R.id.jump_ad).getVisibility());
+        assertEquals("movie", host.getTitleTextView().getText().toString());
+        assertTrue(GSYVideoManager.backFromWindowFull(activity));
+        assertEquals(View.GONE, host.findViewById(R.id.jump_ad).getVisibility());
     }
 }

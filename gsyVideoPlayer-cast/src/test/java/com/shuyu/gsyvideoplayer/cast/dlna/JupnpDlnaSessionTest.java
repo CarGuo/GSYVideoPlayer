@@ -320,6 +320,23 @@ public class JupnpDlnaSessionTest {
         assertEquals(0, timer.next());
     }
 
+    @Test public void startupDeadlineSubmitsStopButDoesNotInventSilence() {
+        load("A", 0);
+        tv.reply.accept(true);
+        tv.reply.accept(true);
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(31));
+        timer.next();
+        tv.position.accept(null);
+        tv.transport.accept(new TransportInfo(TransportState.STOPPED));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(Arrays.asList("A", "play", "stop"), tv.writes);
+        assertEquals(1, errors);
+        assertFalse(states.contains(CastState.STOPPED));
+        tv.reply.accept(true);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(states.contains(CastState.STOPPED));
+    }
+
     @Test public void releaseRetiresAllCallbacksAndPendingWrites() {
         load("A", 0);
         session.setVolume(.5f);

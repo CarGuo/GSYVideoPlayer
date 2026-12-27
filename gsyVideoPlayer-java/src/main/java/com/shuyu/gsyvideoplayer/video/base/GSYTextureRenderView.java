@@ -255,12 +255,16 @@ public abstract class GSYTextureRenderView extends FrameLayout implements IGSYSu
      * 调整TextureView去适应比例变化
      */
     public void changeTextureViewShowType() {
-        if (mTextureView != null) {
+        // 17.0.0. The current session or fullscreen window can own the render proxy.
+        GSYRenderView output = getRenderProxy();
+        if (output != null && output.getShowView() != null) {
             int params = getTextureParams();
-            ViewGroup.LayoutParams layoutParams = mTextureView.getLayoutParams();
+            ViewGroup.LayoutParams layoutParams = output.getLayoutParams();
+            if (layoutParams == null) return;
             layoutParams.width = params;
             layoutParams.height = params;
-            mTextureView.setLayoutParams(layoutParams);
+            output.setLayoutParams(layoutParams);
+            output.requestLayout();
         }
     }
 

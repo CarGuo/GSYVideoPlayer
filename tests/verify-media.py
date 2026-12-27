@@ -147,6 +147,8 @@ def check(serial, package, mode, engine):
         wait(lambda d: int(d["cues"]) > 0 and playing(d), "restore captions")
     elif mode == "tracks":
         initial = wait(lambda d: int(d["audio"]) >= 2 and int(d["selected"]) >= 0, "two audio tracks")
+        if initial["muted"] != "false":
+            raise RuntimeError("Audio track sample unexpectedly muted")
         other = 1 if initial["selected"] == "0" else 0
         press("audio")
         choose("android.widget.CheckedTextView", other)
@@ -156,11 +158,25 @@ def check(serial, package, mode, engine):
             if "decoder" in snapshot()[1] or first["codec"] != "DEFAULT":
                 raise RuntimeError("Unexpected manual codec control")
         else:
-            for i, name in [(2, "PREFER_SOFTWARE"), (1, "PREFER_HARDWARE")]:
+            for i, name in [(2, "PREFER_SOFTWARE"), (1, "PREFER_HARDWARE"), (2, "PREFER_SOFTWARE")]:
                 press("decoder")
                 choose("android.widget.CheckedTextView", i)
                 first = wait(lambda d: d["codec"] == name and d["session"] != first["session"]
                              and playing(d), "prepare " + name)
+                if engine in ("MEDIA3", "IJK"):
+                    decoded = wait(lambda d: d.get("decoderName", "pending") != "pending" and playing(d),
+                                   "actual video decoder")
+                    decoder = decoded["decoderName"].lower()
+                    # IJK reports "MediaCodec, <component>" as two fields. A
+                    # MediaCodec backed by c2.android is still a software decoder.
+                    component = decoder.rsplit("/", 1)[-1].lstrip("_ ")
+                    software = ("avcodec" in decoder or "ffmpeg" in decoder or
+                                component.startswith(("c2.android.", "omx.google.", "c2.google.")))
+                    if not software and not component.startswith(("c2.", "omx.")):
+                        raise RuntimeError(f"No verified decoder component for {name}: {decoder}")
+                    if software != (name == "PREFER_SOFTWARE"):
+                        raise RuntimeError(f"{name} opened {decoder}")
+                    print(model, name, decoder, flush=True)
     else:
         with local_movie(adb) as url:
             press("url")
@@ -185,7 +201,7 @@ def check(serial, package, mode, engine):
 
 def run(serial, args):
     failed = blocked = 0
-    for engine in args.engine or ["MEDIA3"]:
+    for engine in args.engine or ENGINES:
         for mode in args.mode or MODES:
             try:
                 check(serial, args.package, mode, engine)

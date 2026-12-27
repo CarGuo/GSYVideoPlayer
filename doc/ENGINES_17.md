@@ -23,3 +23,9 @@
 ## 阿里云授权
 
 工程接入 `7.20.0-full`。先用[官方应用](https://help.aliyun.com/zh/apsara-video-sdk/demo-for-mediabox-sdk)和[官方 Android 示例](https://github.com/MediaBox-Demos/AliPlayer-Android)验证媒体，再按[授权说明](https://help.aliyun.com/zh/vod/developer-reference/obtain-the-player-sdk-license)为实际包名和签名配置。`AliPlaybackException.isLicenseError()` 返回真时把结果记为授权阻塞，不能算通过。
+
+## 检查实际解码器
+
+首帧后通过 `session.capability(VideoDecoderInfo.class)` 查询。Media3 上报已初始化的解码器名，IJK 上报底层解码器信息。先判空，再读 `getVideoDecoderName()`。未就绪时返回空字符串。系统播放器由平台选择，阿里云需要厂商授权。不可将 `DecoderPreference` 本身当作实际启用了硬解的证据。
+
+IJK 软解默认用 EGL 输出，切换时可以把同一块画面交给硬解。Android 10 及以上如果 IJK 没找到合适的旧式解码器，两个入口都会继续查找可用的 Codec2 硬件解码器。自定义 `overlay-format` 会覆盖默认值，请在真机复测软硬解双向切换。

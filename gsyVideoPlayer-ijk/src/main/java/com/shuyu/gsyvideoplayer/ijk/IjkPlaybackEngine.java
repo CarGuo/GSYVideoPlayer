@@ -8,9 +8,11 @@ import android.os.Bundle;
 import android.view.Surface;
 
 import com.shuyu.gsyvideoplayer.core.DecoderPreference;
+import com.shuyu.gsyvideoplayer.core.VideoDecoderInfo;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.engine.NativePlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.engine.PlaybackSourceResolver;
+import com.shuyu.gsyvideoplayer.player.GSYIjkMediaCodecSelector;
 import com.shuyu.gsyvideoplayer.proxy.ProxyPlaybackSourceResolver;
 
 import java.io.File;
@@ -22,7 +24,8 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer;
 import tv.danmaku.ijk.media.player.misc.ITrackInfo;
 
 /** 17.0.0. IJK Java and JNI bindings are confined to this optional engine. */
-public final class IjkPlaybackEngine extends NativePlaybackEngine {
+public final class IjkPlaybackEngine extends NativePlaybackEngine implements VideoDecoderInfo {
+    private final boolean videoOnly;
     private final File caFile;
     private final DecoderPreference decoder;
 
@@ -40,7 +43,13 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
 
     private IjkPlaybackEngine(Context context, PlaybackSourceResolver resolver, File caFile,
                               DecoderPreference decoder) {
+        this(context, resolver, caFile, decoder, false);
+    }
+
+    private IjkPlaybackEngine(Context context, PlaybackSourceResolver resolver, File caFile,
+                              DecoderPreference decoder, boolean videoOnly) {
         super(context, resolver);
+        this.videoOnly = videoOnly;
         this.caFile = caFile;
         this.decoder = decoder;
     }
@@ -66,7 +75,15 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
         }, pem);
     }
 
-    @Override protected Driver createDriver() { return new Ijk(caFile, decoder); }
+    /** 17.0.0. Disable the audio stream at open, independently of mute and volume. */
+    public static IjkPlaybackEngine videoOnly(Context context) {
+        return new IjkPlaybackEngine(context, new ProxyPlaybackSourceResolver(), null,
+            DecoderPreference.DEFAULT, true);
+    }
+
+    @Override public String getVideoDecoderName() { return selectedVideoDecoder(); }
+
+    @Override protected Driver createDriver() { return new Ijk(caFile, decoder, videoOnly); }
 
     // The native retry counter restarts on every read. Limit recovery per decoder,
     // including servers that repeatedly respond with successful but empty ranges.
@@ -90,13 +107,17 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
         private final File caFile;
         private Events events;
         private boolean hasOutput, directNetwork;
+        private int decoderType = -1;
 
-        Ijk(File caFile, DecoderPreference preference) {
+        Ijk(File caFile, DecoderPreference preference, boolean videoOnly) {
             this.caFile = caFile;
+            GSYIjkMediaCodecSelector.install(player);
+            if (videoOnly) player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "an", 1);
             if (preference != DecoderPreference.DEFAULT) {
                 long enabled = preference == DecoderPreference.PREFER_HARDWARE ? 1 : 0;
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", enabled);
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-hevc", enabled);
+                player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-fallback", enabled);
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-auto-rotate", enabled);
                 player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", enabled);
             }
@@ -120,9 +141,10 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
             player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0);
             // 17.0.0. IJK's default manual-start path blocks the demux loop until
             // start(), so restoring a paused position never delivers SEEK_COMPLETE.
-            // For a bound output, wait at the renderer instead. A standby decoder
-            // without an output must not consume the one-shot rendering callback.
-            player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "render-wait-start", hasOutput ? 1 : 0);
+            // A foreground surface may arrive after prepare(). Only explicit feed
+            // standbys should defer rendering to preserve their first-frame callback.
+            player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "render-wait-start",
+                events.standby() && !hasOutput ? 0 : 1);
             player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", 1);
             // 17.0.0. Decode from the preceding keyframe to the requested media time.
             player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "enable-accurate-seek", 1);
@@ -131,7 +153,7 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
             player.setOnCompletionListener(p -> events.ended());
             player.setOnSeekCompleteListener(p -> events.seekComplete());
             player.setOnVideoSizeChangedListener((p, w, h, num, den) -> {
-                events.aspectRatio(num, den);
+                // 17.0.0. Report display pixels once. PlaybackMetrics retains unity SAR.
                 events.videoSize(num > 0 && den > 0 ? Math.round((float) w * num / den) : w, h);
             });
             player.setOnInfoListener((p, what, extra) -> {
@@ -143,7 +165,18 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
                     case IjkMediaPlayer.MEDIA_INFO_AUDIO_SEEK_RENDERING_START:
                         events.positionChanged();
                         break;
-                    case MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START: events.firstFrame(); break;
+                    case MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START:
+                        // 17.0.0. The codec selected at prepare may have failed before rendering.
+                        if (events.active()) {
+                            try {
+                                reportDecoder(events, player.getVideoDecoder());
+                            } catch (RuntimeException | LinkageError unavailable) {
+                                // Optional decoder statistics must never suppress a rendered frame.
+                                events.videoDecoder("");
+                            }
+                        }
+                        events.firstFrame();
+                        break;
                     case MediaPlayer.MEDIA_INFO_BUFFERING_START: events.buffering(true); break;
                     case MediaPlayer.MEDIA_INFO_BUFFERING_END: events.buffering(false); break;
                     case MediaPlayer.MEDIA_INFO_NOT_SEEKABLE: events.notSeekable(); break;
@@ -168,6 +201,7 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
             if (events.active()) player.prepareAsync();
         }
 
+        @Override public boolean bindWhilePreparing() { return true; }
         @Override public void surface(Surface value) {
             hasOutput = value != null;
             player.setSurface(value);
@@ -180,6 +214,17 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine {
         @Override public long position() { return player.getCurrentPosition(); }
         @Override public void sampleMetrics(Events events, long duration) {
             if (directNetwork) events.transferRate(player.getTcpSpeed());
+            // Native fallback also updates vdec_type. Avoid rebuilding all stream
+            // metadata on every position tick or repeatedly probing audio-only items.
+            int type = player.getVideoDecoder();
+            if (type != decoderType) reportDecoder(events, type);
+        }
+        private void reportDecoder(Events events, int type) {
+            decoderType = type;
+            tv.danmaku.ijk.media.player.MediaInfo info = player.getMediaInfo();
+            String module = info == null || info.mVideoDecoder == null ? "" : info.mVideoDecoder.trim();
+            String impl = info == null || info.mVideoDecoderImpl == null ? "" : info.mVideoDecoderImpl.trim();
+            events.videoDecoder(module.isEmpty() || impl.isEmpty() ? module : module + "/" + impl);
         }
         @Override public long duration() { return player.getDuration(); }
         @Override public boolean playing() { return player.isPlaying(); }

@@ -1,0 +1,12 @@
+<resources>
+    <string name="list_detail_title">Video list</string>
+    <string name="list_detail_page">Video details</string>
+    <string name="list_detail_pip">Pop out</string>
+    <string name="list_detail_unavailable">Picture-in-picture is unavailable. Check your system settings.</string>
+    <string name="list_detail_open">%1$d · %2$s       Details ›</string>
+    <string name="list_detail_wide_hevc">Landscape · HEVC</string>
+    <string name="list_detail_tall_hevc">Portrait · HEVC</string>
+    <string name="list_detail_hint">Scroll to play the next video. Open details to keep watching from the same position.</string>
+    <string name="list_detail_about">The list and details share one player. Use Pop out to keep watching over other apps, or go back to return to this row.</string>
+    <string name="list_detail_status">%1$s · %2$s</string>
+</resources>

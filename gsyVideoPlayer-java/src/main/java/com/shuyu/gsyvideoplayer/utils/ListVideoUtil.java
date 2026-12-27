@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * 17.0.0. The historical list entry point shares row ownership, window transitions and release
- * with GSYVideoHelper. Request headers apply to a single start, including a rejected request.
+ * with GSYVideoHelper. Single-start headers take priority over optional same-origin list defaults.
  * @deprecated Use {@link GSYVideoHelper} to provide a player and a complete request.
  */
 @Deprecated
@@ -23,6 +23,9 @@ public class ListVideoUtil {
     private final GSYVideoHelper helper;
     private final GSYVideoHelperBuilder options = new GSYVideoHelperBuilder();
     private Map<String, String> nextHeaders;
+    private boolean nextHeadersSet;
+    private java.net.URI listOrigin;
+    private Map<String, String> listHeaders;
     protected boolean needShowWifiTip = true;
 
     public ListVideoUtil(Context context) {
@@ -40,8 +43,9 @@ public class ListVideoUtil {
     }
 
     public void startPlay(String url) {
-        Map<String, String> headers = nextHeaders;
+        Map<String, String> headers = nextHeadersSet ? nextHeaders : headersFor(url);
         nextHeaders = null;
+        nextHeadersSet = false;
         options.setUrl(url).setNeedShowWifiTip(needShowWifiTip).setMapHeadData(headers);
         try {
             helper.startPlay();
@@ -54,6 +58,9 @@ public class ListVideoUtil {
     public boolean backFromFull() { return helper.backFromFull(); }
     public void releaseVideoPlayer() {
         nextHeaders = null;
+        nextHeadersSet = false;
+        listHeaders = null;
+        listOrigin = null;
         helper.releaseVideoPlayer();
     }
     public void showSmallVideo(Point size, boolean actionBar, boolean statusBar) {
@@ -91,6 +98,44 @@ public class ListVideoUtil {
     public Map<String, String> getMapHeadData() { return nextHeaders; }
     public void setMapHeadData(Map<String, String> headers) {
         nextHeaders = headers == null ? null : new HashMap<>(headers);
+        nextHeadersSet = true;
+    }
+
+    /**
+     * 17.0.0. Opt in to repeating list headers for one HTTP(S) origin. Keep v16 one-shot
+     * overrides (including explicit null) and never carry credentials to a different origin.
+     * Pass null headers to clear the configuration on an account change.
+     */
+    public void setListHeadersForOrigin(String url, Map<String, String> headers) {
+        if (headers == null) {
+            listOrigin = null;
+            listHeaders = null;
+            return;
+        }
+        java.net.URI origin = origin(url);
+        if (origin == null) throw new IllegalArgumentException("Expected an HTTP(S) origin");
+        listOrigin = origin;
+        listHeaders = new HashMap<>(headers);
+    }
+
+    private Map<String, String> headersFor(String url) {
+        return listOrigin != null && listOrigin.equals(origin(url)) ? new HashMap<>(listHeaders) : null;
+    }
+
+    private static java.net.URI origin(String url) {
+        if (url == null) return null;
+        try {
+            java.net.URI input = new java.net.URI(url);
+            String scheme = input.getScheme();
+            if (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) return null;
+            if (input.getHost() == null || input.getRawUserInfo() != null) return null;
+            int port = input.getPort();
+            if (port == -1) port = "https".equalsIgnoreCase(scheme) ? 443 : 80;
+            if (port < 1 || port > 65535) return null;
+            return new java.net.URI(scheme, null, input.getHost(), port, null, null, null);
+        } catch (java.net.URISyntaxException malformed) {
+            return null;
+        }
     }
     public long getCurrentPositionWhenPlaying() { return getGsyVideoPlayer().getCurrentPositionWhenPlaying(); }
     public StandardGSYVideoPlayer getGsyVideoPlayer() { return helper.getGsyVideoPlayer(); }

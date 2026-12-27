@@ -50,7 +50,7 @@ def run(mode, engine, count, seconds, cold=False, video_only=False, http_hook=Fa
             if not match:
                 raise RuntimeError("Invalid measurement")
             if pid is None:
-                expected = f"BEGIN mode={mode} engine={engine} seconds={seconds} count={count}"
+                expected = f"BEGIN mode={mode} engine={engine} seconds={seconds} count={count} videoOnly={str(video_only).lower()}"
                 if match[4] != expected:
                     raise RuntimeError("Measurement does not match launch")
                 pid = match[2]

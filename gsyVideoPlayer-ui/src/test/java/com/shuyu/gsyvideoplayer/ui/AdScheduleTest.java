@@ -104,6 +104,45 @@ public class AdScheduleTest implements AdSchedule.Listener {
         assertTrue(session.state().muted);
     }
 
+    @Test public void retryPreservesPlayheadAndMidrollWhileReplayStartsANewSchedule() {
+        schedule.start(3400, 1, -1);
+        engine.position = 5790;
+        tick();
+        // Native failures can retire the decoder before notifying the controller.
+        engine.position = 0;
+        engine.listener.onError(content, new IllegalStateException("network"), false);
+        session.play();
+        assertEquals(5790, schedule.getContentPositionMs());
+        tick();
+        assertSame(content, engine.current);
+        assertEquals(5790, engine.position);
+        assertEquals(1, schedule.getNextAdIndex());
+        engine.position = 8088;
+        tick();
+        assertSame(middle, engine.current);
+        engine.listener.onEnded(middle);
+        tick();
+        assertSame(content, engine.current);
+        assertEquals(8088, engine.position);
+        engine.listener.onEnded(content);
+        session.play();
+        tick();
+        assertSame(first, engine.current);
+        assertEquals(0, schedule.getNextAdIndex());
+        assertEquals(0, schedule.getContentPositionMs());
+    }
+
+    @Test public void changingContentAfterAnErrorDoesNotRestoreTheOldSelection() {
+        schedule.start(1900, 1, -1);
+        engine.listener.onError(content, new IllegalStateException("network"), false);
+        PlaybackItem replacement = new PlaybackItem(content.id, content.url);
+        session.setMediaItem(replacement);
+        tick();
+        assertNull(session.capability(AdSchedule.class));
+        assertSame(replacement, engine.current);
+        assertEquals(0, engine.position);
+    }
+
     @Test public void replacingSourceWinsOverAlreadyQueuedAdCompletion() {
         schedule.start();
         engine.listener.onEnded(first);

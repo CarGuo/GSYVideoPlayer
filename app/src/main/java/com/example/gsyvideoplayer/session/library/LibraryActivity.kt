@@ -120,7 +120,10 @@ class LibraryActivity : AppCompatActivity() {
             Mode.WEB -> buildPage()
         }
         if (web == null && mode != Mode.MULTI) shows.forEachIndexed { i, sample ->
-            episodes += button(sample.title) { select(i) }.apply { text = episodeTitle(i) }
+            episodes += button(sample.title) {
+                if (mode == Mode.TV) video.requestFocus()
+                select(i)
+            }.apply { text = episodeTitle(i) }
         }
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> arrange() }
         if (mode == Mode.MULTI) controls.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -320,6 +323,9 @@ class LibraryActivity : AppCompatActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (mode != Mode.TV || !::player.isInitialized) return super.dispatchKeyEvent(event)
         val key = event.keyCode
+        // 17.0.0. Let the Android focus system handle episode buttons and clicks.
+        if (!video.hasFocus() && (key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
+                || key == KeyEvent.KEYCODE_ENTER)) return super.dispatchKeyEvent(event)
         val action: () -> Unit = when (key) {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { -> toggle(player) }
             KeyEvent.KEYCODE_MEDIA_PLAY -> { -> player.play() }
@@ -327,7 +333,8 @@ class LibraryActivity : AppCompatActivity() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> { -> skip(-10_000) }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { -> skip(10_000) }
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { -> select(player.state().index - 1) }
-            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> { -> select(player.state().index + 1) }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { -> episodes.firstOrNull { it.isEnabled }?.requestFocus() }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { -> select(player.state().index + 1) }
             else -> return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -410,7 +417,7 @@ class LibraryActivity : AppCompatActivity() {
             "${link.left},$top,${link.right},${top + dp(LINK_HEIGHT)}"
         } else "hidden"
         writer.println("GSYLibrary mode=$mode engine=$engine index=${s.index} first=${s.firstFrameMs} " +
-            "remoteKey=$lastRemoteKey commands=$remoteCommands webLink=$webLink webSelections=$webSelections " +
+            "episodeFocus=${episodes.indexOfFirst { it.hasFocus() }} remoteKey=$lastRemoteKey commands=$remoteCommands webLink=$webLink webSelections=$webSelections " +
             "license=$license play=${bounds(play)} seek=${bounds(seek)} seekPending=${s.seeking} selection=${s.selection} " +
             "position=${player.currentPosition} requested=${s.requested} active=${s.active} error=${s.error != null} " +
             "first2=${other?.firstFrameMs ?: -1} position2=${second?.currentPosition ?: -1} active2=${other?.active == true} " +

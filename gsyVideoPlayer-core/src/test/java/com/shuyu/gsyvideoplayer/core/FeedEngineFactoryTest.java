@@ -296,6 +296,34 @@ public final class FeedEngineFactoryTest {
         assertTrue(next.requested);
     }
 
+    @Test public void stoppingDuringHandoffDoesNotActivateUntilExplicitReplay() {
+        startAsync();
+        DeferredPlayer next = (DeferredPlayer) players.get(1);
+        queue.stop();
+        ((DeferredPlayer) players.get(0)).finish(true);
+        assertNull(next.output);
+        assertFalse(next.requested);
+        assertTrue(queue.state().stopped);
+        queue.play();
+        assertSame(surface, next.output);
+        assertTrue(next.requested);
+        assertFalse(next.muted);
+    }
+
+    @Test public void endedDuringHandoffIsDeliveredWithoutStartingTheDecoderAgain() {
+        startAsync();
+        DeferredPlayer next = (DeferredPlayer) players.get(1);
+        next.events.onEnded(b);
+        assertTrue(queue.state().ended);
+        ((DeferredPlayer) players.get(0)).finish(true);
+        assertNull(next.output);
+        assertFalse(next.requested);
+        assertTrue(queue.state().ended);
+        queue.play();
+        assertSame(surface, next.output);
+        assertTrue(next.requested);
+    }
+
     @Test public void anotherSwipeBeforeCloseActivatesOnlyTheLatestAttempt() {
         startAsync();
         DeferredPlayer first = (DeferredPlayer) players.get(0);

@@ -2,7 +2,7 @@ package com.shuyu.gsyvideoplayer.core;
 
 import android.view.Surface;
 
-/** 17.0.0. Intentionally compilable with only the published 16.0.0 classes.jar and android.jar. */
+/** 17.0.0. Intentionally compilable with only the post-16.0.0 contracts at 7e513aa5 and android.jar. */
 class Engine16 implements PlaybackEngine {
     Listener events;
     Surface surface;

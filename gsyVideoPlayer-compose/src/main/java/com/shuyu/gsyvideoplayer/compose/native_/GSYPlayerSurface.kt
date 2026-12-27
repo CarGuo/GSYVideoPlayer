@@ -1,8 +1,17 @@
 package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.shuyu.gsyvideoplayer.compose.R
+import com.shuyu.gsyvideoplayer.utils.CommonUtil
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,29 +80,67 @@ fun rememberGSYPlayerController(
 /** A recomposition can move the video output. Only the current host may disconnect it. */
 @Composable
 fun GSYPlayerSurface(controller: GSYPlayerController, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val activity = remember(context) {
-        generateSequence<Context>(context) { (it as? ContextWrapper)?.baseContext }
-            .filterIsInstance<Activity>().firstOrNull()
+    GSYPlayerSurface(controller, modifier) {
+        GSYDefaultControls(controller, Modifier.matchParentSize())
     }
+}
+
+/** Render custom controls inside the fullscreen window, above the same playback session. */
+@Composable
+fun GSYPlayerSurface(
+    controller: GSYPlayerController,
+    modifier: Modifier = Modifier,
+    fullscreenControls: @Composable BoxScope.() -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { CommonUtil.scanForActivity(context) }
     if (controller.isFullscreen && activity != null) {
         Dialog(
             onDismissRequest = { controller.exitFullscreen(activity) },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            DisposableEffect(controller, window) {
-                val actionBar = activity.actionBar?.takeIf { controller.hideActionBar && it.isShowing }
-                actionBar?.hide()
+            val snapshot = controller.snapshot.value
+            val portrait = snapshot.videoHeight > snapshot.videoWidth && snapshot.videoWidth > 0
+            DisposableEffect(controller, activity, window, portrait) {
+                val restore = enterPlayerWindow(activity, controller.hideActionBar, portrait)
                 if (controller.hideStatusBar) window?.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-                onDispose { if (!activity.isDestroyed) actionBar?.show() }
+                onDispose { restore() }
             }
             Box(Modifier.fillMaxSize()) {
                 VideoHost(controller, Modifier.matchParentSize())
-                GSYDefaultControls(controller, Modifier.matchParentSize())
+                fullscreenControls()
+                IconButton(
+                    onClick = { controller.exitFullscreen(activity) },
+                    modifier = Modifier.align(Alignment.TopStart),
+                ) {
+                    Icon(Icons.Filled.FullscreenExit,
+                        stringResource(R.string.gsy_compose_exit_fullscreen), tint = Color.White)
+                }
             }
         }
     } else VideoHost(controller, modifier)
+}
+
+// 17.0.0. Preserve an application's existing orientation and hidden action bar.
+// The dialog has its own status bar, but orientation belongs to the activity.
+internal fun enterPlayerWindow(activity: Activity, hideActionBar: Boolean, portrait: Boolean): () -> Unit {
+    val compat = CommonUtil.getAppCompActivity(activity)
+    val support = if (hideActionBar) compat?.supportActionBar?.takeIf { it.isShowing } else null
+    val platform = if (hideActionBar && compat == null) activity.actionBar?.takeIf { it.isShowing } else null
+    support?.hide()
+    platform?.hide()
+    val previous = activity.requestedOrientation
+    val landscape = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    val rotate = !portrait && previous != landscape && !activity.isFinishing && !activity.isDestroyed
+    if (rotate) activity.requestedOrientation = landscape
+    return {
+        if (!activity.isDestroyed) {
+            if (rotate && activity.requestedOrientation == landscape) activity.requestedOrientation = previous
+            support?.show()
+            platform?.show()
+        }
+    }
 }
 
 @Composable

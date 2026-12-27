@@ -1,7 +1,7 @@
 ---
 name: gsy-quickstart
-description: 从零把 GSYVideoPlayer 塞进一个 Activity 或 Fragment，跑通「setUp → startPlayLogic → release」最小闭环。
-when_to_use: 用户第一次在项目里集成 GSYVideoPlayer；只要能播一个 mp4 就行；或需要确认基础生命周期是否接对。
+description: 接入 GSYVideoPlayer 17 的会话、标准 View 或已有 Java 控件，明确播放和释放的所有者。
+when_to_use: 首次集成、从 15 或 16 升级，或排查页面退出后仍有声音的问题。
 inputs:
   - name: play_url
     description: 视频地址（http/https/file/asset/rtmp/rtsp）
@@ -10,70 +10,57 @@ inputs:
     description: 承载 View 的容器（一般是 FrameLayout）
     required: true
 outputs:
-  - StandardGSYVideoPlayer 实例已 setUp 并可控（play/pause/release）
+  - 能播放、暂停、恢复和释放的页面，以及实际采用的依赖和内核。
 references:
+  - file: doc/DEPENDENCIES.md
+  - file: doc/MIGRATION_17.md
+  - file: doc/COMPOSE_USE.md
+  - file: gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/PlaybackController.java
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java
+  - file: gsyVideoPlayer-system/src/main/java/com/shuyu/gsyvideoplayer/system/SystemPlaybackEngine.java
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/StandardViewActivity.kt
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/PlayActivity.java
+  - file: doc/WIDGET.md
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/WidgetActivity.kt
 ---
 
-# gsy-quickstart
+# 在 Android 页面播放第一条视频
 
-## 依赖
+## 选择接入方式
 
-- 推荐整包：`io.github.carguo:gsyvideoplayer:16.0.0`（已含 Java、Exo2、三 ABI ex_so）。
-- 分模块主库：`io.github.carguo:gsyvideoplayer-java:16.0.0`。
-- 分模块 IJK so：选 `io.github.carguo:gsyvideoplayer-ex_so:16.0.0`，或所需独立 artifact `gsyvideoplayer-arm64` / `gsyvideoplayer-armv7a` / `gsyvideoplayer-x64`，不重复引入同 ABI 两套库。
-- 默认 ABI 为 `arm64-v8a` / `armeabi-v7a` / `x86_64`（FFmpeg n6.1.7 / OpenSSL 3.5.10）；旧 armv5/x86 未升级，仅旧架构项目显式使用。
-- 权限：`INTERNET`、`WAKE_LOCK`、`ACCESS_NETWORK_STATE`（AndroidManifest）
+17.0.0 有破坏性变化。先查 [依赖表](../../doc/DEPENDENCIES.md) 和 [迁移指南](../../doc/MIGRATION_17.md)，在使用的渠道确认版本可解析。保留原组名和模块名，所有播放器模块用同一版本。播放网络地址时检查合并清单里的 `INTERNET` 和 `ACCESS_NETWORK_STATE`。
 
-明细见 [doc/DEPENDENCIES.md](../../doc/DEPENDENCIES.md)。
+| 页面 | 依赖示例 | 生命周期 |
+| --- | --- | --- |
+| 新 View 页面 | `gsyvideoplayer-ui` 与 `gsyvideoplayer-system` | 页面持有控制器，View 负责输出 |
+| 已有控件或 Builder | `gsyvideoplayer` 整包，或 `gsyvideoplayer-java` 配所需内核 | 控件可自行建会话，也可以借用外部会话 |
+| Compose | 按 [Compose 接入](../../doc/COMPOSE_USE.md) 选界面模块 | 由持有会话的层关闭 |
 
-## 核心 API
+## 首次播放
 
-| 类 / 方法 | 位置 | 作用 |
-|---|---|---|
-| `StandardGSYVideoPlayer(Context)` | [StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) | 主用 UI 组件，默认布局在 `R.layout.video_layout_standard` |
-| `setUp(url, cacheWithPlay, title)` | [GSYVideoView#L735](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L735) | 最短形式的地址绑定 |
-| `setUp(url, cacheWithPlay, cachePath, title)` | [GSYVideoView#L788](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L788) | 支持自定义缓存目录 |
-| `setUp(url, cacheWithPlay, cachePath, headers, title)` | [GSYVideoView#L750](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L750) | 附带 HTTP header |
-| `startPlayLogic()` | `StandardGSYVideoPlayer`（继承自 `GSYVideoControlView`） | 触发 prepare→start 全流程 |
-| `getCurrentPlayer()` | `GSYBaseVideoPlayer` | 获取"当前活跃 player"（可能是全屏克隆体） |
-| `onVideoPause()` / `onVideoResume()` / `onVideoResume(boolean seek)` | [GSYVideoView#L859-L905](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L859-L905) | 对应 Activity `onPause / onResume`；直播场景传 `seek=false` |
-| `release()` | [GSYVideoView#L1243](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L1243) | 释放当前 Player 与 Surface |
-| `GSYVideoManager.releaseAllVideos()` | [GSYVideoManager#L138](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L138) | 全局收尾（切页面时兜底） |
-| `player.getCurrentPlayer().onHostPause() / onHostResume()` | [GSYVideoView#L683-L693](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L683-L693) | 页面级暂停/恢复（推荐，保留用户手动暂停） |
-| `GSYVideoManager.onPause() / onResume()` | [GSYVideoManager#L146-L165](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L146-L165) | 全局暂停/恢复当前监听的 GSY player（旧用法） |
+在主线程创建 [PlaybackController](../../gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/PlaybackController.java)。以下 Java 片段使用布局中已经挂载的 [PlayerView](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java)、有效地址 `url` 和 [SystemPlaybackEngine](../../gsyVideoPlayer-system/src/main/java/com/shuyu/gsyvideoplayer/system/SystemPlaybackEngine.java)。将 `session` 保存为页面字段。
 
-## 参数表：`setUp(...)`
+```java
+session = new PlaybackController.Builder(this, SystemPlaybackEngine::new)
+    .withAudioFocus().build();
+view.setController(session);
+session.setMediaItem(new PlaybackItem("intro", url));
+session.play();
+```
 
-| 参数 | 类型 | 说明 |
-|---|---|---|
-| `url` | `String` | 支持 http/https/file/asset/rtmp/rtsp/自定义 scheme；`ProxyCacheManager` 会自动拦截可缓存的普通 http |
-| `cacheWithPlay` | `boolean` | true → 边播边缓；对直播 / m3u8 / DRM 建议 false |
-| `cachePath` | `File?` | 自定义缓存目录，默认 `context.cacheDir/gsy-proxy-v2（Exo 流缓存 exo-v2，离线下载 filesDir/gsy-download-v2）` |
-| `mapHeadData` | `Map<String,String>?` | HTTP 请求头（Referer、Cookie、Auth 等） |
-| `title` | `String` | 顶部标题栏文案，会显示在 `R.id.title` |
+普通页面让 `PlayerView` 根据可见性和生命周期处理前后台。暂停按钮调用 `session.pause()`。退出时先执行 `view.setController(null)`，再由持有者执行 `session.close()`。Fragment 的 View 被销毁时先解绑，跨页面保留的会话由上层关闭。参考 [StandardViewActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/StandardViewActivity.kt)。
 
-返回值：`boolean`，false 表示 URL 为空或与当前 tag 相同（防重复 setup）。
+## 已有页面
 
-## 最小调用序（Activity 生命周期）
+[StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) 继续支持原调用顺序。按实例选内核时先设置工厂。原本依赖共享管理器的页面可以继续使用既有配置。
 
-1. `onCreate` → `player.setUp(...)` → 可选 `player.setThumb...`、`setPlayTag()` → `player.startPlayLogic()`
-2. `onPause` → `player.getCurrentPlayer().onHostPause()`
-3. `onResume` → `player.getCurrentPlayer().onHostResume()`（直播或手动控制场景亦可按需调用 `onVideoResume(false)`）
-4. `onBackPressed` → 若在全屏：`GSYVideoManager.backFromWindowFull(this)` 返回 true 就吞掉事件
-5. `onDestroy` → `player.getCurrentPlayer().release()` + `GSYVideoManager.releaseAllVideos()`
+```java
+player.setEngineFactory(SystemPlaybackEngine::new);
+if (player.setUp(url, false, "示例")) player.startPlayLogic();
+```
 
-## Demo 对照
+`setUp` 的第二个参数决定是否请求边播边缓存。需要自定义目录、请求头或全屏手势时参阅 [标准控件](../../doc/WIDGET.md) 和 [WidgetActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/WidgetActivity.kt)。独立控件退出时用 `player.release()`，传入 `setController(session)` 的外部会话由调用者关闭。
 
-- 最短一屏：[PlayActivity](../../app/src/main/java/com/example/gsyvideoplayer/PlayActivity.java)
-- Fragment：[VideoFragment](../../app/src/main/java/com/example/gsyvideoplayer/fragment/VideoFragment.java) + [FragmentVideoActivity](../../app/src/main/java/com/example/gsyvideoplayer/FragmentVideoActivity.java)
-- 空控件模式（自绘 UI）：[PlayEmptyControlActivity](../../app/src/main/java/com/example/gsyvideoplayer/PlayEmptyControlActivity.java) + [EmptyControlVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/EmptyControlVideo.java)
+## 验证
 
-## 常见坑
-
-- 忘记 `release()` → dex 泄漏 + surface 崩溃：一定在 `onDestroy` 兜底。
-- 不覆盖 `getCurrentPlayer()` 直接调 `player.onVideoPause()`：全屏切回后指令发到"影子"实例，导致状态错乱。
-- `setUp` 传空 title 走 `null`，会隐藏顶部栏（`View.GONE`），不会崩。
+先播本地 H.264，再用目标网络源。验证起播、暂停、恢复、拖动、后台静音和退出。手动暂停后切换前后台应保持暂停。黑屏时同时记录当前条目、`requested`、`active`、`ready` 和输出是否有效。只有音频的媒体检查 `audioReady`。

@@ -43,3 +43,9 @@ Depend on `gsyVideoPlayer-proxy_cache` or `gsyVideoPlayer-media3` and create the
 ## Account isolation and removal
 
 Source and request header information contribute to cache identity. Recheck availability when the account, headers, directory or resource version changes. Never share data across accounts using a business ID alone. Data can be evicted. `READY` identifies local data availability. Decoder and DRM checks remain separate. Stop playback and cancel outstanding downloads before calling `remove` on a worker. Avoid deleting active cache directories.
+
+## Existing widget integration
+
+- Pair `Exo2PlayerManager` with `ExoPlayerCacheManager`. The preparation path checks completed items in `gsy-download-v2` before the streaming cache in `exo-v2`. Use the same account, headers and root directory for `CacheHelper` downloads and playback.
+- `ProxyCacheManager` handles progressive VOD. The shared adapter uses `gsy-proxy-v2`. Independent engines use `gsy-proxy-v3`. Keep temporary files with their `.download.etag` sidecars in their own directories.
+- Supply `overrideExtension` for extensionless manifests. Bypass the single-file proxy for live, HLS and DASH. Disconnect the origin, check picture and progress, then change accounts to verify isolation.

@@ -27,26 +27,22 @@
 
 本地认证也可用 Gradle 属性 `ossrhUsername` / `ossrhPassword`；签名脚本当前读取上述两个 GPG 环境变量。不要把凭据提交到仓库。
 
-导出已用于签名的密钥，例如：
-
-```sh
-gpg --armor --export-secret-keys YOUR_KEY_ID > private-key.asc
-# 把 private-key.asc 的完整内容转换为 base64，写入 GPG_PRIVATE_KEY secret。
-# 按 Central 当前 GPG 要求提供对应公钥。
-```
+使用受控密钥管理工具将已有签名私钥的 ASCII armor 转成 base64，直接写入 `GPG_PRIVATE_KEY`。不要将私钥写进项目目录或输出到日志。
 
 [GPG 要求](https://central.sonatype.org/publish/requirements/gpg/)与 [Portal token](https://central.sonatype.org/publish/generate-portal-token/)以官方说明为准。
 
 ## 本地构建、POM 与签名核对
 
-分别核对两个目标，不上传远端：
+分别生成两个渠道的发布元数据。以下命令不上传远端。
 
 ```sh
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=github
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=mavenCentral
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=github \
+    generateMetadataFileForReleasePublication generatePomFileForReleasePublication verifyCastDependencyIsolation
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=mavenCentral \
+    generateMetadataFileForMavenCentralPublication generatePomFileForMavenCentralPublication verifyCastDependencyIsolation
 ```
 
-核对全部模块版本、artifactId、内部依赖 group、AAR 实际 ABI 与配套 so；默认整包/Java 不应引入 jUPnP/Jetty，只有 cast 保留它们。签名需先提供 GPG 环境变量，再运行：
+对照[模块清单](DEPENDENCIES.md#artifacts)核对 20 个模块的 `build/publications/release/` 和 `build/publications/mavenCentral/` 下的 `pom-default.xml`、`module.json`。检查版本、artifactId 和内部依赖 group。完整 AAR、ABI 和消费端检查见 [Release 与 R8 验证](R8_ANALYZER_REPORT.md)。签名需先提供 GPG 环境变量，再运行以下命令。
 
 ```sh
 ./gradlew signMavenCentralPublication -PPUBLISH_TARGET=mavenCentral
@@ -64,7 +60,7 @@ gpg --armor --export-secret-keys YOUR_KEY_ID > private-key.asc
 ./gradlew publishMavenCentralPublicationToSonatypeRepository closeAndReleaseSonatypeStagingRepository -PPUBLISH_TARGET=mavenCentral
 ```
 
-手动 workflow 允许填写 version，但当前脚本并不据此修改属性或自动切换 ref；实际版本仍取所选 ref 的 `PROJ_VERSION`。选择正确 ref 后再核对。
+手动触发时，`version` 必须等于所选 ref 的 `PROJ_VERSION`，例如 `17.0.0`。工作流会拒绝不一致的输入，不会替你切换 ref。
 
 ## 结果确认与排查
 

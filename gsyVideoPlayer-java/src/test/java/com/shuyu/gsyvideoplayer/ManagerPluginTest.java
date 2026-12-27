@@ -7,6 +7,12 @@ import android.os.Message;
 import android.view.Surface;
 
 import com.shuyu.gsyvideoplayer.cache.ICacheManager;
+import com.shuyu.gsyvideoplayer.cache.ProxyCacheManager;
+import com.shuyu.gsyvideoplayer.core.PlaybackController;
+import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
+import com.shuyu.gsyvideoplayer.utils.GSYVideoType;
+import org.robolectric.RuntimeEnvironment;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager;
@@ -25,7 +31,9 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 import tv.danmaku.ijk.media.player.IMediaPlayer;
@@ -123,8 +131,8 @@ public class ManagerPluginTest {
         }
     }
 
-    public static final class Mixer extends BasePlayerManager.WithVolume {
-        private final Plugin driver = new Plugin();
+    public static class Mixer extends BasePlayerManager.WithVolume {
+        final Plugin driver = new Plugin();
         final java.util.ArrayList<float[]> outputs = new java.util.ArrayList<>();
         private boolean initialized;
 
@@ -163,6 +171,123 @@ public class ManagerPluginTest {
             idle();
             assertArrayEquals(new float[]{left, right}, outputs.get(outputs.size() - 1), .00001f);
         }
+    }
+
+    @Test public void managerFactoryOwnsRetriesAndPreservesDefaultMainLooperWithNoOutput() throws Exception {
+        List<Integer> initialized = new java.util.ArrayList<>();
+        class Injected extends Mixer {
+            final int number;
+            Injected(int number) { this.number = number; }
+            @Override public Looper requiredLooper() { return null; }
+        }
+        class Owner extends GSYVideoBaseManager {
+            int attempts;
+            Owner() { init(); initContext(RuntimeEnvironment.getApplication()); }
+            @Override protected IPlayerManager getPlayManager() { return new Injected(++attempts); }
+        }
+        Owner owner = new Owner();
+        owner.setPlayerInitSuccessListener((raw, model) -> {
+            assertSame(Looper.getMainLooper(), Looper.myLooper());
+            assertSame(owner.getPlayer(), owner.playerManager);
+            assertSame(owner.getCurCacheManager(), owner.cacheManager);
+            initialized.add(((Injected) owner.getPlayer()).number);
+        });
+        try {
+            owner.prepare("https://example.invalid/song.mp3", null, false, 1f, false, null);
+            await(owner::isPlaying);
+            Injected first = (Injected) owner.getPlayer();
+            assertNull(first.driver.target);
+            owner.setDisplay(surface);
+            assertSame(surface, first.driver.target);
+            owner.releaseSurface(surface);
+            assertTrue(owner.isPlaying());
+            owner.stop();
+            owner.start();
+            await(() -> owner.isPlaying() && owner.getPlayer() != first);
+            assertEquals(1, first.driver.releases);
+            assertEquals(java.util.Arrays.asList(1, 2), initialized);
+        } finally { owner.releaseMediaPlayer(); idle(); }
+    }
+
+    @Test public void controllerSnapshotsCodecFlagsAndKeepsProxyProgressWhenPollingIsUnavailable() throws Exception {
+        Context app = RuntimeEnvironment.getApplication();
+        GSYVideoBaseManager host = new GSYVideoBaseManager() {
+            @Override protected IPlayerManager getPlayManager() {
+                return new Mixer() { @Override public int getBufferedPercentage() { return -1; } };
+            }
+        };
+        host.init();
+        host.initContext(app);
+        try (PlaybackController session = new PlaybackController(host.createPlaybackEngine(app))) {
+            host.bindController(session);
+            session.setForeground(true);
+            session.setSurface(surface);
+            GSYVideoType.enableMediaCodec();
+            GSYVideoType.enableSmartMediaCodec();
+            session.setMediaItem(new PlaybackItem("1", ManagerSessionTest.FIRST));
+            GSYVideoType.disableMediaCodec();
+            GSYVideoType.disableSmartMediaCodec();
+            session.play();
+            await(host::isPlaying);
+            Mixer driver = (Mixer) host.getPlayer();
+            assertTrue(driver.driver.model.isMediaCodecEnabled());
+            assertTrue(driver.driver.model.isSmartMediaCodecEnabled());
+            PlaybackMetrics metrics = session.capability(PlaybackMetrics.class);
+            driver.driver.buffered(47);
+            ManagerSessionTest.advance(220L);
+            assertEquals(47, metrics.getBufferedPercentage());
+            ProxyCacheManager proxy = (ProxyCacheManager) host.getCurCacheManager();
+            proxy.onCacheAvailable(null, ManagerSessionTest.FIRST, 82);
+            driver.driver.buffered(6);
+            ManagerSessionTest.advance(220L);
+            assertEquals(82, metrics.getBufferedPercentage());
+            assertEquals(82, host.getBufferedPercentage());
+            session.setMediaItem(new PlaybackItem("2", ManagerSessionTest.SECOND));
+            await(() -> host.isPlaying() && host.getPlayer() != driver);
+            assertFalse(((Mixer)host.getPlayer()).driver.model.isMediaCodecEnabled());
+            driver.driver.buffered(94);
+            proxy.onCacheAvailable(null, ManagerSessionTest.FIRST, 99);
+            assertEquals(-1, metrics.getBufferedPercentage());
+        } finally {
+            GSYVideoType.disableMediaCodec();
+            GSYVideoType.disableSmartMediaCodec();
+            host.releaseMediaPlayer();
+            idle();
+        }
+    }
+
+    @Test public void rejectedSeekKeepsSharedPlayerAndForwardsTheOriginalError() throws Exception {
+        class Owner extends GSYVideoBaseManager {
+            @Override protected IPlayerManager getPlayManager() {
+                return new Mixer() {
+                    @Override public void seekTo(long ms) { driver.fail(-38, 6); }
+                };
+            }
+        }
+        Owner host = new Owner();
+        host.init();
+        host.initContext(RuntimeEnvironment.getApplication());
+        host.setDisplay(surface);
+        host.setListener(events);
+        try {
+            host.prepare(ManagerSessionTest.FIRST, null, false, 1f, false, null);
+            await(host::isPlaying);
+            Mixer driver = (Mixer) host.getPlayer();
+            host.seekTo(2000);
+            await(() -> events.calls.contains("error -38/6") && !host.getController().state().seeking);
+            assertNotNull(host.getController().state().seekError);
+            assertNull(host.getController().state().error);
+            assertTrue(host.isPlaying());
+            driver.driver.fail(38, 7);
+            idle();
+            assertTrue(events.calls.contains("error 38/7"));
+            assertTrue(host.isPlaying());
+            assertEquals(0, driver.driver.releases);
+            driver.driver.fail(1, -1010);
+            await(() -> driver.driver.releases == 1);
+            assertTrue(events.calls.contains("error 1/-1010"));
+            assertFalse(host.isPlaying());
+        } finally { host.releaseMediaPlayer(); idle(); }
     }
 
     @Test public void initializationVolumeSurvivesStartDuckMuteAndControllerVolumeChanges() throws Exception {
@@ -222,6 +347,118 @@ public class ManagerPluginTest {
         } finally {
             candidate.releaseMediaPlayer();
             idle();
+        }
+    }
+
+    public static final class RowCache extends ProxyCacheManager {}
+
+    @Test public void sessionSnapshotsFactoriesButNeverReusesAnotherRowsHeadersForTheSameUrl() throws Exception {
+        String url = "https://example.invalid/video.mp4";
+        manager.setPlaybackFactories(Mixer.class, RowCache.class);
+        manager.prepare(url, java.util.Collections.singletonMap("X-Viewer", "one"), false, 1f, false, null);
+        await(manager::isPlaying);
+        Mixer first = (Mixer) manager.getPlayer();
+        assertEquals("one", first.driver.model.getMapHeadData().get("X-Viewer"));
+        assertTrue(manager.getCurCacheManager() instanceof RowCache);
+
+        manager.setPlaybackFactories(Plugin.class, ProxyCacheManager.class);
+        manager.getController().setMediaItem(new PlaybackItem.Builder("second", url)
+            .headers(java.util.Collections.singletonMap("X-Viewer", "two")).build());
+        await(() -> manager.isPlaying() && manager.getPlayer() != first);
+        Mixer second = (Mixer) manager.getPlayer();
+        assertSame(second, manager.playerManager);
+        assertTrue(manager.getCurCacheManager() instanceof RowCache);
+        assertEquals("two", second.driver.model.getMapHeadData().get("X-Viewer"));
+        assertEquals(1, first.driver.releases);
+
+        manager.open(url);
+        await(manager::isPlaying);
+        assertTrue(manager.getPlayer() instanceof Plugin);
+        assertEquals(ProxyCacheManager.class, manager.getCurCacheManager().getClass());
+    }
+
+    @Test public void replacingBlockedCachePreparationReleasesOnlyThatAttempt() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch allowReturn = new CountDownLatch(1);
+        CountDownLatch finished = new CountDownLatch(1);
+        AtomicInteger closed = new AtomicInteger();
+        ProxyCacheManager blocking = new ProxyCacheManager() {
+            @Override public void prepareCache(Context app, GSYModel model) {
+                assertNotSame(Looper.getMainLooper(), Looper.myLooper());
+                started.countDown();
+                try {
+                    // File/database calls may ignore cancellation until their owner closes.
+                    allowReturn.await(4, TimeUnit.SECONDS);
+                } catch (InterruptedException cancelled) {
+                    try { allowReturn.await(4, TimeUnit.SECONDS); }
+                    catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                } finally { finished.countDown(); }
+            }
+            @Override public void release() {
+                closed.incrementAndGet();
+                super.release();
+                allowReturn.countDown();
+            }
+        };
+        class Host extends GSYVideoBaseManager {
+            int attempt;
+            Host() { init(); initContext(RuntimeEnvironment.getApplication()); }
+            @Override protected IPlayerManager getPlayManager() { return new Mixer(); }
+            @Override protected ICacheManager getCacheManager() {
+                return ++attempt == 1 ? blocking : new RowCache();
+            }
+        }
+        Host host = new Host();
+        List<String> opened = new java.util.ArrayList<>();
+        host.setPlayerInitSuccessListener((player, model) -> opened.add(model.getUrl()));
+        try {
+            host.prepare("https://example.invalid/busy.mp4", null, false, 1f, true, null);
+            await(() -> started.getCount() == 0);
+            host.prepare(ManagerSessionTest.SECOND, null, false, 1f, false, null);
+            await(host::isPlaying);
+            assertTrue(finished.await(1, TimeUnit.SECONDS));
+            assertEquals(1, closed.get());
+            assertTrue(host.getCurCacheManager() instanceof RowCache);
+            assertNull(host.getController().state().error);
+            assertEquals(java.util.Collections.singletonList(ManagerSessionTest.SECOND), opened);
+        } finally {
+            allowReturn.countDown();
+            host.releaseMediaPlayer();
+            idle();
+        }
+        assertEquals(1, closed.get());
+    }
+
+    public static final class ManifestDriver extends Mixer {
+        public String route;
+        public Object headers;
+        @Override public void initVideoPlayer(Context app, Message message, List<VideoOptionModel> options,
+                                              ICacheManager cache) {
+            GSYModel model = (GSYModel) message.obj;
+            IMediaPlayer sink = (IMediaPlayer) Proxy.newProxyInstance(IMediaPlayer.class.getClassLoader(),
+                new Class<?>[]{IMediaPlayer.class}, (proxy, method, args) -> {
+                    assertEquals("setDataSource", method.getName());
+                    route = args[1].toString();
+                    headers = args[2];
+                    return null;
+                });
+            cache.doCacheLogic(app, sink, model.getUrl(), model.getMapHeadData(), model.getCachePath());
+            super.initVideoPlayer(app, message, options, cache);
+        }
+    }
+
+    @Test public void preparedProxyRoutePreservesHeadersAndBypassesExtensionlessManifests() throws Exception {
+        manager.setPlaybackFactories(ManifestDriver.class, ProxyCacheManager.class);
+        String url = "https://example.invalid/watch?video=1";
+        Map<String, String> headers = java.util.Collections.singletonMap("X-Viewer", "demo");
+        for (String extension : new String[]{".m3u8", "mpd"}) {
+            manager.prepare(url, headers, false, 1f, true, RuntimeEnvironment.getApplication().getCacheDir(), extension);
+            await(manager::isPlaying);
+            ManifestDriver player = (ManifestDriver) manager.getPlayer();
+            assertEquals(url, player.route);
+            assertEquals(headers, player.headers);
+            assertEquals(extension, player.driver.model.getOverrideExtension());
+            assertFalse(manager.isCacheFile());
         }
     }
 

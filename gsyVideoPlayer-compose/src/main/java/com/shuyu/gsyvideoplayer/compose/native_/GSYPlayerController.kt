@@ -47,6 +47,7 @@ class GSYPlayerController internal constructor() {
     private var hostPaused = false
     private var intended = false
     private var locked = false
+    private var pushedBufferPoint = 0
     private var startPosition = 0L
     private var awaitingStart = false
     private var applyingStartPosition = false
@@ -129,14 +130,15 @@ class GSYPlayerController internal constructor() {
             state.buffering -> GSYPlayState.Buffering
             else -> GSYPlayState.Playing
         }
-        val visible = host?.takeIf { it.controller === owner && state.index >= 0 && state.ready }
+        val visible = host?.takeIf { it.controller === owner }
+        visible?.renderPlaybackState(state.active && state.ready)
         // Never sample another widget's global manager. Metrics belong to this exact selection.
         val metrics = if (state.ready && state.index >= 0) owner.capability(PlaybackMetrics::class.java) else null
         val speed = metrics?.netSpeed ?: 0L
         val duration = if (state.ready) owner.duration.coerceAtLeast(0L) else 0L
         val position = if (state.ready) owner.currentPosition.coerceAtLeast(0L) else 0L
         val buffer = resolveBufferPercent(phase, metrics?.bufferedPercentage ?: -1,
-            visible?.pushedBufferPoint() ?: 0)
+            if (state.ready && state.index >= 0) pushedBufferPoint else 0)
         if (buffer > 0 && buffer != observable.value.bufferPercent) notifications.tryEmit(Event.BufferingProgress(buffer))
         // 17.0.0. Keep legacy StateFlow and Compose errors aligned with the common
         // engine contract, including application-supplied drivers. A retry clears both.
@@ -157,6 +159,10 @@ class GSYPlayerController internal constructor() {
         if (owner !== current || owner.isReleased) return
         val before = previous
         previous = state
+        if (before?.selection != state.selection) {
+            pushedBufferPoint = 0
+            host?.resetBufferPoint()
+        }
         sample(owner, state)
         if (state.index < 0) return
         val selected = before?.selection != state.selection
@@ -428,6 +434,20 @@ class GSYPlayerController internal constructor() {
         }
     }
 
+    // 17.0.0. The v15 release AAR included a variant suffix in Kotlin internal
+    // symbols. Existing callers must resolve both that ABI and v16's unsuffixed one.
+    @JvmName("getHost\$gsyVideoPlayer_compose_release")
+    internal fun releaseVariantHost(): GSYComposeHostPlayer? = host
+
+    @JvmName("attachHost\$gsyVideoPlayer_compose_release")
+    internal fun attachReleaseVariantHost(player: GSYComposeHostPlayer) = attachHost(player)
+
+    @JvmName("detachHost\$gsyVideoPlayer_compose_release")
+    internal fun detachReleaseVariantHost() = detachHost()
+
+    @JvmName("dispose\$gsyVideoPlayer_compose_release")
+    internal fun disposeReleaseVariant() = dispose()
+
     internal fun attachHost(player: GSYComposeHostPlayer) {
         checkMain()
         if (disposed || host === player) return
@@ -440,7 +460,16 @@ class GSYPlayerController internal constructor() {
         player.showTitle(request?.videoTitle)
         player.replaceWindowCallbacks(null, windowCallbacks)
         player.setController(session)
-        player.setBufferingHook { if (host === player) sample(session, session.state()) }
+        // 17.0.0. Preserve a pushed percentage across output changes when a
+        // backend reports progress through callbacks only. A new selection clears it.
+        player.restoreBufferPoint(pushedBufferPoint)
+        player.setBufferingHook { percent ->
+            val owner = current
+            if (host === player && owner != null && !owner.isReleased) {
+                pushedBufferPoint = percent.coerceIn(0, 100)
+                sample(owner, owner.state())
+            }
+        }
         player.setOnClickListener {
             if (isFullscreen) emit(Event.ClickBlankFullscreen) { u, t, p -> onClickBlankFullscreen(u, t, p) }
             else emit(Event.ClickBlank) { u, t, p -> onClickBlank(u, t, p) }
@@ -461,15 +490,18 @@ class GSYPlayerController internal constructor() {
         previous.setBufferingHook(null)
         previous.replaceWindowCallbacks(windowCallbacks, null)
         previous.setController(null)
+        previous.renderPlaybackState(false)
     }
 
     internal fun onHostPause() {
+        if (hostPaused || disposed) return
         hostPaused = true
-        if (intended) current?.pause()
+        if (intended) current?.takeUnless { it.isReleased }?.pause()
     }
     internal fun onHostResume() {
+        if (!hostPaused || disposed) return
         hostPaused = false
-        if (intended) play()
+        if (intended && current?.isReleased != true) play()
     }
 
     fun <R> withHost(block: (StandardGSYVideoPlayer) -> R): R? {
@@ -503,6 +535,8 @@ class GSYPlayerController internal constructor() {
         val owner = current ?: return
         current = null
         previous = null
+        pushedBufferPoint = 0
+        host?.renderPlaybackState(false)
         main.removeCallbacks(tick)
         host?.setController(null)
         if (factory === configuredFactory) {

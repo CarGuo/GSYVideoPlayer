@@ -14,8 +14,8 @@ public final class CheckActivity extends SessionProbeActivity {
         String url;
         boolean live = false;
         switch (scenario) {
-            case "mp4": case "cache": case "cancel": url = base + "test.mp4"; break;
-            case "offline":
+            case "mp4": case "cancel": url = base + "test.mp4"; break;
+            case "offline": case "cache":
                 url = base + "test.mp4?trial=" + run;
                 break;
             case "redirect": url = base + "redirect.mp4"; break;

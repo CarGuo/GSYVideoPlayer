@@ -8,6 +8,8 @@ android {
 
 dependencies {
     testImplementation rootProject.ext.testDependencies.robolectric
+    // 17.0.0. Exercise the actual manager-to-cache path without a runtime UI dependency.
+    testImplementation project(":gsyVideoPlayer-java")
 
     // Explicit source and JVM compatibility. Ordinary sessions depend directly on media3.
     api project(":gsyVideoPlayer-media3")

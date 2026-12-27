@@ -112,6 +112,124 @@ public class PlayerViewTest implements LifecycleOwner {
         assertEquals(1, engine.releases);
     }
 
+    @Test public void glTextureSurvivesWindowReplacementUntilDecoderAndDrawFinish() {
+        PlayerView view = attach();
+        VideoOutput.Callback[] handles = new VideoOutput.Callback[1];
+        view.setVideoOutput((context, callback) -> {
+            handles[0] = callback;
+            return new View(context);
+        });
+        GlVideoOutput.Input input = new GlVideoOutput.Input(0, 1);
+        handles[0].available(input.surface);
+        assertSame(input.surface, engine.output);
+        assertTrue(input.beginDraw());
+        engine.delay = true;
+        view.setVideoOutput(VideoOutput.DIRECT);
+        input.retire(handles[0]);
+        assertTrue(input.surface.isValid());
+        engine.detached.run();
+        assertTrue(input.surface.isValid());
+        input.release();
+        assertFalse(input.surface.isValid());
+        assertFalse(input.beginDraw());
+    }
+
+    @Test public void onlyTheLastControllerCanAcquireTheSameSurfaceAfterDetach() {
+        Engine skipped = new Engine(), last = new Engine();
+        PlaybackController middle = new PlaybackController(skipped);
+        PlaybackController next = new PlaybackController(last);
+        VideoOutput.Callback[] output = new VideoOutput.Callback[1];
+        VideoSurface view = new VideoSurface(root.getContext(), (context, callback) -> {
+            output[0] = callback;
+            return new View(context);
+        });
+        GlVideoOutput.Input input = new GlVideoOutput.Input(0, 1);
+        try {
+            root.addView(view);
+            view.setController(controller);
+            output[0].available(input.surface);
+            assertSame(input.surface, engine.output);
+            engine.delay = true;
+            view.setController(null);
+            view.setController(middle);
+            output[0].available(input.surface);
+            view.setController(next);
+            assertNull(engine.output);
+            assertEquals(0, skipped.attachments);
+            assertEquals(0, skipped.detachments);
+            assertNull(last.output);
+            engine.detached.run();
+            assertSame(input.surface, last.output);
+            assertEquals(1, last.attachments);
+            view.setController(null);
+            assertNull("A synchronous detach must not reattach its caller", last.output);
+            assertEquals(1, last.attachments);
+        } finally {
+            input.retire(output[0]);
+            middle.close();
+            next.close();
+        }
+    }
+
+    @Test public void returningToSameDecoderDoesNotWaitButReplacementWaitsForBothDetaches() {
+        Engine replacement = new Engine();
+        PlaybackController next = new PlaybackController(replacement);
+        VideoOutput.Callback[] output = new VideoOutput.Callback[1];
+        VideoSurface view = new VideoSurface(root.getContext(), (context, callback) -> {
+            output[0] = callback;
+            return new View(context);
+        });
+        GlVideoOutput.Input input = new GlVideoOutput.Input(0, 1);
+        try {
+            root.addView(view);
+            view.setController(controller);
+            output[0].available(input.surface);
+            engine.delay = true;
+            view.setController(null);
+            Runnable first = engine.detached;
+            view.setController(controller);
+            assertSame(input.surface, engine.output);
+            view.setController(next);
+            engine.detached.run();
+            assertNull(replacement.output);
+            first.run();
+            assertSame(input.surface, replacement.output);
+        } finally {
+            input.retire(output[0]);
+            next.close();
+        }
+    }
+
+    @Test public void destroyedOutputCannotDelayOrReplaceANewSurface() {
+        Engine replacement = new Engine();
+        PlaybackController next = new PlaybackController(replacement);
+        VideoOutput.Callback[] output = new VideoOutput.Callback[1];
+        VideoSurface view = new VideoSurface(root.getContext(), (context, callback) -> {
+            output[0] = callback;
+            return new View(context);
+        });
+        GlVideoOutput.Input old = new GlVideoOutput.Input(0, 1);
+        GlVideoOutput.Input current = new GlVideoOutput.Input(0, 2);
+        try {
+            root.addView(view);
+            view.setController(controller);
+            output[0].available(old.surface);
+            engine.delay = true;
+            view.setController(next);
+            old.retire(output[0]);
+            assertTrue(old.surface.isValid());
+            output[0].available(current.surface);
+            assertSame(current.surface, replacement.output);
+            engine.detached.run();
+            assertFalse(old.surface.isValid());
+            assertSame(current.surface, replacement.output);
+            assertEquals(1, replacement.attachments);
+        } finally {
+            current.retire(output[0]);
+            next.close();
+        }
+    }
+
     @Test public void aRetiredOutputCannotStealANewerTargetFromTheSameView() {
         PlayerView view = attach();
         VideoOutput.Callback[] handles = new VideoOutput.Callback[2];
@@ -172,6 +290,14 @@ public class PlayerViewTest implements LifecycleOwner {
     private static final class Engine implements PlaybackEngine {
         private long position;
         private Surface output;
+        boolean delay;
+        Runnable detached;
+        int attachments, detachments;
+        @Override public void whenOutputDetached(Surface previous, Runnable done) {
+            detachments++;
+            if (delay) detached = done;
+            else done.run();
+        }
         int releases, selections;
         private Listener listener;
         @Override public void select(PlaybackItem item, int index, boolean play) {
@@ -182,7 +308,10 @@ public class PlayerViewTest implements LifecycleOwner {
         @Override public void stop() {}
         @Override public void setVolume(float left, float right) {}
         @Override public void setListener(Listener value) { listener = value; }
-        @Override public void setSurface(Surface value) { output = value; }
+        @Override public void setSurface(Surface value) {
+            if (value != null) attachments++;
+            output = value;
+        }
         @Override public void setPlayWhenReady(boolean value) {}
         @Override public void setMuted(boolean value) {}
         @Override public void setSpeed(float speed) {}

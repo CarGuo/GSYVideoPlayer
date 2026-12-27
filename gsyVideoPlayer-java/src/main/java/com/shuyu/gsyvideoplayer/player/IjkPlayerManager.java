@@ -121,7 +121,7 @@ public class IjkPlayerManager extends BasePlayerManager.WithVolume {
     public void initVideoPlayer(Context context, Message msg, List<VideoOptionModel> optionModelList, ICacheManager cacheManager) {
         mediaPlayer = (ijkLibLoader == null) ? new IjkMediaPlayer() : new IjkMediaPlayer(ijkLibLoader);
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        mediaPlayer.setOnMediaCodecSelectListener(GSYIjkMediaCodecSelector.INSTANCE);
+        GSYIjkMediaCodecSelector.install(mediaPlayer);
         GSYModel gsyModel = (GSYModel) msg.obj;
         String url = gsyModel.getUrl();
         mediaPlayer.setOnNativeInvokeListener(new HttpRecovery(gsyModel.getMapHeadData(), optionModelList));

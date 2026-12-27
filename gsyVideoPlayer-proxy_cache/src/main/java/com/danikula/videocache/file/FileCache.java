@@ -129,14 +129,21 @@ public class FileCache implements Cache {
         }
     }
 
+    static boolean isValidator(File file) { return file.getName().endsWith(TEMP_POSTFIX + ".etag"); }
+
     public static boolean deleteIfIdle(File file) {
         synchronized (ACTIVE) {
             String name = file.getName();
-            if (name.endsWith(TEMP_POSTFIX + ".etag")) name = name.substring(0, name.length() - 5);
+            if (isValidator(file)) name = name.substring(0, name.length() - 5);
             if (name.endsWith(TEMP_POSTFIX)) name = name.substring(0, name.length() - TEMP_POSTFIX.length());
             File target = new File(file.getParentFile(), name).getAbsoluteFile();
             if (ACTIVE.containsKey(target)) return false;
             boolean deleted = file.isFile() && file.delete();
+            // Delete both under the lease lock so a new writer cannot lose its validator.
+            if (deleted && file.getName().endsWith(TEMP_POSTFIX)) {
+                File validator = new File(file.getPath() + ".etag");
+                if (validator.isFile()) validator.delete();
+            }
             if (deleted || !file.exists()) KNOWN_COMPLETE.remove(file.getAbsoluteFile());
             return deleted;
         }

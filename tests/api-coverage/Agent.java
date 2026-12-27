@@ -73,9 +73,9 @@ public final class Agent implements ClassFileTransformer {
                             mv.visitMethodInsn(Opcodes.INVOKESTATIC, "gsy/test/coverage/Recorder",
                                 "hit", "(Ljava/lang/String;)V", false);
                         }
-                        @Override public void visitCode() {
-                            super.visitCode();
-                            note("E", owner, name, type);
+                        @Override public void visitInsn(int op) {
+                            if (op >= Opcodes.IRETURN && op <= Opcodes.RETURN) note("N", owner, name, type);
+                            super.visitInsn(op);
                         }
                         @Override public void visitMethodInsn(int opcode, String target, String method,
                                 String descriptor, boolean iface) {

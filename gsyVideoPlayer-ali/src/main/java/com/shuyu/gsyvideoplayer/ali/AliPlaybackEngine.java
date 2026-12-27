@@ -47,6 +47,12 @@ public final class AliPlaybackEngine extends NativePlaybackEngine {
         return new AliPlaybackEngine(context, AliSourceResolver.defaults(), DecoderPreference.DEFAULT, configuration);
     }
 
+    /** 17.0.0. Configured hosts accepting content URIs explicitly opt in to staging. */
+    public static AliPlaybackEngine configuredWithPickedFiles(Context context, Configuration configuration) {
+        return new AliPlaybackEngine(context, AliSourceResolver.defaults(), DecoderPreference.DEFAULT,
+            configuration, true);
+    }
+
     private AliPlaybackEngine(Context context, PlaybackSourceResolver resolver, DecoderPreference preference,
                               Configuration configuration) {
         this(context, resolver, preference, configuration, false);

@@ -46,6 +46,7 @@ import androidx.media3.exoplayer.text.TextOutput;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
 
+import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.TrackSelection;
@@ -218,8 +219,10 @@ public class ExoBridgeTest {
     @Test public void preparedCacheLeaseSharesMedia3BytesButNeverAnotherProfilesHit() throws Exception {
         File directory = new File(app.getCacheDir(), "bridge-" + System.nanoTime());
         Map<String, String> profile = Collections.singletonMap("X-Profile", "first");
-        GSYModel model = new GSYModel(URL, profile, false, 1, true, directory, null);
-        ExoPlayerCacheManager cacheManager = new ExoPlayerCacheManager();
+        class Host extends GSYVideoBaseManager {
+            Host() { init(); initContext(app); setPlaybackFactories(Exo2PlayerManager.class, ExoPlayerCacheManager.class); }
+        }
+        Host host = new Host();
         FutureTask<Void> prepare = new FutureTask<>(() -> {
             Cache disk = ExoSourceManager.acquireCacheSingleInstance(app, directory);
             try {
@@ -229,27 +232,32 @@ public class ExoBridgeTest {
                     .setUpstreamDataSourceFactory(() -> new ByteArrayDataSource(new byte[8192])).createDataSource();
                 new CacheWriter(source, new DataSpec.Builder().setUri(URL).setKey(key).build(), null, null).cache();
                 assertTrue(disk.isCached(key, 0, 8192));
-                cacheManager.prepareCache(app, model);
             } finally { ExoSourceManager.releaseCacheSingleInstance(app, directory); }
             return null;
         });
         new Thread(prepare, "GSY test cache").start();
         try {
             prepare.get(10, TimeUnit.SECONDS);
-            manager.initVideoPlayer(app, request(model), null, cacheManager);
-            player = (IjkExo2MediaPlayer) manager.getMediaPlayer();
-            assertNotNull(player);
-            assertSame(player.getExoHelper(), cacheManager.mExoSourceManager);
-            assertTrue(player.isCache());
-            assertEquals(directory, player.getCacheDir());
-            assertTrue(cacheManager.hadCached());
-            assertTrue(cacheManager.cachePreview(app, directory, URL, profile));
-            assertFalse(cacheManager.cachePreview(app, directory, URL, Collections.singletonMap("X-Profile", "second")));
-            assertFalse(cacheManager.cachePreview(app, directory, URL));
-            manager.release();
-            assertFalse(cacheManager.hadCached());
-        } finally { cacheManager.release(); }
-        assertNull(cacheManager.mExoSourceManager);
+            List<ExoPlayerCacheManager> attached = new ArrayList<>();
+            host.setPlayerInitSuccessListener((raw, model) -> {
+                ExoPlayerCacheManager cache = (ExoPlayerCacheManager) host.getCurCacheManager();
+                IjkExo2MediaPlayer active = (IjkExo2MediaPlayer) raw;
+                assertSame(active.getExoHelper(), cache.mExoSourceManager);
+                assertTrue(active.isCache());
+                assertEquals(directory, active.getCacheDir());
+                assertTrue(host.isCacheFile());
+                assertTrue(cache.hadCached());
+                assertTrue(cache.cachePreview(app, directory, URL, profile));
+                assertFalse(cache.cachePreview(app, directory, URL, Collections.singletonMap("X-Profile", "second")));
+                assertFalse(cache.cachePreview(app, directory, URL));
+                attached.add(cache);
+                host.stop();
+            });
+            host.prepare(URL, profile, false, 1f, true, directory);
+            await(() -> !attached.isEmpty() && attached.get(0).mExoSourceManager == null);
+            assertEquals(1, attached.size());
+            assertFalse(attached.get(0).hadCached());
+        } finally { host.releaseMediaPlayer(); }
     }
 
     @Test public void displayReplacementAndManagerMeasurementsUseTheActiveSource() {

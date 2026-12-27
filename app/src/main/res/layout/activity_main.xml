@@ -67,5 +67,11 @@
             android:text="@string/session_library_fold" />
         <Button style="@style/DemoAction" android:id="@+id/open_web"
             android:text="@string/session_library_web" />
+        <Button style="@style/DemoAction" android:id="@+id/open_compose_widgets"
+            android:text="@string/home_compose_widgets" />
+        <Button style="@style/DemoAction" android:id="@+id/open_list_detail"
+            android:text="@string/home_list_detail" />
+        <Button style="@style/DemoAction" android:id="@+id/open_toolkit"
+            android:text="@string/home_toolkit" />
     </LinearLayout>
 </ScrollView>

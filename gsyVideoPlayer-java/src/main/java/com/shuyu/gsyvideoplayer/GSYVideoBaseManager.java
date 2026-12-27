@@ -181,6 +181,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             if (controller != target) return;
             PlaybackController.State last = previous;
             previous = event;
+            if (last == null || event.selection != last.selection) {
+                ready = false;
+                bufferPoint = 0;
+            }
             GSYMediaPlayerListener view = listener();
             if (view == null || event.index < 0) return;
             if (event.error != null && (last == null || last.error != event.error)) {
@@ -193,7 +197,6 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
                 else view.onError(-1, 0);
                 return;
             }
-            if (last == null || event.selection != last.selection) ready = false;
             if (event.ready && !ready) {
                 ready = true;
                 view.onPrepared();
@@ -230,12 +233,14 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             } else {
                 // 17.0.0. API 15/16 plug-ins are drivers of this controller. Re-creating
                 // the configured class here loses instance overrides and cache bindings.
-                IPlayerManager selected = getPlayManager();
-                ICacheManager cache = getCacheManager();
+                ManagerPlaybackEngine.Providers providers = providers(model);
+                IPlayerManager selected = providers.player();
+                ICacheManager cache = providers.cache();
                 plugin = new ManagerPlaybackEngine(context, selected, cache, model,
                     copyOptions(optionModelList), initListenerForEngine(),
                     (file, url, progress) -> buffer(model, progress),
-                    (what, extra) -> postSourceEvent(model, view -> view.onInfo(what, extra)), mLooper);
+                    (what, extra) -> postSourceEvent(model, view -> view.onInfo(what, extra)),
+                    mLooper, providers);
                 engine = plugin;
                 if (inheritedVolume != null) {
                     plugin.restoreVolume(inheritedVolume);
@@ -245,6 +250,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
                 cacheManager = cache;
             }
             target = new PlaybackController(engine);
+            // 17.0.0. Audio and delayed output may start without a view. Existing video
+            // windows keep pause-on-detach unless the host opts into background audio.
+            if (output == null || !output.isValid()) target.setSurfaceRequired(false);
         } catch (RuntimeException | LinkageError creationFailure) {
             if (engine != null) {
                 try { engine.release(); }
@@ -368,17 +376,61 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
      */
     public PlaybackEngine createPlaybackEngine(Context app) {
         if (factory != null) return factory.create(app.getApplicationContext());
-        return new ManagerPlaybackEngine(app, getPlayManager(), getCacheManager(), null,
-            copyOptions(optionModelList), initListenerForEngine(), null, null, mLooper);
+        ManagerPlaybackEngine.Providers providers = providers(null);
+        return new ManagerPlaybackEngine(app, providers.player(), providers.cache(), null,
+            copyOptions(optionModelList), initListenerForEngine(), null, null, mLooper, providers);
+    }
+
+    // 17.0.0. Old subclasses override parameterless factories. Scope the session's
+    // snapshot to these calls, including overrides forwarding to super. Concurrent
+    // sessions and later changes to the manager defaults cannot reconfigure a retry.
+    private final ThreadLocal<SessionFactories> opening = new ThreadLocal<>();
+    private synchronized SessionFactories providers(GSYModel source) { return new SessionFactories(source); }
+    private interface Creator<T> { T create(); }
+
+    private final class SessionFactories implements ManagerPlaybackEngine.Providers {
+        final long owner = generation;
+        final Class<? extends IPlayerManager> selected =
+            requestedPlayer == null ? PlayerFactory.getManagerClass() : requestedPlayer;
+        final Class<? extends ICacheManager> caching =
+            requestedCache == null ? CacheFactory.getManagerClass() : requestedCache;
+        final GSYModel source;
+        SessionFactories(GSYModel source) { this.source = source; }
+
+        private <T> T create(Creator<T> factory) {
+            SessionFactories previous = opening.get();
+            opening.set(this);
+            try { return factory.create(); }
+            finally {
+                if (previous == null) opening.remove();
+                else opening.set(previous);
+            }
+        }
+        @Override public IPlayerManager player() { return create(GSYVideoBaseManager.this::getPlayManager); }
+        @Override public ICacheManager cache() { return create(GSYVideoBaseManager.this::getCacheManager); }
+        @Override public void attached(IPlayerManager player, ICacheManager cache) {
+            if (source != null && owner == generation) {
+                playerManager = player;
+                cacheManager = cache;
+            }
+        }
+        @Override public void operationRejected(int what, int extra) {
+            if (source != null && owner == generation)
+                postSourceEvent(source, view -> view.onError(what, extra));
+        }
     }
 
     public PlaybackSnapshot getPlaybackSnapshot() {
         return controller == null || controller.isReleased() ? null : controller.getPlaybackSnapshot();
     }
     protected IPlayerManager getPlayManager() {
+        SessionFactories session = opening.get();
+        if (session != null) return PlayerFactory.create(session.selected);
         return requestedPlayer == null ? PlayerFactory.getPlayManager() : PlayerFactory.create(requestedPlayer);
     }
     protected ICacheManager getCacheManager() {
+        SessionFactories session = opening.get();
+        if (session != null) return CacheFactory.create(session.caching);
         return requestedCache == null ? CacheFactory.getCacheManager() : CacheFactory.create(requestedCache);
     }
     public GSYMediaPlayerListener listener() {
@@ -486,7 +538,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     }
     public void onPrepared(IMediaPlayer player) { event(player, GSYMediaPlayerListener::onPrepared); }
     public void onCompletion(IMediaPlayer player) { event(player, GSYMediaPlayerListener::onAutoCompletion); }
-    public void onBufferingUpdate(IMediaPlayer player, int p) { event(player, v -> v.onBufferingUpdate(p)); }
+    public void onBufferingUpdate(IMediaPlayer player, int p) {
+        if (p >= 0 && p <= 100) event(player, v -> v.onBufferingUpdate(Math.max(bufferPoint, p)));
+    }
     public void onSeekComplete(IMediaPlayer player) { event(player, GSYMediaPlayerListener::onSeekComplete); }
     public boolean onError(IMediaPlayer player, int what, int extra) {
         event(player, v -> v.onError(what, extra)); return true;

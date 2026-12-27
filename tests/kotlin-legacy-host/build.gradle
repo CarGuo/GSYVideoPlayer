@@ -4,7 +4,10 @@ buildscript {
     repositories {
         if (project.hasProperty("offlineMirror")) maven { url = uri(project.property("offlineMirror")) }
         google()
-        mavenCentral()
+        mavenCentral {
+            if (System.getenv("GITHUB_ACTIONS") == "true")
+                url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
     }
     dependencies {
         classpath "com.android.tools.build:gradle:8.13.1"
@@ -33,7 +36,10 @@ repositories {
     }
     if (project.hasProperty("offlineMirror")) maven { url = uri(project.property("offlineMirror")) }
     google()
-    mavenCentral()
+    mavenCentral {
+            if (System.getenv("GITHUB_ACTIONS") == "true")
+                url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
 }
 
 android {

@@ -19,7 +19,7 @@ flowchart LR
 - **MJPEG 摄像头**通过 HTTP 返回 multipart 时，使用 `mpjpeg` 解复用器。裸 MJPEG 流使用 `mjpeg` 解复用器和解析器。
 - **硬解**由 IJK 单独接入 Android MediaCodec。实际可用性还取决于设备、编码规格和分辨率。
 
-### 16.0.0 和 17.0.0 共用的 FFmpeg 组件
+### 17.0.0 的 FFmpeg 组件
 
 [原生库清单](IJK_FFMPEG6_NATIVE.md)中的三种 ABI 使用相同的组件配置。下表涵盖 34 个协议配置项、25 个解复用器、12 个解析器、22 个解码器和 2 个编码器。名称来自 `config_components.h` 中值为 `1` 的宏，省略 `CONFIG_` 前缀和类别后缀。例如 `hevc` 表示 H.265。部分协议供 IJK 内部使用。
 
@@ -56,6 +56,8 @@ flowchart LR
 在 17.0.0 中，通用管理器在首次准备完成时保留初始音频模式，只有显式请求才切换模式。若切换 SoundTouch 时 AudioTrack 已收到真实 PCM 数据，且队列仍有待播数据，新版 `libijkplayer.so` 会在启动阶段继续用当前模式送入音频。设备播完一个硬件缓冲区或队列已空，才允许切换。播放头刚走一步仍可能随即欠载。这样能避免首批数据不足以启动 AudioTrack 时一直等待。升级时按[原生库清单](IJK_FFMPEG6_NATIVE.md#files)核对三个 ABI 的 `libijkplayer.so`。
 
 ## 配置 IJK 选项
+
+[选项类别速查](../img/code/option1.jpg) · [从配置到起播的调用顺序](../img/code/option2.jpg)
 
 使用旧版管理器时，在准备播放前，使用 `VideoOptionModel(category, name, value)` 传入选项。类别使用 `IjkMediaPlayer` 常量，值可用整数或字符串。复制已有选项列表，只替换同类别下的同名项，再调用对应管理器的 `setOptionModelList`，避免覆盖其他设置。
 

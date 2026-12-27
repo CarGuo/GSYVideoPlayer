@@ -77,7 +77,7 @@ private class FeedTexture(
     }
     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, w: Int, h: Int) = transformVideo()
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
-        output?.let { owner.visible(page, it) }
+        if (texture === surfaceTexture) output?.let { owner.visible(page, it) }
     }
 }
 

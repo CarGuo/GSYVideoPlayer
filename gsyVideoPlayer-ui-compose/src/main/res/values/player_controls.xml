@@ -9,4 +9,5 @@
     <string name="gsy_compose_seek">Seek</string>
     <string name="gsy_compose_loading">Loading</string>
     <string name="gsy_compose_progress">%1$s / %2$s</string>
+    <item name="gsy_compose_screen_claims" type="id" />
 </resources>

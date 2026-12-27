@@ -57,6 +57,7 @@ public class JupnpDlnaSession implements CastSession {
     private ScheduledFuture<?> pollingTask;
     private ScheduledFuture<?> pollTimeout;
     private long loadingSince;
+    private boolean startupPending;
     private int transportFailures;
 
     // 16.0.0: jUPnP execute() returns before the receiver has applied the action. Serializing
@@ -144,7 +145,7 @@ public class JupnpDlnaSession implements CastSession {
         ++mediaGeneration;
         stopPolling();
         transportFailures = 0;
-        awaitingUri = awaitingPlay = tracking = false;
+        startupPending = awaitingUri = awaitingPlay = tracking = false;
         nextMedia = unconfirmedMedia = null;
         nextTransport = null;
         nextSeek = nextVolume = -1;
@@ -216,6 +217,7 @@ public class JupnpDlnaSession implements CastSession {
                     break;
                 case PLAY:
                     if (success) awaitingPlay = false;
+                    startupPending = state == CastState.LOADING;
                     loadingSince = SystemClock.elapsedRealtime();
                     tracking = true;
                     break;
@@ -311,8 +313,18 @@ public class JupnpDlnaSession implements CastSession {
                 if (mapState(remote) != null) {
                     round.transportAvailable = true;
                     CastState result = resolvePolledState(state, remote);
-                    if (result == CastState.LOADING && SystemClock.elapsedRealtime() - loadingSince >= STARTUP_MS) {
-                        result = CastState.STOPPED;
+                    // 17.0.0. STOPPED/TRANSITIONING before the first frame can be
+                    // transient. Serialize an actual Stop and wait for its acknowledgement.
+                    if (startupPending) {
+                        if (result == CastState.PLAYING || result == CastState.PAUSED) {
+                            startupPending = false;
+                        } else if (SystemClock.elapsedRealtime() - loadingSince >= STARTUP_MS) {
+                            stop();
+                            dispatchError(new java.util.concurrent.TimeoutException("DLNA startup timed out"));
+                            return;
+                        } else if (result == CastState.STOPPED) {
+                            result = state;
+                        }
                     }
                     if (result == CastState.PLAYING) awaitingPlay = false;
                     setState(result);

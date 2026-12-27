@@ -1,7 +1,7 @@
 ---
 name: gsy-fullscreen-orientation
-description: 处理进入/退出全屏、屏幕旋转、竖屏视频自适应、系统旋转设置联动、反向横屏。
-when_to_use: 出现"全屏没进/没退"、"横屏方向反了"、"旋转跟随系统坏了"、"竖屏视频被横过来"、"抖动无限循环"这类问题；或首次在详情页接入全屏。
+description: 在 GSYVideoPlayer 17 中交接窗口，处理横竖屏、返回键和宿主生命周期。
+when_to_use: 全屏不退出、横向视频方向错误、竖屏画面被强制旋转，或切后台还有声音。
 inputs:
   - name: activity
     description: 承载 player 的 Activity
@@ -10,73 +10,46 @@ inputs:
     description: GSYBaseVideoPlayer 或其子类
     required: true
 outputs:
-  - OrientationUtils 已绑定；点击"全屏"按钮可以正确进入 window fullscreen 副本；返回键与旋转都能正确复位。
+  - 保持原会话的全屏进入和退出路径，以及方向、锁屏与后台检查结果。
 references:
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java
+  - file: gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerSurface.kt
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/WidgetActivity.kt
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/SessionWidget.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/OrientationUtils.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/OrientationOption.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYBaseActivityDetail.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java
+  - file: doc/WINDOWS.md
+  - file: gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/WidgetSessionTest.java
+  - file: gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerLifecyclePauseTest.kt
 ---
 
-# gsy-fullscreen-orientation
+# 全屏、返回与屏幕方向
 
-## 概念
+## 确认是哪一种窗口
 
-- **视觉全屏**：`player.startWindowFullscreen(context, hideActionBar, hideStatusBar)`，会用反射克隆一个同类 player 塞进 `android.R.id.content` 顶部，返回反射克隆出的全屏 `GSYBaseVideoPlayer` 实例。
-- **屏幕方向**：`OrientationUtils` 监听 `OrientationEventListener` + `Settings.System.ACCELEROMETER_ROTATION`，负责旋转 Activity 方向。
-- **两者可解耦**：只想旋转不切副本 → `setNeedOrientationUtils(false)` + 自建 `OrientationUtils`；只想切副本不旋转 → 不构造 `OrientationUtils`，`player` 保持默认 `setRotateViewAuto(false)`。
+| 入口 | 进入或切换 | 返回和资源归属 |
+| --- | --- | --- |
+| [StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) | `startWindowFullscreen(activity, true, true)`。布尔值分别控制操作栏和状态栏 | 返回先调用 `GSYVideoManager.backFromWindowFull(activity)`，处理成功后消费事件。独立控件也可调用 `player.backFromWindowFull()` |
+| [PlayerView](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java) | 在目标布局绑定原会话，解绑旧输出 | 恢复行内布局，保持同一 `PlaybackController` |
+| [GSYPlayerSurface](../../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerSurface.kt) | `controller.enterFullscreen(activity)` | `controller.exitFullscreen(activity)`。自定义控件用 `GSYComposePlayer` 的控件插槽 |
+| Compose `Player` | 页面调整布局并保留同一会话 | 退出全屏时恢复窗口和原方向 |
 
-## 核心 API
+### 标准控件
 
-| 类 / 方法 | 位置 | 说明 |
-|---|---|---|
-| `OrientationUtils(Activity, GSYBaseVideoPlayer)` | [OrientationUtils#L50-L52](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/OrientationUtils.java) | 主构造 |
-| `OrientationUtils(Activity, player, OrientationOption)` | [OrientationUtils#L54-L64](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/OrientationUtils.java) | 支持自定义旋转角度阈值 |
-| `setEnable(boolean)` | `OrientationUtils` | 使能/失能自动旋转 |
-| `setRotateWithSystem(boolean)` | `OrientationUtils` | 是否跟随系统"旋转开关" |
-| `setIsOnlyRotateLand(boolean)` | `OrientationUtils` | true 时仅在横屏方向变化时响应 |
-| `resolveByClick()` | `OrientationUtils` | 用户点全屏按钮时手动触发一次旋转 |
-| `backToProtVideo()` | `OrientationUtils` | 返回键触发时把方向复位竖屏 |
-| `setIsPause(boolean)` | `OrientationUtils` | 生命周期 pause/resume 桥接 |
-| `releaseListener()` | `OrientationUtils` | `onDestroy` 释放监听 |
-| `startWindowFullscreen(Context, boolean, boolean)` | [GSYBaseVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java) | 进入 window 全屏，返回克隆体 |
-| `GSYVideoManager.backFromWindowFull(Context)` | [GSYVideoManager#L82-L94](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java) | 返回键统一处理 |
-| `GSYVideoManager.isFullState(Activity)` | [GSYVideoManager#L136-L145](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L136-L145) | 当前是否全屏 |
+```java
+player.setNeedLockFull(true);
+player.setRotateWithSystem(true);
+player.setLockLand(true);
+player.startWindowFullscreen(activity, true, true);
+```
 
-## `OrientationOption` 参数
+以上适合横向视频。横竖混排可用 `setAutoFullWithSize(true)`，等待真实宽高与旋转信息。页面自己管理方向时调用 `setNeedOrientationUtils(false)`。参考 [WidgetActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/WidgetActivity.kt)。
 
-| 字段 | 默认 | 作用 |
-|---|---|---|
-| `normalPortraitAngleStart / End` | 5 / 355 | 判定竖屏区间 |
-| `normalLandAngleStart / End` | 85 / 95 | 判定正向横屏区间 |
-| `reverseLandAngleStart / End` | 265 / 275 | 判定反向横屏区间 |
+- 独立会话由 [SessionWidget](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/SessionWidget.java) 负责输出，行内和全屏保留同一个控件所有者。经典共享路径可能切到全屏副本。业务对当前窗口操作时先取 `getCurrentPlayer()`，生命周期只发给自己的播放实例。
+- [OrientationUtils](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/OrientationUtils.java) 的 `resolveByClick()` 用于主动切换，`setEnable` 管理传感器，退出时 `releaseListener()`。自建监听器需要页面负责释放。
+- [OrientationOption](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/OrientationOption.java) 分别提供 `NormalLand`、`ReverseLand` 和 `NormalPortrait` 的起止角度。定制前先记录目标机型的方向事件，避免判定区间重叠。系统锁定、分屏和折叠屏都可能限制实际方向。
 
-区间越大越"灵敏"，太大会抖动。
+### 验证
 
-## 关键调用序（详情页最佳实践）
-
-1. `onCreate`：`orientationUtils = new OrientationUtils(this, player)`; `orientationUtils.setEnable(false)`（进页面不自动旋转）
-2. 全屏按钮点击：`orientationUtils.resolveByClick()` → `player.startWindowFullscreen(this, true, true)`
-3. `onBackPressed`：`orientationUtils.backToProtVideo()` → `GSYVideoManager.backFromWindowFull(this)`
-4. `onPause`：`orientationUtils.setIsPause(true)`
-5. `onResume`：`orientationUtils.setIsPause(false)`
-6. `onDestroy`：`orientationUtils.releaseListener()`
-
-`GSYBaseActivityDetail` 已把 1/2/3/4/5/6 全套代码写好，直接继承最省事。
-
-## Demo 对照
-
-- 最标准的全屏 + 旋转：[DetailPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailPlayer.java)
-- 只旋转不切副本：[LandLayoutVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/LandLayoutVideo.java) + [DetailNormalActivityPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailNormalActivityPlayer.java)
-- 反射克隆入口：[GSYBaseVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java)（`startWindowFullscreen` → `getConstructor(Context.class, Boolean.class)`）
-
-## v14.0.0 折叠屏示例
-
-XML [FoldDetailActivity](../../app/src/main/java/com/example/gsyvideoplayer/FoldDetailActivity.java) 与 Compose [FoldComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/FoldComposeActivity.kt) 按 FoldingFeature 实现 BOOK/TABLETOP 分屏、铰链分隔与全屏。XML 全屏克隆布局通过 `LandLayoutVideo` 传递姿态；普通全屏 API 不会自动给任意业务页面添加折叠布局。用法及测试注入边界见 [RECENT_FEATURES.md](../../doc/RECENT_FEATURES.md)。
-
-## 常见坑
-
-- **黑屏一瞬**：`startWindowFullscreen` 用反射构造新 player，若你的子类只暴露 `(Context)` 构造且未加 `(Context, Boolean)`，R8 混淆后必炸。AAR 已内置 `-keepclassmembers,allowoptimization class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer { public <init>(android.content.Context); public <init>(android.content.Context, java.lang.Boolean); }`（无需再手动整类 keep）。
-- **旋转停不下来**：忘了 `orientationUtils.setIsPause(true)` 或 `releaseListener()`。
-- **系统关了自动旋转但还想手动横屏**：`setRotateWithSystem(false)`。
-- **竖屏视频被强制横屏**：`setAutoFullWithSize(true)` 让 SDK 自适应。
+记录进入前的暂停选择、会话号与位置。检查横屏、竖屏、反向横屏、锁屏手势与操作栏恢复。按一次返回只退出全屏，切后台音频停止，手动暂停后返回仍暂停。设备重建时按 [窗口指南](../../doc/WINDOWS.md) 恢复条目和可定位进度。参考 [WidgetSessionTest](../../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/WidgetSessionTest.java)、[GSYPlayerLifecyclePauseTest](../../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerLifecyclePauseTest.kt)。

@@ -15,7 +15,7 @@
     <string name="session_library_expand">Expand player</string>
     <string name="session_library_pip">Enter system picture-in-picture</string>
     <string name="session_library_unavailable">Picture-in-picture is unavailable. Check system permissions or use the in-app mini player.</string>
-    <string name="session_library_tv_help">Press OK to play or pause. Use left and right to seek 10 seconds, up and down to switch episodes.</string>
+    <string name="session_library_tv_help">OK toggles playback, left and right seek 10 seconds. Press down to browse episodes, then OK to play. Up skips to the previous episode.</string>
     <string name="session_library_fold_help">Open the foldable or adjust the hinge angle. Playback and controls stay on opposite sides of a separating fold.</string>
     <string name="session_library_fold_wide">Side by side</string>
     <string name="session_library_fold_stack">Top and bottom</string>

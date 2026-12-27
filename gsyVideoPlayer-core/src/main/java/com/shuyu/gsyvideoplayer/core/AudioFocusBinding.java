@@ -77,7 +77,11 @@ public final class AudioFocusBinding implements Closeable {
                     if (change == AudioManager.AUDIOFOCUS_LOSS) {
                         controller.pause();
                     } else {
-                        applyFocus(change == AudioManager.AUDIOFOCUS_GAIN);
+                        // 17.0.0. Android defines four positive grants, including transient ones.
+                        applyFocus(change == AudioManager.AUDIOFOCUS_GAIN
+                            || change == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+                            || change == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                            || change == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE);
                     }
                 });
             }

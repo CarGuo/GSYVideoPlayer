@@ -1,11 +1,11 @@
-# Maven Central 自动发布（v16.0.0）
+# Maven Central 自动发布（17.0.0 源码）
 
-本项目在 `v*` tag 上分别触发 GitHub Release / GitHub Packages 和 Maven Central 工作流。版本来自根 `gradle.properties` 的 `PROJ_VERSION`，当前为 `16.0.0`；不同 group 通过 `PUBLISH_TARGET` 分两次 Gradle 调用发布。
+推送 `v*` 标签后，GitHub Release / GitHub Packages 和 Maven Central 分别执行工作流，均校验标签与根目录 `gradle.properties` 的 `PROJ_VERSION` 一致。17.0.0 的 [20 个模块](doc/DEPENDENCIES.md#artifacts) 共用版本号。下表列出发布后的依赖示例，实际可用性以各仓库为准。
 
 | 渠道 | 依赖示例 |
 | --- | --- |
-| GitHub Packages | `com.shuyu:gsyvideoplayer:16.0.0` |
-| Maven Central | `io.github.carguo:gsyvideoplayer:16.0.0` |
+| GitHub Packages | `com.shuyu:gsyvideoplayer:17.0.0` |
+| Maven Central | `io.github.carguo:gsyvideoplayer:17.0.0` |
 
 - [双渠道配置与准确命令](doc/DUAL_CHANNEL_PUBLISH.md)
 - [快速开始](doc/QUICK_START_MAVEN_CENTRAL.md)
@@ -19,11 +19,13 @@
 ## 本地验证
 
 ```sh
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=github
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=mavenCentral
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=github \
+    generateMetadataFileForReleasePublication generatePomFileForReleasePublication verifyCastDependencyIsolation
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=mavenCentral \
+    generateMetadataFileForMavenCentralPublication generatePomFileForMavenCentralPublication verifyCastDependencyIsolation
 ```
 
-这些命令不上传远端。上传/close/release 任务应按双渠道指南显式指定目标。`test-maven-publish.ps1` / `mc.ps1` 为 Windows PowerShell 辅助脚本，跨平台请使用上方标准 Gradle 命令。
+这些命令只生成本地产物和元数据。完整验证见 [开发与测试](doc/DEVELOPMENT.md)。实际上传和关闭 staging 时按双渠道指南显式指定目标。
 
 ## 发布结果确认
 

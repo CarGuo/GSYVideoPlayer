@@ -39,7 +39,8 @@ dependencies {
     api "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"
     api project(":gsyVideoPlayer-java")
     api project(":gsyVideoPlayer-ui-compose")
-    implementation project(":gsyVideoPlayer-media3")
+    // 17.0.0. Maven consumers need this POM to import its own Compose constraints.
+    implementation platform(rootProject.ext.composeDependencies.bom)
     implementation rootProject.ext.composeDependencies.lifecycleRuntime
     implementation rootProject.ext.composeDependencies.foundation
     implementation rootProject.ext.composeDependencies.material3

@@ -212,8 +212,25 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
         setOnClickListener { onClick() }
     }
 
+    private lateinit var stage: LinearLayout
+
+    // 17.0.0. Keep the same output, ad timeline and pending comment while rotating.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        arrange(newConfig)
+    }
+
+    private fun arrange(config: Configuration) {
+        val wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+        stage.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        for (i in 0 until stage.childCount) {
+            val weight = if (i != 0) 1f else if (wide) 1.35f else .94f
+            stage.getChildAt(i).layoutParams = if (wide) LinearLayout.LayoutParams(0, MATCH_PARENT, weight)
+                else LinearLayout.LayoutParams(MATCH_PARENT, 0, weight)
+        }
+    }
+
     private fun createLayout() {
-        val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val margin = (16 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -230,18 +247,12 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
             setText(R.string.effects_title)
         })
         root.addView(bar, MATCH_PARENT, WRAP_CONTENT)
-        val stage = LinearLayout(this).apply {
-            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        }
+        stage = LinearLayout(this)
         root.addView(stage, MATCH_PARENT, MATCH_PARENT)
         player = PlayerView(this)
         comments = DanmakuView(this).apply { setPadding(0, margin / 2, 0, margin * 3) }
         player.overlayContainer.addView(comments, MATCH_PARENT, MATCH_PARENT)
-        val stretch = { weight: Float ->
-            if (wide) LinearLayout.LayoutParams(0, MATCH_PARENT, weight)
-            else LinearLayout.LayoutParams(MATCH_PARENT, 0, weight)
-        }
-        stage.addView(player, stretch(if (wide) 1.35f else .94f))
+        stage.addView(player)
         val menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(margin, margin, margin, margin)
@@ -269,7 +280,8 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
         menu.addView(input, MATCH_PARENT, WRAP_CONTENT)
         menu.addView(action, MATCH_PARENT, WRAP_CONTENT)
         menu.addView(engineButton, MATCH_PARENT, WRAP_CONTENT)
-        stage.addView(ScrollView(this).apply { addView(menu) }, stretch(1f))
+        stage.addView(ScrollView(this).apply { addView(menu) })
+        arrange(resources.configuration)
         setContentView(root)
     }
 

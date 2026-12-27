@@ -1,0 +1,12 @@
+<resources>
+    <string name="list_detail_title">视频列表</string>
+    <string name="list_detail_page">视频详情</string>
+    <string name="list_detail_pip">小窗播放</string>
+    <string name="list_detail_unavailable">暂时无法开启画中画，请检查系统设置。</string>
+    <string name="list_detail_open">%1$d · %2$s       查看详情 ›</string>
+    <string name="list_detail_wide_hevc">横屏 · HEVC</string>
+    <string name="list_detail_tall_hevc">竖屏 · HEVC</string>
+    <string name="list_detail_hint">滑动列表自动播放，点开详情可从当前位置继续看。</string>
+    <string name="list_detail_about">列表和详情共用同一个播放器。点“小窗播放”可以跨应用观看，返回列表时仍停在当前视频。</string>
+    <string name="list_detail_status">%1$s · %2$s</string>
+</resources>

@@ -1,44 +1,41 @@
 ---
 name: gsy-proguard-r8
-description: 在启用了 R8 优化 / Full Mode / Configuration Analyzer 的项目里，为 GSYVideoPlayer 配置正确、最小面积的保留规则。
-when_to_use: minifyEnabled true 之后运行崩溃；集成 AGP 8.6+/Media3 需要迁移规则；用 R8 Configuration Analyzer 做 keep 规则精简。
+description: 定位 GSYVideoPlayer 17 在混淆构建中的反射、JNI 和可选依赖问题。
+when_to_use: Debug 可用但 Release 崩溃、R8 报缺失类、原生库加载失败，或升级后验证独立 AAR。
 inputs:
   - name: kernel
-    description: 使用的内核（ijk/exo/aliyun）
+    description: 使用的内核、原生库和扩展模块
     required: true
 outputs:
-  - proguard-rules.pro 覆盖三处反射热点 + JNI 层 + 序列化，release 构建不崩。
+  - 有明确触发路径的最小规则、产物证据和混淆消费端验证结果。
 references:
-  - file: app/proguard-rules.pro
+  - file: tests/session-consumer/README.md
+  - file: tests/r8-consumer/DEVICE.md
+  - file: gsyVideoPlayer-java/consumer-rules.pro
+  - file: gsyVideoPlayer-ijk/consumer-rules.pro
+  - file: gsyVideoPlayer-cast/consumer-rules.pro
   - file: doc/R8_ANALYZER_REPORT.md
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/PlayerFactory.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/CacheFactory.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java
+  - file: tests/verify-release.sh
+  - file: tests/verify-artifacts.py
 ---
 
-# gsy-proguard-r8
+# R8、JNI 与发布消费端验证
 
-## 三个必须的反射热点
+## 从实际消费端开始
 
-分别在源代码里：
-1. **PlayerFactory** [#L11-L13](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/PlayerFactory.java) —— `Class.newInstance()` 反射构造 `IPlayerManager` 实现。
-2. **CacheFactory** —— 同上，构造 `ICacheManager` 实现（见 [CacheFactory](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/CacheFactory.java)）。
-3. **GSYBaseVideoPlayer.startWindowFullscreen** —— 通过 `getConstructor(Context, Boolean)` 复刻自身，实现"全屏时另起一份 player"，见 [GSYBaseVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java)。
+核对应用最终解析的模块、版本和 ABI。优先用 [独立消费工程](../../tests/session-consumer/README.md) 和 [混淆设备验证](../../tests/r8-consumer/DEVICE.md) 复现。核对发布元数据、AAR 中的 consumer rules、应用合并后的 R8 配置和最终 DEX。用同一构建的 `mapping.txt` 还原堆栈。
 
-## 规则与验证
+| 现象 | 核对内容 |
+| --- | --- |
+| 全屏或小窗找不到构造函数 | [标准 View 的保留规则](../../gsyVideoPlayer-java/consumer-rules.pro) 覆盖 `GSYBaseVideoPlayer` 子类的公开 `(Context)` 和 `(Context, Boolean)` 构造。检查实际子类签名，注意包装类型 |
+| 自定义内核或缓存无法实例化 | `IPlayerManager`、`ICacheManager` 的 Class 配置路径需要公开无参构造，检查类是否实际随应用打包。直接使用工厂时核对真实调用路径 |
+| IJK JNI 注册或回调失败 | [JNI 规则](../../gsyVideoPlayer-ijk/consumer-rules.pro)、ABI 过滤、原生库是否重复或缺失，以及异常类、原生回调和方法描述符 |
+| 投屏服务反射失败 | [投屏规则](../../gsyVideoPlayer-cast/consumer-rules.pro) 对 jUPnP 注解、服务和模型成员的保留。验证真实发现和控制 |
+| `NoSuchMethodError` 或 `NoClassDefFoundError` | 先查运行时依赖与编译时是否一致，再检查混淆映射。核对 Compose 版本、插件和所选驱动。缺失的依赖无法靠保留规则补回 |
 
-参见 [R8 full mode 与源码构建](../../doc/R8_ANALYZER_REPORT.md)。先核对使用的 GSY 版本、该版本 AAR 中打包的规则和最终合并配置。检查自定义管理器与全屏小窗构造器，以及各后端 JNI 和投屏反射。按实际缺失入口补最小规则，避免关闭优化或将整包警告静默。
+## 验证修改
 
-## 常见崩溃的核对顺序
-
-- 自定义后端构造失败时，检查公开无参构造器及最终 seeds。类令牌不要求保留原名。
-- 全屏或小窗失败时，检查宿主的 Context 与装箱 Boolean 构造器，以及 Java AAR 的 proguard.txt。
-- 原生加载失败时，按所选 ABI 检查 APK 内库文件、依赖链和 JNI 名称。缺失原生库无法通过 keep 修复。
-- Media3 类型缺失时，对照依赖树核查模块和版本。仅在证实缺失类型是可选注解后按具体类型处理。
-- 源码依赖和 AAR 都会合并 consumer rules。用独立消费者与最终合并配置验证，无需把相同规则再复制到宿主。
-
-
-## 16.0.0 Consumer Rules 补充
-
-- `gsyVideoPlayer-base/consumer-rules.pro` 现已保留 `IjkMediaException` 与 `FFmpegApi`（`libijkplayer.so` JNI 目标）。
-- `gsyVideoPlayer-java/consumer-rules.pro` 保留 `GSYBaseVideoPlayer` 的 `(Context)`（小窗）与 `(Context, Boolean)`（全屏）构造器，并对 `IPlayerManager`/`ICacheManager` 使用 `-keepclassmembers` 支持未使用后端裁剪。
+1. 查找缺失成员的调用者和实际二进制签名。只给可复现的动态入口补规则。避免整包 `-keep` 或全局屏蔽警告。
+2. 参照 [R8 验证指南](../../doc/R8_ANALYZER_REPORT.md) 和 [验证脚本](../../tests/verify-release.sh) 重新生成独立消费产物。确认聚合、分模块、Compose 和单内核路径按需可用。
+3. 通过 [产物检查](../../tests/verify-artifacts.py) 分别核对 ELF 段对齐、APK 里未压缩原生库的 ZIP 偏移、真机页大小。三者分别记录，不能用一种检查替代另一种。
+4. 在混淆构建中运行起播、暂停、定位、全屏、小窗、停止与重新进入。按实际使用的扩展补测投屏和自定义内核。报告构建、静态核对、真机结果与未测项。

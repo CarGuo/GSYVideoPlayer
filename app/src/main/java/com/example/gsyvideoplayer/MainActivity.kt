@@ -59,6 +59,9 @@ class MainActivity : AppCompatActivity() {
         launch(R.id.open_tv, com.example.gsyvideoplayer.session.library.LibraryActivity::class.java, "tv")
         launch(R.id.open_fold, com.example.gsyvideoplayer.session.library.LibraryActivity::class.java, "fold")
         launch(R.id.open_web, com.example.gsyvideoplayer.session.library.LibraryActivity::class.java, "web")
+        launch(R.id.open_compose_widgets, com.example.gsyvideoplayer.session.ComposeWidgetsActivity::class.java)
+        launch(R.id.open_list_detail, com.example.gsyvideoplayer.session.ListDetailActivity::class.java)
+        launch(R.id.open_toolkit, com.example.gsyvideoplayer.session.ToolkitActivity::class.java)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

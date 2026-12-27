@@ -23,3 +23,9 @@ These are integration targets. Different codecs in the same container can produc
 ## Ali authorization
 
 The project integrates `7.20.0-full`. Check media using the [vendor app](https://help.aliyun.com/zh/apsara-video-sdk/demo-for-mediabox-sdk) and [Android sample](https://github.com/MediaBox-Demos/AliPlayer-Android). Follow the [license guide](https://help.aliyun.com/zh/vod/developer-reference/obtain-the-player-sdk-license) for the actual package and signing identity. A true `AliPlaybackException.isLicenseError()` blocks validation. Report it separately from successful playback.
+
+## Check the active decoder
+
+After the first frame, query `session.capability(VideoDecoderInfo.class)`. Media3 reports the initialized decoder name and IJK reports the underlying decoder details. Check for a null capability before calling `getVideoDecoderName()`. An empty string means the name is not available yet. Android chooses the system decoder. AliPlayer requires vendor authorization. A `DecoderPreference` alone cannot establish hardware decoding.
+
+IJK uses EGL for software output by default. This lets a hardware decoder acquire the same surface after a switch. On Android 10 and later, if IJK finds no suitable legacy component, both entry points check the available hardware Codec2 decoders. A custom `overlay-format` overrides the default. After an override, test both switching directions on a device.

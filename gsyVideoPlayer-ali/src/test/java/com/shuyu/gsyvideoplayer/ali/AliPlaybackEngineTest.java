@@ -61,6 +61,7 @@ public class AliPlaybackEngineTest {
                         case "setOnStateChangedListener": v.state = (IPlayer.OnStateChangedListener) args[0]; break;
                         case "setDataSource": v.url = ((UrlSource) args[0]).getUri(); break;
                         case "prepare": last = v; break;
+                        case "getDuration": return 5000L; // The fixture is a seekable VOD.
                         case "seekTo": v.seekMode = (IPlayer.SeekMode) args[1]; break;
                         case "start": v.started = true; v.state.onStateChanged(IPlayer.started); break;
                         case "pause": v.started = false; v.state.onStateChanged(IPlayer.paused); break;
@@ -251,6 +252,40 @@ public class AliPlaybackEngineTest {
         assertThrows(IOException.class, () -> resolver.resolve(app, new PlaybackItem("broken", raw.toString())));
         assertEquals(1, closed.get());
         assertArrayEquals(new String[0], app.getCacheDir().list((dir, name) -> name.startsWith("gsy-ali-")));
+    }
+
+    @Test public void lateStartedFromVendorThreadCannotUndoPauseOrAffectReplacement() throws Exception {
+        AliPlaybackEngine engine = new AliPlaybackEngine(RuntimeEnvironment.getApplication());
+        PlaybackItem item = new PlaybackItem("clip", "https://example.invalid/video.mp4");
+        try {
+            Vendor.last = null;
+            engine.select(item, 0, true);
+            await(() -> Vendor.last != null);
+            Vendor previous = Vendor.last;
+            previous.ready.onPrepared();
+            await(engine::isPlaying);
+            engine.setPlayWhenReady(false);
+            await(() -> !previous.started && !engine.isPlaying());
+            Thread callback = new Thread(() -> previous.state.onStateChanged(IPlayer.started));
+            callback.start();
+            callback.join();
+            engine.setPlayWhenReady(false);
+            engine.seekTo(200);
+            await(() -> previous.seekMode == IPlayer.SeekMode.Accurate);
+            assertFalse(engine.isPlaying());
+            engine.select(item, 1, false);
+            await(() -> Vendor.last != previous);
+            Vendor active = Vendor.last;
+            Thread late = new Thread(() -> {
+                previous.state.onStateChanged(IPlayer.started);
+                active.ready.onPrepared();
+            });
+            late.start();
+            late.join();
+            await(() -> engine.getDuration() == 5000);
+            assertFalse(engine.isPlaying());
+            assertFalse(active.started);
+        } finally { engine.release(); }
     }
 
     @Test public void delayedVendorPreparedCannotResurrectAStoppedSelection() throws Exception {

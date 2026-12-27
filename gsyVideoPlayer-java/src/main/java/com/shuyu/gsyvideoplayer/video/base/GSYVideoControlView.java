@@ -217,27 +217,33 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     protected void init(Context context) {
         super.init(context);
 
-        mStartButton = findViewById(R.id.start);
-        mTitleTextView = (TextView) findViewById(R.id.title);
-        mBackButton = (ImageView) findViewById(R.id.back);
-        mFullscreenButton = (ImageView) findViewById(R.id.fullscreen);
-        mProgressBar = (SeekBar) findViewById(R.id.progress);
-        mCurrentTimeTextView = (TextView) findViewById(R.id.current);
-        mTotalTimeTextView = (TextView) findViewById(R.id.total);
-        mBottomContainer = (ViewGroup) findViewById(R.id.layout_bottom);
-        mTopContainer = (ViewGroup) findViewById(R.id.layout_top);
-        mBottomProgressBar = (ProgressBar) findViewById(R.id.bottom_progressbar);
-        mThumbImageViewLayout = (RelativeLayout) findViewById(R.id.thumb);
-        mLockScreen = (ImageView) findViewById(R.id.lock_screen);
-
-        mLoadingProgressBar = findViewById(R.id.loading);
-
-
-        if (isInEditMode())
-            return;
-
+        bindControlViews(this);
+        if (isInEditMode()) return;
         initSubtitleView(context);
+        bindControlListeners();
+    }
 
+    // 17.0.0. Window transitions replace views only. Retain the controller,
+    // callbacks, original inline listeners and subclass state on the host.
+    protected void bindControlViews(View root) {
+        mTextureViewContainer = root.findViewById(R.id.surface_container);
+        mStartButton = root.findViewById(R.id.start);
+        mTitleTextView = (TextView) root.findViewById(R.id.title);
+        mBackButton = (ImageView) root.findViewById(R.id.back);
+        mFullscreenButton = (ImageView) root.findViewById(R.id.fullscreen);
+        mProgressBar = (SeekBar) root.findViewById(R.id.progress);
+        mCurrentTimeTextView = (TextView) root.findViewById(R.id.current);
+        mTotalTimeTextView = (TextView) root.findViewById(R.id.total);
+        mBottomContainer = (ViewGroup) root.findViewById(R.id.layout_bottom);
+        mTopContainer = (ViewGroup) root.findViewById(R.id.layout_top);
+        mBottomProgressBar = (ProgressBar) root.findViewById(R.id.bottom_progressbar);
+        mThumbImageViewLayout = (RelativeLayout) root.findViewById(R.id.thumb);
+        mLockScreen = (ImageView) root.findViewById(R.id.lock_screen);
+
+        mLoadingProgressBar = root.findViewById(R.id.loading);
+    }
+
+    protected void bindControlListeners() {
         if (mStartButton != null) {
             mStartButton.setOnClickListener(this);
         }
@@ -310,7 +316,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         return action;
     }
 
-    private void updateControlDescriptions() {
+    protected final void updateControlDescriptions() {
         int action = R.string.gsy_player_play;
         if (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START) {
             action = R.string.gsy_player_pause;
@@ -410,6 +416,21 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     @Override
     protected void setStateAndUi(int state) {
         mCurrentState = state;
+        if (widget != null) {
+            // SessionWidget owns the decoder and progress clock. Reuse the View
+            // state machine without releasing the process manager's listener.
+            mHadPrepared = state == CURRENT_STATE_PLAYING || state == CURRENT_STATE_PAUSE
+                || state == CURRENT_STATE_PLAYING_BUFFERING_START;
+            mHadPlay = mHadPrepared;
+            if (state == CURRENT_STATE_PREPAREING || state == CURRENT_STATE_NORMAL) {
+                mBufferPoint = 0;
+                resetProgressAndTime();
+            }
+            if (state == CURRENT_STATE_ERROR) cancelDismissControlViewTimer();
+            resolveUIState(state);
+            updateControlDescriptions();
+            return;
+        }
         if ((state == CURRENT_STATE_NORMAL && isCurrentMediaListener())
             || state == CURRENT_STATE_AUTO_COMPLETE || state == CURRENT_STATE_ERROR) {
             mHadPrepared = false;
@@ -486,7 +507,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     @Override
     public void seekTo(long position) {
         super.seekTo(position);
-        if (position >= 0 && isCurrentMediaListener()) refreshSubtitleAfterSeek(position);
+        if (position >= 0 && ownsControlOutput()) refreshSubtitleAfterSeek(position);
     }
 
     @Override
@@ -545,7 +566,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 onClickUiToggle(null);
             }
         } else if (i == R.id.surface_container) {
-            if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+            if (mVideoAllCallBack != null && ownsControlOutput()) {
                 if (mIfCurrentIsFullscreen) {
                     Debuger.printfLog("onClickBlankFullscreen");
                     mVideoAllCallBack.onClickBlankFullscreen(mOriginUrl, mTitle, GSYVideoControlView.this);
@@ -756,9 +777,14 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         if (committed) commitSeekBar(seekBar.getProgress());
     }
 
+    protected final boolean ownsControlOutput() {
+        if (widget == null) return isCurrentMediaListener();
+        return widget.getController() != null && !widget.getController().isReleased();
+    }
+
     private void commitSeekBar(int progress) {
         if ((mIfCurrentIsFullscreen && mLockCurScreen && mNeedLockFull)
-            || getGSYVideoManager() == null || !isCurrentMediaListener()) return;
+            || !ownsControlOutput()) return;
         Object binding = mPlaybackBinding;
         if (mVideoAllCallBack != null) {
             if (isIfCurrentIsFullscreen()) {
@@ -770,7 +796,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             }
         }
         // The host callback may have transferred the player to a different view.
-        if (binding == mPlaybackBinding && mHadPlay && getGSYVideoManager() != null && isCurrentMediaListener()) {
+        if (binding == mPlaybackBinding && mHadPlay && ownsControlOutput()) {
             try {
                 long duration = getDuration();
                 if (duration <= 0) return;
@@ -785,6 +811,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
 
     @Override
     public void onPrepared() {
+        if (widget != null) return;
         setTextAndProgress(0, true);
         super.onPrepared();
         if (mCurrentState != CURRENT_STATE_PREPAREING) return;
@@ -934,7 +961,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         dismissProgressDialog();
         dismissVolumeDialog();
         dismissBrightnessDialog();
-        if (mChangePosition && getGSYVideoManager() != null && (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PAUSE)) {
+        if (mChangePosition && (widget != null || getGSYVideoManager() != null) && (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PAUSE)) {
             try {
 //                如果是 m3u8 可能会需要这个
 //                if(mSeekTimePosition == 0) {
@@ -949,17 +976,17 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             if (mProgressBar != null) {
                 mProgressBar.setProgress((int) progress);
             }
-            if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+            if (mVideoAllCallBack != null && ownsControlOutput()) {
                 Debuger.printfLog("onTouchScreenSeekPosition");
                 mVideoAllCallBack.onTouchScreenSeekPosition(mOriginUrl, mTitle, this);
             }
         } else if (mBrightness) {
-            if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+            if (mVideoAllCallBack != null && ownsControlOutput()) {
                 Debuger.printfLog("onTouchScreenSeekLight");
                 mVideoAllCallBack.onTouchScreenSeekLight(mOriginUrl, mTitle, this);
             }
         } else if (mChangeVolume) {
-            if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+            if (mVideoAllCallBack != null && ownsControlOutput()) {
                 Debuger.printfLog("onTouchScreenSeekVolume");
                 mVideoAllCallBack.onTouchScreenSeekVolume(mOriginUrl, mTitle, this);
             }
@@ -1024,6 +1051,14 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
      * 播放按键点击
      */
     protected void clickStartIcon() {
+        if (widget != null && ownsControlOutput()) {
+            if (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START
+                    || mCurrentState == CURRENT_STATE_PREPAREING) onVideoPause();
+            else if (mCurrentState == CURRENT_STATE_ERROR || mCurrentState == CURRENT_STATE_AUTO_COMPLETE)
+                startButtonLogic();
+            else onVideoResume(false);
+            return;
+        }
         if (TextUtils.isEmpty(mUrl)) {
             Debuger.printfError("********" + getResources().getString(R.string.no_url));
             //Toast.makeText(getActivityContext(), getResources().getString(R.string.no_url), Toast.LENGTH_SHORT).show();
@@ -1042,7 +1077,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
                 e.printStackTrace();
             }
             //setStateAndUi(CURRENT_STATE_PAUSE);
-            if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+            if (mVideoAllCallBack != null && ownsControlOutput()) {
                 if (mIfCurrentIsFullscreen) {
                     Debuger.printfLog("onClickStopFullscreen");
                     mVideoAllCallBack.onClickStopFullscreen(mOriginUrl, mTitle, this);
@@ -1053,7 +1088,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             }
         } else if (mCurrentState == CURRENT_STATE_PAUSE) {
             Object binding = mPlaybackBinding;
-            if (mVideoAllCallBack != null && isCurrentMediaListener()) {
+            if (mVideoAllCallBack != null && ownsControlOutput()) {
                 if (mIfCurrentIsFullscreen) {
                     Debuger.printfLog("onClickResumeFullscreen");
                     mVideoAllCallBack.onClickResumeFullscreen(mOriginUrl, mTitle, this);
@@ -1085,6 +1120,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     }
 
     protected void startProgressTimer() {
+        if (widget != null) return;
         cancelProgressTimer();
         mPostProgress = true;
         postDelayed(progressTask, 300);
@@ -1107,7 +1143,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
     }
 
     protected void setProgressAndTime(long progress, long secProgress, long currentTime, long totalTime, boolean forceChange) {
-        if (getGSYVideoManager().getBufferedPercentage() > 0) {
+        if (widget == null && getGSYVideoManager().getBufferedPercentage() > 0) {
             secProgress = getGSYVideoManager().getBufferedPercentage();
         }
         if (secProgress > 94) secProgress = 100;
@@ -1115,7 +1151,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
             mBufferPoint = (int) secProgress;
         }
 
-        if (mGSYVideoProgressListener != null && mCurrentState == CURRENT_STATE_PLAYING) {
+        if (widget == null && mGSYVideoProgressListener != null && mCurrentState == CURRENT_STATE_PLAYING) {
             mGSYVideoProgressListener.onProgress(progress, secProgress, currentTime, totalTime);
         }
 
@@ -1145,12 +1181,12 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
 
     protected void setSecondaryProgress(long secProgress) {
         if (mProgressBar != null) {
-            if (secProgress != 0 && !getGSYVideoManager().isCacheFile()) {
+            if (secProgress != 0 && (widget != null || !getGSYVideoManager().isCacheFile())) {
                 mProgressBar.setSecondaryProgress((int) secProgress);
             }
         }
         if (mBottomProgressBar != null) {
-            if (secProgress != 0 && !getGSYVideoManager().isCacheFile()) {
+            if (secProgress != 0 && (widget != null || !getGSYVideoManager().isCacheFile())) {
                 mBottomProgressBar.setSecondaryProgress((int) secProgress);
             }
         }
@@ -1356,6 +1392,7 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         if (CommonUtil.isWifiConnected(getContext())) return false;
         // 16.0.0: 忽略当前请求不会读取的旧缓存，清单命中也不证明全部分片可用。
         if (!mCache || isSegmentedSource()) return true;
+        if (widget != null) return widget.metrics() == null || !widget.metrics().isCacheFile();
         GSYVideoViewBridge manager = getGSYVideoManager();
         if (manager instanceof GSYVideoBaseManager) {
             return !((GSYVideoBaseManager) manager).cachePreview(

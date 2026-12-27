@@ -140,7 +140,7 @@ public final class PlaybackDeviceTest {
             if (i == 0) {
                 begin = timestamp;
                 assertEquals("BEGIN mode=" + mode + " engine=" + engine + " seconds=" + SWITCH_SECONDS
-                        + " count=" + count, event);
+                        + " count=" + count + " videoOnly=false", event);
             } else if (event.startsWith("PASS all ")) {
                 assertEquals("Unexpected trailing rows", lines.length - 2, i);
                 Matcher pass = match(PASS, event);

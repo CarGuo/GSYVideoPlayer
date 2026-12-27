@@ -1,85 +1,56 @@
 ---
 name: gsy-cache-and-download
-description: 边播边缓（AndroidVideoCache 代理）、自定义缓存目录、清理缓存、离线下载至完整文件。
-when_to_use: 需要"边看边攒"离线可播；或空间敏感需要限量清理；或做真下载入库（不是缓存代理）。
+description: 根据播放请求选择渐进式代理、Media3 缓存或完整离线下载，核对隔离和清理。
+when_to_use: 降低回看流量、处理签名地址、下载点播、切换账号，或验证断网播放。
 inputs:
   - name: url
     description: 网络视频地址（http/https）
     required: true
   - name: cache_dir
-    description: 缓存目录（默认 gsy-proxy-v2（Exo 流缓存 exo-v2，离线下载 filesDir/gsy-download-v2））
+    description: 当前请求使用的缓存目录，需与离线检查和回放时一致
     required: false
 outputs:
-  - 区分播放缓存、经验证的离线副本和独立 MP4 导出。
+  - 可复核的缓存策略、独立的下载状态与断网播放结果。
 references:
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/ProxyCacheManager.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/cache/CacheFactory.java
-  - file: gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/cache/ICacheManager.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/DetailDownloadPlayer.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/DetailDownloadExoPlayer.java
+  - file: gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/OfflineMediaStore.java
+  - file: gsyVideoPlayer-proxy_cache/src/main/java/com/shuyu/gsyvideoplayer/proxy/ProxyOfflineStore.java
+  - file: gsyVideoPlayer-media3/src/main/java/com/shuyu/gsyvideoplayer/media3/Media3OfflineStore.java
+  - file: doc/CACHE.md
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/media/MediaActivity.kt
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/media/MediaSupport.kt
 ---
 
-# gsy-cache-and-download
+# 流式缓存、下载与严格离线
 
-## 概念
+## 明确需求
 
-- 代理使用本机 HTTP 服务缓存可寻址文件。URL 和有效请求头共同决定身份。远距离直读要核对原强 ETag 和已知长度。订阅复用健康写入器，失败后等在途请求结束再重建。
-- Media3 分开管理 `exo-v2` 播放缓存和 `gsy-download-v2` 保留下载。播放完成不保证离线可用。
-- 已发布的 `16.0.0` 上直播 HLS 请设置 `setCacheWithPlay(false)` 避免复用旧清单；v16 后开发中源码引入 `Media3DataSourceRouter`，在线播放的清单和 HLS AES 密钥（`DATA_TYPE_DRM`）直接回源不进入 `exo-v2`。
+| 目标 | 17 接口 | 验证信号 |
+| --- | --- | --- |
+| 减少下条视频等待 | `setPreloadDurationMs` | 候选已准备且被选中，新纹理出画 |
+| 减少回看流量 | `PlaybackItem.Builder.cache(true)`，标准控件可用 `setCacheWithPlay(true)` | 同一请求的网络字节和磁盘命中 |
+| 无网播放 | [OfflineMediaStore](../../gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/OfflineMediaStore.java) 与 `offlineOnly(true)` | 检查为 `READY`，断网成功，缺失时明确失败 |
 
-## 开启缓存
+系统、IJK 和 Ali 使用 [ProxyOfflineStore](../../gsyVideoPlayer-proxy_cache/src/main/java/com/shuyu/gsyvideoplayer/proxy/ProxyOfflineStore.java) 处理支持的渐进式 HTTP(S) 点播。HLS、DASH 清单和直播不走该代理。Media3 通过 [Media3OfflineStore](../../gsyVideoPlayer-media3/src/main/java/com/shuyu/gsyvideoplayer/media3/Media3OfflineStore.java) 管理下载与流缓存。无后缀地址按真实来源填写 `overrideExtension`，先用 `supports(item)` 确认。IJK 的 `withVerifiedHttps` 直连路径绕开代理和磁盘缓存。
 
-方式 1：`setUp(url, true, title)` 第二参数 `cacheWithPlay=true`。
+## 下载并验证
 
-方式 2：`GSYVideoOptionBuilder`：
-- `setCacheWithPlay(true)`
-- `setCachePath(File)`（可选）
+下例中的 `store` 与当前内核对应，`headers` 和 `folder` 属于同一个请求。在工作线程执行文件和网络操作，把进度回传给页面。
 
-## 自定义缓存目录
-
-```java
-File dir = new File(getExternalFilesDir(null), "videoCache");
-builder.setCachePath(dir);
+```kotlin
+val source = PlaybackItem.Builder(id, url).headers(headers).cacheDir(folder).cache(true).build()
+require(store.supports(source))
+val signal = android.os.CancellationSignal()
+store.download(context, source, signal) { bytes, total ->
+    // total 小于零时显示已下载字节数。
+}
+check(store.inspect(context, source) == OfflineMediaStore.Status.READY)
+val local = PlaybackItem.Builder(id, url).headers(headers).cacheDir(folder)
+    .offlineOnly(true).build()
 ```
 
-若使用不同 `CacheManager`（例如 Exo），传给 `CacheFactory.setCacheManager(...)` 前记得也走 `setCachePath` 或自定义 `ICacheManager` 实现。
+1. 每次下载使用独立的 `CancellationSignal`。取消后重新检查 `MISSING`、`PARTIAL` 或 `READY`。下载完成不代表已获得内容授权或解码支持。
+2. 回主线程提交 `local`。断网验证播放、拖动和重新打开，检查缺失资源不会回源。
+3. 换账号、请求头、目录或来源后重新检查。日志里不输出签名参数或鉴权头。停止使用该请求并取消下载后，在后台按请求调用 `store.remove(context, source)`。
+4. 旧管理器的缓存检查要同时匹配目录、地址与头部。不要把全局默认缓存当成独立内核的缓存状态。
 
-## `ICacheManager` API
-
-见 [ICacheManager](../../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/cache/ICacheManager.java)。核心方法：
-
-| 方法 | 说明 |
-|---|---|
-| `doCacheLogic(Context, IMediaPlayer, String url, Map<String,String> headers, File cachePath)` | 播放前介入，把 url 换为代理 url |
-| `clearCache(Context, File cachePath, String url)` | 按后端清理可确认归属的缓存，传 `null` 选择该后端的全部条目 |
-| `hadCached()` | 当前播放是否已"命中"缓存（100% 完成） |
-| `setCacheAvailableListener(ICacheAvailableListener)` | 缓存进度回调 |
-| `release()` | 释放代理 |
-
-## 16.0.0 查询与清理
-
-- 主线程 `cachePreview` 查询内存，冷目录返回未命中。用 `probeCacheAsync` 预热。关闭缓存或只拿到分片清单时仍需移动网络确认。
-- `GSYVideoManager.instance().clearAllDefaultCache(context)` 在主线程调用时异步执行，只委托当前后端。未知文件、符号链接和未确认归属的旧目录保留。独立下载通过 `CacheHelper.removeDownload` 或 `clearDownloads` 管理。
-
-## 离线下载
-
-1. 固定 URL 和本次请求头，按对应后端执行下载。播放进度和 `onAutoComplete` 都不能证明文件完整。
-2. 对 Media3 下载在后台用 `CacheHelper.inspect` 核对字节可读性。DRM 授权另行核对。
-3. 导出独立 MP4 使用 `Media3CacheExportUtils.export(context, url, cacheDir, headers, file, false, callback)` 禁止回源。允许联网且缺块时会从头下载，避免拼接两个版本。
-
-Demo：[DetailDownloadPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailDownloadPlayer.java)（IJK）与 [DetailDownloadExoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailDownloadExoPlayer.java)（Exo）。
-
-## 不缓存的场景
-
-以下情况不走单文件 HTTP 代理。
-- 直播 / RTMP / RTSP（连续无尽流）；
-- HLS m3u8（代理逻辑对分片不友好，建议 Exo 内核 + Exo cache）；
-- DASH / SmoothStreaming；
-- DRM 或私有加密。
-
-## 常见坑
-
-- **代理端口被占**：`HttpProxyCacheServer` 首次启动失败会 fallback 到原始 url，缓存不生效。多进程时可能出现，建议仅主进程用。
-- **缓存目录跨用户**：`context.cacheDir` 是 per-user；用外部存储需要动态权限。
-- 签名参数可能改变资源身份。不要移除鉴权参数来复用缓存。
-- **HTTP header 变更失效**：headers 参与代理请求生成，但16.0.0 起缓存按请求头 SHA-256 作用域隔离；变更鉴权头或 UA 会重新拉取。旧版 `ProxyCacheUserAgentHeadersInjector.mMapHeadData` 已 `@Deprecated` 断开，请改用每请求 `setMapHeadData(...)`。
+参阅 [存储指南](../../doc/CACHE.md)、[下载与离线页面](../../app/src/main/java/com/example/gsyvideoplayer/session/media/MediaActivity.kt)、[媒体辅助逻辑](../../app/src/main/java/com/example/gsyvideoplayer/session/media/MediaSupport.kt)。

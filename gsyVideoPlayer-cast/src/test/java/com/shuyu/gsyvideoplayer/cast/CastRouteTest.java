@@ -163,6 +163,21 @@ public class CastRouteTest {
         assertEquals(-1, engine.lastSeek);
     }
 
+    @Test public void delayedDiscoveryReleaseAndReplacementPlayWaitForConfirmedSilence() {
+        connect();
+        route.stopDiscovery();
+        assertEquals(0, provider.stops);
+        player.setMediaItem(new PlaybackItem("B", URL));
+        player.play();
+        assertFalse(player.state().requested);
+        assertEquals(1, tv.stops);
+        tv.listener.onStateChanged(CastState.STOPPED);
+        assertTrue(player.state().requested);
+        assertEquals(1, provider.stops);
+        assertFalse(route.state().discovering);
+        assertEquals(-1, engine.lastSeek);
+    }
+
     @Test public void failedStopAndSilenceCannotStartLocalPlayback() {
         connect();
         tv.listener.onStateChanged(CastState.PLAYING);

@@ -4,19 +4,31 @@
 
 <a id="v17"></a>
 
-## 17.0.0 源码工作区
+## 17.0.0 源码版 · 破坏性更新
+
+> **已有整包用户沿用原依赖。** 等原渠道发布 17.0.0 后只改版本号，仓库、组名和模块名保持不变。原有 View、Builder 与 Compose 页面直接使用新核心，无需手动创建会话。请核对下方例外和 [15 / 16 迁移指南](MIGRATION_17.md)。
+
+### 升级前必读
+
+- `gsyvideoplayer-cast` 改为依赖 `gsyvideoplayer-core`。以前通过投屏模块间接引入标准控件的应用，请显式添加 `gsyvideoplayer-java` 或整包。
+- 移除独立的 IJK `gsyvideoplayer-armv5` 和 `gsyvideoplayer-x86`。整包在运行时引入 `gsyvideoplayer-ex_so`，支持 `arm64-v8a`、`armeabi-v7a` 和 `x86_64`。
+- `AnimatedGifEncoder.setTransparent(-1)` 现在将白色设为透明。要关闭透明色，请调用 `clearTransparent()`。
+
+### 架构与播放变化
 
 以 [PlaybackController](USE.md) 管理播放、队列、焦点和画面，不再要求页面通过某个特定内核才能实现通用功能。
 
 - [四种内核](ENGINES_17.md) 分别创建播放实例。高层控件通过会话入口接入，既有调用方的适配边界见 [API 迁移](MIGRATION_17.md)。
 - [竖滑列表](SHORT_VIDEO.md) 对 Media3 使用内核预加载，对系统、IJK 和 Ali 使用独立候选。新增 [离线存储接口](CACHE.md)。
+- 继续使用 `ProxyCacheManager` 的页面仍用 `gsy-proxy-v2`。系统、IJK 和阿里云独立内核的默认代理使用 `gsy-proxy-v3`。切换路径后用 `inspect` 核对离线内容，缺失时按需重新下载。
 - [视频效果](EFFECTS.md) 使用可替换输出和媒体时钟。投屏通过 [CastRoute](CAST_TEST_PLAYBOOK.md) 接入会话。
-- AliPlayer 依赖为 7.20.0-full，授权按宿主应用配置。
+- AliPlayer 从 7.5.0-full 升级到 7.20.0-full，授权按宿主应用配置。
 - IJK 在三个 ABI 上更新了 `libijkplayer.so`。修复切换 SoundTouch 模式时，首批音频数据不足以启动 AudioTrack 导致播放停滞的问题。通用管理器保留初始音频模式，除非宿主明确请求切换。FFmpeg n6.1.7、OpenSSL 3.5.10 和 SDL 沿用 16.0.0 版本。升级时请核对[原生库清单](IJK_FFMPEG6_NATIVE.md#files)，避免宿主打入旧库。
 - [设备测试](DEVELOPMENT.md) 与 [回归矩阵](REGRESSION_17.md) 列出验证方法。是否可发布需结合候选产物和设备结果确认。
 
 ## 已发布版本
 
+<a id="v16"></a>
 <a id="v1600-2026-12-26"></a>
 
 ### v16.0.0 (2026-12-27)
@@ -91,6 +103,8 @@
 | **3-ABI 与 RTMP** | 未设 `abiFilters` | 聚合包含 `x86` 的 `librtmp-jni.so` 而 `ex_so` 仅含 3 ABI，建议宿主显式配置 `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` |
 
 详细验证矩阵与遗留边界见[开发与验证记录](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT.md)。
+
+<a id="v15"></a>
 
 ### v15.0.0 (2026-12-16)
 
@@ -543,7 +557,7 @@ String url =  RawResourceDataSource.buildRawResourceUri(R.raw.test).toString();
 ```
 GSYVideoType.setScreenScaleRatio
 ```
-* 增加外挂字幕例子 [exo2模式下支持自定增加外挂字幕](https://github.com/CarGuo/GSYVideoPlayer/tree/master/app/src/main/java/com/example/gsyvideoplayer/exosubtitle)
+* 增加外挂字幕例子 [exo2模式下支持自定增加外挂字幕](https://github.com/CarGuo/GSYVideoPlayer/tree/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/exosubtitle)
 
 
 
@@ -583,7 +597,7 @@ GSYVideoManager
     });
 ```
 * fix #2142
-* 增加硬解码不花屏幕 [RecyclerView3Activity](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/RecyclerView3Activity.java)
+* 增加硬解码不花屏幕 [RecyclerView3Activity](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/RecyclerView3Activity.java)
 
 
 

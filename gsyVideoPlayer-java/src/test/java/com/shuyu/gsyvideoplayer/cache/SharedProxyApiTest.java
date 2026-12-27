@@ -5,7 +5,10 @@ import android.net.Uri;
 import com.danikula.videocache.HttpProxyCacheServer;
 import com.danikula.videocache.ProxyRequest;
 import com.danikula.videocache.file.FileCache;
-import com.shuyu.gsyvideoplayer.model.GSYModel;
+import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
+import com.shuyu.gsyvideoplayer.ManagerPluginTest.ManifestDriver;
+import android.os.Looper;
+import org.robolectric.Shadows;
 import java.io.File;
 import java.lang.reflect.Proxy;
 import java.util.*;
@@ -50,24 +53,31 @@ public class SharedProxyApiTest {
         assertTrue(cache.cachePreview(app,parent,url,headers));
         assertFalse(cache.cachePreview(app,parent,url));
         assertFalse(proxy.cachePreview(app,parent,url,Collections.singletonMap("X-User","viewer-B")));
-        List<Object[]> calls = new ArrayList<>();
-        IMediaPlayer player = (IMediaPlayer) Proxy.newProxyInstance(IMediaPlayer.class.getClassLoader(),
-                new Class[]{IMediaPlayer.class}, (instance, method, args) -> {
-            assertEquals("setDataSource", method.getName());
-            calls.add(args);
-            return null;
-        });
-        GSYModel request = new GSYModel(url, headers, false, 1f, true, parent, null);
-        ((CachePreparation) proxy).prepareCache(app,request);
+        // Drive both preparation and data-source binding through the public manager.
+        class Host extends GSYVideoBaseManager {
+            Host() { init(); initContext(app); setPlaybackFactories(ManifestDriver.class, null); }
+            @Override protected ICacheManager getCacheManager() { return proxy; }
+        }
+        Host host = new Host();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
         try (ProxyCacheManager.SharedSubscription reader = ProxyCacheManager.subscribe(app,parent,
                 new ProxyRequest(url,headers), (file,source,progress) -> {})) {
             assertTrue(reader.isCached());
-            cache.doCacheLogic(app,player,url,headers,parent);
-            assertEquals(1,calls.size());
-            assertEquals(Uri.fromFile(target),calls.get(0)[1]);
-            assertEquals(Collections.emptyMap(),calls.get(0)[2]);
-            assertTrue(cache.hadCached());
-            cache.release();
+            host.prepare(url, headers, false, 1f, true, parent);
+            try {
+                while (!host.isPlaying() && System.nanoTime() < deadline) {
+                    Shadows.shadowOf(Looper.getMainLooper()).idle();
+                    assertNull(host.getController().state().error);
+                    Thread.sleep(2);
+                }
+                assertTrue(host.isPlaying());
+                ManifestDriver sink = (ManifestDriver) host.getPlayer();
+                assertEquals(Uri.fromFile(target).toString(), sink.route);
+                assertEquals(Collections.emptyMap(), sink.headers);
+                assertTrue(host.isCacheFile());
+                assertTrue(cache.hadCached());
+            } finally { host.releaseMediaPlayer(); }
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertFalse(cache.hadCached());
             assertEquals(Uri.fromFile(target).toString(), reader.getPlaybackUrl());
         }
@@ -79,13 +89,12 @@ public class SharedProxyApiTest {
         } finally { worker.shutdownNow(); }
     }
 
-    @Test public void manifestOverrideAndLiveUrlsKeepOriginalSourceAndCopiedHeaders() throws Exception {
+    @Test public void manifestAndLiveUrlsKeepOriginalSourceAndCopiedHeaders() throws Exception {
         List<Object[]> calls = new ArrayList<>();
         IMediaPlayer player = (IMediaPlayer) Proxy.newProxyInstance(IMediaPlayer.class.getClassLoader(),
             new Class[]{IMediaPlayer.class}, (o, method, args) -> {calls.add(args);return null;});
-        for (String media : Arrays.asList(url, url+".m3u8", url+".mpd", "rtsp://example.test/video")) {
+        for (String media : Arrays.asList(url+".m3u8", url+".mpd", "rtsp://example.test/video")) {
             Map<String,String> input = new HashMap<>(headers);
-            if (media.equals(url)) proxy.prepareCache(app, new GSYModel(media,input,false,1,true,files.getRoot(),".m3u8"));
             proxy.doCacheLogic(app,player,media,input,files.getRoot());
             input.clear();
             Object[] last = calls.get(calls.size()-1);

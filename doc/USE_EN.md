@@ -34,3 +34,30 @@ Use `PlaybackItem.Builder(id, url)` for headers, format hints, looping, cache di
 Mark live items explicitly with `live(true)`. In large lists, call `select` only after the page settles. See [FeedEngineFactory](SHORT_VIDEO_EN.md) for predictive loading.
 
 [State fields](EVENTS_EN.md) · [Window handoff](WINDOWS_EN.md)
+
+## Upgrade existing screens
+
+1. **Aggregate and builder**　Keep your [distribution channel](DEPENDENCIES_EN.md) and XML layout. Configure the player before calling `startPlayLogic()`. Check item identity and position when recycling list rows. The standard widget owns its title, thumbnail, gestures and fullscreen actions.
+2. **Shared manager**　Choose defaults with `PlayerFactory` and `CacheFactory` before first use. For a single manager, use `setPlaybackFactories(...)`. Pass complete request headers per item and respect the manager thread contract when implementing a custom player.
+3. **Independent sessions**　Use `setEngineFactory` for a widget-owned session or `setController` to borrow an existing one. Transfer one controller across list, detail and picture-in-picture. Its owner calls `close()` when the session ends.
+
+```java
+StandardGSYVideoPlayer player = findViewById(R.id.video);
+new GSYVideoOptionBuilder()
+    .setUrl(url)
+    .setVideoTitle(title)
+    .setCacheWithPlay(true)
+    .setIsTouchWiget(true)
+    .setNeedLockFull(true)
+    .build(player);
+player.startPlayLogic();
+```
+
+For Media3 VOD with the aggregate, configure the following pair before preparing the widget. Switch back to `ProxyCacheManager` for System or IJK. For guaranteed offline access, verify download and disconnected playback using the [cache guide](CACHE_EN.md).
+
+```java
+PlayerFactory.setPlayManager(Exo2PlayerManager.class);
+CacheFactory.setCacheManager(ExoPlayerCacheManager.class);
+```
+
+[Fullscreen and lifecycle](WIDGET_EN.md) · [Compose entry points](COMPOSE_USE_EN.md) · [Autoplay and detail](../app/src/main/java/com/example/gsyvideoplayer/session/ListDetailActivity.kt) · [Display and decoding](DISPLAY_EN.md)

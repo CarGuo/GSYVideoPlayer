@@ -63,6 +63,13 @@ def read_results(dump, run, backend, scenario):
         return "FAIL", result[5:]
     if not result.startswith("PASS "):
         return None
+    if scenario != "cancel" and not any(row.startswith("PIXELS ") for row in rows):
+        return "FAIL", "no confirmed video pixels"
+    if scenario not in ("cancel", "offline", "live", "rtmp", "rtsp", "rtsp_udp") and not any(
+            row.startswith("RATE ") for row in rows):
+        return "FAIL", "missing measured 1.5x playback rate"
+    if scenario == "cache" and "CACHE offline replay" not in rows:
+        return "FAIL", "cache was not replayed offline"
     if scenario == "tracks" and "CHANGED audio" not in rows:
         return "FAIL", "no confirmed audio change"
     if scenario == "offline" and result != "PASS offline hit and changed account rejected":

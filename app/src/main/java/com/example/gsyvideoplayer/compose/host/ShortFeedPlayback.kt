@@ -193,8 +193,13 @@ internal class ShortFeedPlayback(
     }
 
     fun visible(page: Int, surface: Surface) {
-        if (closed || page != state.index || output !== surface || visibleSelection == state.selection) return
-        visibleSelection = state.selection
+        if (closed || page != state.index || output !== surface) return
+        val selection = state.selection
+        // The native decoder may have emitted its one-shot event with no output
+        // while the old page was retiring. Only a real texture update qualifies.
+        if (state.firstFrameMs < 0) controller.reportPresentedFrame(selection, surface)
+        if (closed || state.selection != selection || output !== surface || visibleSelection == selection) return
+        visibleSelection = selection
         if (debug) {
             textureMs = SystemClock.elapsedRealtime() - selectedAt
             Log.i("GSYOutput", "page=$page selection=${state.selection} " +
@@ -209,6 +214,7 @@ internal class ShortFeedPlayback(
         return "GSYFeed page=${s.index} selection=${s.selection} active=${s.active} " +
             "requested=${s.requested} foreground=$foreground muted=${s.muted} speed=${s.speed} " +
             "frameMs=${s.firstFrameMs} textureMs=$visibleMs position=${controller.currentPosition} " +
+            "timeMs=${SystemClock.elapsedRealtime()} buffering=${s.buffering} " +
             "warm=${s.warmSelection} candidate=${s.preloadIndex} loaded=${s.preloaded} " +
             "engine=${options.engine} failed=${s.error != null} preloadFailed=${s.preloadError != null} " +
             "ready=${s.ready} seeking=${s.seeking} policy=$preloadPolicy duration=${controller.duration} " +

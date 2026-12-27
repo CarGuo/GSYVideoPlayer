@@ -11,7 +11,7 @@ dependencies {
     api project(":gsyVideoPlayer-ui")
     api project(":gsyVideoPlayer-base")
     api project(":gsyVideoPlayer-proxy_cache")
-    implementation project(":gsyVideoPlayer-media3")
+    // 17.0.0. Media3 and RTMP belong to the aggregate or an explicit engine choice.
     implementation project(":gsyVideoPlayer-system")
     implementation project(":gsyVideoPlayer-ijk")
     // 17.0.0. GSYSubtitleView and GSYBaseActivityDetail expose AppCompat supertypes.
@@ -20,7 +20,7 @@ dependencies {
     testImplementation rootProject.ext.testDependencies.robolectric
 }
 
-// 17.0.0. Java cannot overload on return type alone. Compiled 15 clients link the
+// 17.0.0. Java cannot overload on return type alone. Some pre-16 source clients link the
 // void descriptor and 16 clients link the boolean one. Keep a JVM bridge to the one
 // command implementation so an old subclass cannot bypass session ownership.
 abstract class CommandBridge implements com.android.build.api.instrumentation.AsmClassVisitorFactory<com.android.build.api.instrumentation.InstrumentationParameters.None> {

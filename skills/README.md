@@ -1,53 +1,38 @@
-# GSYVideoPlayer Skills
+# GSYVideoPlayer 17 开发指南与 Skills
 
-> Anthropic Skill 规范的技能包（每个子目录一个 `SKILL.md`，带 YAML frontmatter，可被 Claude Code / Trae SOLO / OpenCode / 其他兼容 SDK 加载）。
-> **范围**：仅覆盖 [GSYVideoPlayer](..) 仓库对外能力，不涉及具体业务代码。
-> **风格**：中文叙述 + 英文原样保留 API / 类名 / 参数名 / 包名。每个技能只讲 **API 签名 + 参数表 + 关键调用序 + 源码/Demo 引用**，不放完整 Activity 代码。
+每个目录包含一份带 YAML 头的 `SKILL.md`，可以直接阅读。使用支持此格式的开发工具时，按工具自己的技能目录约定加载。`name` 沿用原技能标识，`inputs` 列出业务参数，`references` 使用仓库根目录的相对路径。保留仓库结构，文中的源码链接才能直接打开。
 
-> 文档同步版本：**v16.0.0（2026-12-27）** 及之后开发中源码；涵盖新 GL 管线、折叠屏、FFmpeg 6/RTSP、Compose 释放/缓冲/比例、倍速状态与生命周期暂停、短视频预加载队列（`core` / `Media3FeedBackend`），以及当前 ABI 组合。安装/加载方式按所用 Agent 的技能目录约定配置，以下为接入参考。
+**17.0.0 有破坏性变化。** 升级 15 或 16 项目时先看[迁移指南](../doc/MIGRATION_17.md)、[版本记录](../doc/UPDATE_VERSION.md)与[发布坐标](../doc/DEPENDENCIES.md)。以下示例针对当前 17 源码，使用远程依赖前先检查发布渠道能否解析目标版本。
 
-## 加载方式
+## 先确定入口
 
-- **Claude Code**：把整个 [skills/](.) 目录复制或软链到项目 `.claude/skills/`，或直接把仓库根加入工作区，Skill runner 会自动识别 frontmatter。
-- **Trae SOLO / 其他兼容 Agent**：读取 `SKILL.md` frontmatter 的 `name` / `description` / `when_to_use`，运行时按 `when_to_use` 匹配用户 query。
-- **人类**：作为快速参考手册直接阅读。
+| 项目当前状态 | 选择 |
+| --- | --- |
+| 自己管理播放器和页面生命周期 | `gsyvideoplayer-core` 提供控制器与媒体模型。选 `gsyvideoplayer-ui` 或 `gsyvideoplayer-ui-compose`，再加所用的内核 |
+| 依赖原标准控件、Builder 或共享管理器 | 保留 `gsyvideoplayer-java` 或整包，核对内核和原生库。已有 Compose 包装器继续用 `gsyvideoplayer-compose` |
+| 需要切换内核、预加载或离线 | 由业务持有会话，按媒体构建请求，按内核能力显示功能。预加载、流缓存和离线下载分别配置与验收 |
+| 需要定制渲染、广告、弹幕或投屏 | [扩展接口](../doc/EXTENSIONS.md)与[场景索引](../doc/DEMO_COVERAGE_17.md)列出实际使用方式 |
 
-## 技能清单（13 个）
+## 13 个场景
 
-| # | Skill | 场景一句话 | 目录 |
-|---|---|---|---|
-| 01 | `gsy-quickstart` | 从零把播放器塞进一个 Activity/Fragment，跑通播放/暂停/释放 | [skills/01-gsy-quickstart](01-gsy-quickstart) |
-| 02 | `gsy-option-builder` | 用 `GSYVideoOptionBuilder` 一次性配置播放器（速率/循环/缓存/触摸/封面…） | [skills/02-gsy-option-builder](02-gsy-option-builder) |
-| 03 | `gsy-fullscreen-orientation` | 全屏 / 反向横屏 / 竖屏视频自适应、`OrientationUtils` 联动 | [skills/03-gsy-fullscreen-orientation](03-gsy-fullscreen-orientation) |
-| 04 | `gsy-kernel-switch` | Ijk / System / ExoPlayer2(Media3) / Aliyun 四内核切换与差异 | [skills/04-gsy-kernel-switch](04-gsy-kernel-switch) |
-| 05 | `gsy-list-playback` | RecyclerView / ViewPager2 列表滑动自动播放、复用与漂移全屏 | [skills/05-gsy-list-playback](05-gsy-list-playback) |
-| 06 | `gsy-cache-and-download` | `ProxyCacheManager` 边播边缓、自定义缓存目录、离线下载 | [skills/06-gsy-cache-and-download](06-gsy-cache-and-download) |
-| 07 | `gsy-render-and-effects` | `TEXTURE`/`SURFACE`/`GLSURFACE` 渲染、显示比例、GL 滤镜 | [skills/07-gsy-render-and-effects](07-gsy-render-and-effects) |
-| 08 | `gsy-subtitle-and-preview` | 外挂/内嵌字幕、VTT 缩略图轨、Seek 悬浮预览帧 | [skills/08-gsy-subtitle-and-preview](08-gsy-subtitle-and-preview) |
-| 09 | `gsy-live-and-ads` | 直播 / RTMP / HLS、贴片广告、静音、切码率、`onResume(false)` | [skills/09-gsy-live-and-ads](09-gsy-live-and-ads) |
-| 10 | `gsy-cast-and-loopback` | 内核层投屏 SPI (`CastCapability` / `CastProvider`) 与 DLNA 回环 | [skills/10-gsy-cast-and-loopback](10-gsy-cast-and-loopback) |
-| 11 | `gsy-compose-integration` | Jetpack Compose Wrapper 与 Native 两种范式 | [skills/11-gsy-compose-integration](11-gsy-compose-integration) |
-| 12 | `gsy-custom-view` | 自定义 UI 组件、控制层、清晰度切换、Danmaku 层、封面 | [skills/12-gsy-custom-view](12-gsy-custom-view) |
-| 13 | `gsy-proguard-r8` | R8/ProGuard 最小保留规则、Configuration Analyzer、崩溃诊断 | [skills/13-gsy-proguard-r8](13-gsy-proguard-r8) |
+| 技能 | 适用场景 |
+| --- | --- |
+| [`gsy-quickstart`](01-gsy-quickstart/SKILL.md) | 接入 GSYVideoPlayer 17 的会话、标准 View 或已有 Java 控件，明确播放和释放的所有者。 |
+| [`gsy-option-builder`](02-gsy-option-builder/SKILL.md) | 用 GSYVideoOptionBuilder 配置 17 标准控件，核对数据源、手势、全屏和回调的生效时机。 |
+| [`gsy-fullscreen-orientation`](03-gsy-fullscreen-orientation/SKILL.md) | 在 GSYVideoPlayer 17 中交接窗口，处理横竖屏、返回键和宿主生命周期。 |
+| [`gsy-kernel-switch`](04-gsy-kernel-switch/SKILL.md) | 让同一 UI 通过统一会话接入系统、IJK、Media3 和阿里云播放器，区分独立内核和已有管理器入口。 |
+| [`gsy-list-playback`](05-gsy-list-playback/SKILL.md) | 复用 GSYVideoPlayer 17 会话，处理列表滚动、短视频预加载、封面和详情窗口交接。 |
+| [`gsy-cache-and-download`](06-gsy-cache-and-download/SKILL.md) | 根据播放请求选择渐进式代理、Media3 缓存或完整离线下载，核对隔离和清理。 |
+| [`gsy-render-and-effects`](07-gsy-render-and-effects/SKILL.md) | 配置 17 输出、传统渲染载体和画面比例，验证 GL 重绘与窗口切换。 |
+| [`gsy-subtitle-and-preview`](08-gsy-subtitle-and-preview/SKILL.md) | 按播放时钟同步 SRT 和 WebVTT，解析缩略图轨并处理精灵图裁切。 |
+| [`gsy-live-and-ads`](09-gsy-live-and-ads/SKILL.md) | 区分直播和点播定位语义，使用 17 广告调度器或标准控件的列表广告实现。 |
+| [`gsy-cast-and-loopback`](10-gsy-cast-and-loopback/SKILL.md) | 为 17 会话安装 CastRoute，核对现有 CastCapability 接口与模拟接收端测试。 |
+| [`gsy-compose-integration`](11-gsy-compose-integration/SKILL.md) | 选择 17 原生 Compose UI、已有 Compose 控制器或 AndroidView 包装器，处理重组与生命周期。 |
+| [`gsy-custom-view`](12-gsy-custom-view/SKILL.md) | 用 PlayerView 覆盖层、标准控件子类或 Compose 控件插槽实现播放器 UI，确保全屏和复用后事件仍指向当前会话。 |
+| [`gsy-proguard-r8`](13-gsy-proguard-r8/SKILL.md) | 定位 GSYVideoPlayer 17 在混淆构建中的反射、JNI 和可选依赖问题。 |
 
-## SDK 模块速览
+## 从示例核对行为
 
-| Gradle module | Maven artifactId | 关键内容 |
-|---|---|---|
-| [gsyVideoPlayer-base](../gsyVideoPlayer-base) | `gsyvideoplayer-base` | `IPlayerManager` / `ICacheManager` / `BasePlayerManager` / `GSYModel` 抽象层；v16 后开发中源码新增 `com.shuyu.gsyvideoplayer.core`（`PlaybackController`、`PlaybackEngine`、`PreloadingEngine`、`PlaybackItem`）与 `PlaybackStartGuard` |
-| [gsyVideoPlayer-java](../gsyVideoPlayer-java) | `gsyvideoplayer-java` | 主 SDK：`GSYVideoManager`、`StandardGSYVideoPlayer`、`GSYVideoOptionBuilder`、`ManagerPlaybackEngine`（v16 后开发中源码）、subtitle / preview / render / cast 抽象 |
-| [gsyVideoPlayer-armv7a / armv64 / x86_64 / ex_so](../gsyVideoPlayer-armv7a) | `gsyvideoplayer-armv7a` 等 | FFmpeg 6 三 ABI 库；旧 armv5/x86 仅显式选用 |
-| [gsyVideoPlayer-exo_player2](../gsyVideoPlayer-exo_player2) | `gsyvideoplayer-exo2` | Media3(ExoPlayer) 内核适配；v16 后开发中源码新增 `Media3FeedBackend` 与 `Media3DataSourceRouter` |
-| [gsyVideoPlayer-aliplay](../gsyVideoPlayer-aliplay) | `gsyvideoplayer-aliplay` | 阿里云播放器内核适配 |
-| [gsyVideoPlayer-cast](../gsyVideoPlayer-cast) | `gsyvideoplayer-cast` | DLNA / jUPnP 投屏 Provider |
-| [gsyVideoPlayer-compose](../gsyVideoPlayer-compose) | `gsyvideoplayer-compose` | Jetpack Compose Wrapper + Host |
+运行 [Demo 首页](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.kt) 后选目标内核。先播放内置本地样片，再测试业务来源。竖滑交互与缓存检查见[短视频指南](../doc/SHORT_VIDEO.md)，协议和厂商限制见[内核说明](../doc/ENGINES_17.md)，混淆与设备测试见[开发验证](../doc/DEVELOPMENT.md)。
 
-## Demo 索引
-
-- 主入口：[MainActivity](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java)
-- Compose 入口：[ComposeDemoListActivity](../app/src/main/java/com/example/gsyvideoplayer/compose/ComposeDemoListActivity.kt)
-- 覆盖能力：详情播放、列表、ViewPager2、Fragment、悬浮窗、Cast、字幕、Danmaku、滤镜、Exo 切源、Aliyun、MediaCodec 智能回退等 78 个 Activity（含 25 个 Compose Demo）。
-
-## 检索技巧
-
-所有 Skill 内的类/方法/包名/行号均可用 `Grep` / IDE 跳转直达。如遇仓库版本升级导致行号漂移，`Grep -n` 直接以类名/方法名重新定位。
+排查问题时保留媒体类型、内核、设备、选择序号、输出窗口和触发顺序。报告中分别写清已验证、尚未验证和受授权限制的场景。不要复制访问令牌、带签名的完整地址或授权文件。

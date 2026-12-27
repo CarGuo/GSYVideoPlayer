@@ -56,7 +56,8 @@ public class NativePlaybackEngineTest {
         @Override public void speed(float value) { speed = value; }
         @Override public void volume(float l, float r) { left = l; right = r; }
         @Override public void seek(long ms) { seeks.add(ms); }
-        @Override public long duration() { return 5000; }
+        volatile long duration = 5000;
+        @Override public long duration() { return duration; }
         @Override public long position() { return 42; }
         @Override public boolean playing() { return starts > pauses; }
         @Override public void tracks(NativePlaybackEngine.TrackList list) {
@@ -108,6 +109,60 @@ public class NativePlaybackEngineTest {
         engine.select(item, 0, true);
         await(() -> decoders.size() > i && decoders.get(i).out != null);
         return decoders.get(i);
+    }
+
+    @Test public void deferredOutputIsAcknowledgedOnlyAfterTheDriverHasUnbound() throws Exception {
+        SurfaceTexture texture = new SurfaceTexture(0);
+        Surface output = new Surface(texture);
+        try {
+            create((app, request) -> lease());
+            engine.setSurface(output);
+            Decoder d = select();
+            assertSame(output, d.surface);
+            engine.setSurface(null);
+            engine.whenOutputDetached(output, () -> {
+                assertSame(Looper.getMainLooper(), Looper.myLooper());
+                assertNull(d.surface);
+                callbacks.add("detached");
+            });
+            assertSame(output, d.surface);
+            d.out.ready();
+            await(() -> callbacks.contains("detached") && callbacks.contains("ready"));
+            assertEquals(1, Collections.frequency(callbacks, "detached"));
+        } finally {
+            engine.release();
+            output.release();
+            texture.release();
+        }
+    }
+
+    @Test public void aRejectedSeekIsNonFatalAndDoesNotDisableLaterSeeks() throws Exception {
+        Decoder d = select();
+        d.out.ready();
+        await(() -> callbacks.contains("ready"));
+        engine.seekTo(900);
+        await(() -> d.seeks.size() == 1);
+        d.out.seekRejected(new IllegalStateException("interrupted"));
+        await(() -> callbacks.contains("rejected"));
+        assertTrue(engine.isSeekable());
+        engine.seekTo(1200);
+        await(() -> d.seeks.size() == 2);
+        d.out.seekComplete();
+        await(() -> callbacks.contains("seek"));
+        assertFalse(callbacks.contains("error"));
+    }
+
+    @Test public void unknownDurationRejectsQueuedAndLaterSeeksWithoutBlockingPlayback() throws Exception {
+        Decoder d = select();
+        d.duration = 0;
+        engine.seekTo(300);
+        d.out.ready();
+        await(() -> callbacks.contains("rejected") && engine.isPlaying());
+        assertFalse(engine.isSeekable());
+        engine.seekTo(900);
+        await(() -> Collections.frequency(callbacks, "rejected") == 2);
+        assertTrue(d.seeks.isEmpty());
+        assertFalse(callbacks.contains("error"));
     }
 
     @After public void close() throws Exception {

@@ -2,6 +2,14 @@ package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.graphics.Point
 import android.os.Looper
+import android.os.Handler
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.android.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -40,7 +48,23 @@ import org.robolectric.annotation.LooperMode
 @Config(sdk = [33])
 @LooperMode(LooperMode.Mode.PAUSED)
 class PublishedHostContractTest {
-    private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(120, TimeUnit.MILLISECONDS)
+    // 17.0.0. A process-wide AndroidUiDispatcher can retain a Choreographer
+    // from a prior Robolectric looper. Drive this Activity's frames explicitly.
+    private val clock = BroadcastFrameClock()
+    private val scope by lazy { CoroutineScope(Handler(Looper.getMainLooper()).asCoroutineDispatcher().immediate + clock) }
+    private fun bindFrames(view: ComposeView) {
+        val recomposer = Recomposer(scope.coroutineContext)
+        scope.launch { recomposer.runRecomposeAndApplyChanges() }
+        view.setParentCompositionContext(recomposer)
+    }
+
+    private fun settle() {
+        repeat(6) {
+            Snapshot.sendApplyNotifications()
+            shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS)
+            clock.sendFrame(android.os.SystemClock.elapsedRealtimeNanos())
+        }
+    }
 
     private fun withActivity(block: (ComponentActivity) -> Unit) {
         val lifecycle = Robolectric.buildActivity(ComponentActivity::class.java)
@@ -264,6 +288,103 @@ class PublishedHostContractTest {
         } finally {
             first.dispose()
             second.dispose()
+        }
+    }
+
+    @Test fun variantHostAbiAndWindowSwitchRetainOneSelectionAndProgress() = withActivity { activity ->
+        val engine = ControllerSessionTest.Engine()
+        val owner = GSYPlayerController(activity) { engine }
+        val first = GSYComposeHostPlayer(activity)
+        val full = GSYComposeHostPlayer(activity)
+        val type = owner.javaClass
+        val suffix = "\$gsyVideoPlayer_compose_release"
+        type.getMethod("attachHost$suffix", first.javaClass).invoke(owner, first)
+        assertSame(first, type.getMethod("getHost$suffix").invoke(owner))
+        owner.setUp("file:///movie", autoPlay = true)
+        val controller = owner.session
+        first.onBufferingUpdate(61)
+        assertEquals(61, owner.snapshot.value.bufferPercent)
+        type.getMethod("detachHost$suffix").invoke(owner)
+        assertNull(first.controller)
+        owner.attachHost(full)
+        assertSame(controller, full.controller)
+        assertEquals(61, owner.snapshot.value.bufferPercent)
+        first.onBufferingUpdate(93)
+        assertEquals(61, owner.snapshot.value.bufferPercent)
+        assertEquals(1, engine.items.size)
+        owner.setUp("file:///new", autoPlay = true)
+        assertEquals(0, owner.snapshot.value.bufferPercent)
+        type.getMethod("dispose$suffix").invoke(owner)
+        assertTrue(controller.isReleased)
+        assertNull(full.controller)
+    }
+
+    @Test fun originalSurfaceOverloadDisconnectsOnlyTheControllerThatLeftComposition() = withActivity { activity ->
+        val view = ComposeView(activity)
+        activity.setContentView(view)
+        bindFrames(view)
+        val first = GSYPlayerController(activity) { ControllerSessionTest.Engine() }
+        val second = GSYPlayerController(activity) { ControllerSessionTest.Engine() }
+        val selected = mutableStateOf(first)
+        view.setContent { GSYPlayerSurface(selected.value, Modifier) }
+        try {
+            settle()
+            val previous = requireNotNull(first.host)
+            val session = first.session
+            assertSame(session, previous.controller)
+            selected.value = second
+            settle()
+            assertNull(first.host)
+            assertNull(previous.controller)
+            assertFalse(session.isReleased)
+            assertSame(second.session, second.host?.controller)
+            selected.value = first
+            settle()
+            assertNull(second.host)
+            assertSame(session, first.host?.controller)
+        } finally {
+            view.disposeComposition()
+            scope.cancel()
+            first.dispose()
+            second.dispose()
+        }
+    }
+
+    @Test fun customControlsFollowTheFullscreenOutputAndRestoreOrientation() = withActivity { activity ->
+        val original = activity.requestedOrientation
+        val view = ComposeView(activity)
+        activity.setContentView(view)
+        bindFrames(view)
+        val owner = GSYPlayerController(activity) { ControllerSessionTest.Engine() }
+        var activePanels = 0
+        view.setContent {
+            GSYComposePlayer(owner) {
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    activePanels++
+                    onDispose { activePanels-- }
+                }
+            }
+        }
+        try {
+            settle()
+            assertEquals(1, activePanels)
+            val session = owner.session
+            val inline = owner.host
+            owner.enterFullscreen(activity)
+            settle()
+            assertEquals(1, activePanels)
+            assertNotSame(inline, owner.host)
+            assertSame(session, owner.host?.controller)
+            assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.requestedOrientation)
+            assertTrue(owner.exitFullscreen(activity))
+            settle()
+            assertEquals(original, activity.requestedOrientation)
+            assertEquals(1, activePanels)
+            assertSame(session, owner.host?.controller)
+        } finally {
+            view.disposeComposition()
+            scope.cancel()
+            owner.dispose()
         }
     }
 }

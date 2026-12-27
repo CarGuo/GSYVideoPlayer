@@ -2,7 +2,15 @@
 
 [中文](GSYVIDEO_PLAYER_PROJECT_INFO.md) · [Project](../README.md) · [API and examples](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)
 
-A `PlaybackController` keeps one queue, playback intent and audio focus together. The screen and output can change while playback stays in the same session. These examples target the 17.0.0 source tree. Use project dependencies or locally built artifacts.
+A `PlaybackController` keeps one queue, playback intent and audio focus together. The screen and output can change while playback stays in the same session.
+
+> **17.0.0 is upcoming and includes breaking changes.** Keep your existing repository and coordinates. Update the aggregate version after publication. Check the [migration guide](MIGRATION_17_EN.md) for retired ABIs, cast dependencies and GIF transparency. [Release notes](UPDATE_VERSION_EN.md#v17)
+
+| Channel | Use after publication |
+| --- | --- |
+| [Maven Central](DEPENDENCIES_EN.md) | `io.github.carguo:gsyvideoplayer:17.0.0` |
+| [GitHub Packages](DEPENDENCIES_EN.md#github-packages) | `com.shuyu:gsyvideoplayer:17.0.0` with `read:packages` |
+| [JitPack](DEPENDENCIES_EN.md#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v17.0.0` once the tag build succeeds |
 
 ## Choose a task
 

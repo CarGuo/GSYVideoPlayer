@@ -6,4 +6,7 @@
     <string name="home_effects">画面与投屏</string>
     <string name="home_source">媒体与存储</string>
     <string name="home_scenes">列表与窗口</string>
+    <string name="home_compose_widgets">Compose 标准控件与 View 嵌入</string>
+    <string name="home_list_detail">滚动自动播放、详情与画中画</string>
+    <string name="home_toolkit">截图、GIF、预览、字幕与特效</string>
 </resources>

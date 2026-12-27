@@ -6,6 +6,9 @@
 
 | 风险 | 可执行入口 | 必查结果 |
 | --- | --- | --- |
+| 现有 Java 调用方 | [Builder](../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/BuilderContractTest.java) · [窗口交接](../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/LegacyWindowHandoffTest.java) · [View 实测](JAVA_TEST_PLAYBOOK.md) | 保留现有配置、回调和跨窗口的暂停意图 |
+| Compose | [控制器](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/ControllerSessionTest.kt) · [输出归属](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/render/view/OutputOwnershipTest.kt) · [真机步骤](COMPOSE_TEST_PLAYBOOK.md) | 重组不重新起播，旧输出销毁不影响当前画面 |
+| IJK 起播 | [原生判断](../tests/verify-ijk-priming.py) · [测试信号](VIDEO_URLS.md) | 切换 SoundTouch、定位和切轨后进度持续推进 |
 | 选择与生命周期 | [PlaybackController](../gsyVideoPlayer-core/src/test/java/com/shuyu/gsyvideoplayer/core/PlaybackControllerTest.java) · [NativePlaybackEngine](../gsyVideoPlayer-core/src/test/java/com/shuyu/gsyvideoplayer/core/engine/NativePlaybackEngineTest.java) | 旧回调被隔离，超时和关闭后不会重新启动 |
 | 竖滑与资源限制 | [FeedEngineFactory](../gsyVideoPlayer-core/src/test/java/com/shuyu/gsyvideoplayer/core/FeedEngineFactoryTest.java) · [FeedPolicy](../app/src/test/java/com/example/gsyvideoplayer/compose/host/FeedPolicyTest.kt) | 候选只保留一个，禁用时释放，反向滑动保持正确画面 |
 | 输出、广告、弹幕 | [PlayerView](../gsyVideoPlayer-ui/src/test/java/com/shuyu/gsyvideoplayer/ui/PlayerViewTest.java) · [AdSchedule](../gsyVideoPlayer-ui/src/test/java/com/shuyu/gsyvideoplayer/ui/AdScheduleTest.java) | 旧窗口退出不影响新画面，广告失败回正片，弹幕跟随暂停和定位 |
@@ -14,6 +17,8 @@
 | 流缓存与离线 | [PlaybackCacheRouting](../gsyVideoPlayer-media3/src/test/java/com/shuyu/gsyvideoplayer/media3/PlaybackCacheRoutingTest.java) · [CacheIntegrity](../gsyVideoPlayer-media3/src/test/java/com/shuyu/gsyvideoplayer/media3/CacheIntegrityTest.java) | 缺失媒体禁止回源，失败不应误报可离线 |
 | 投屏路由 | [CastRoute](../gsyVideoPlayer-cast/src/test/java/com/shuyu/gsyvideoplayer/cast/CastRouteTest.java) · [JupnpDlnaSession](../gsyVideoPlayer-cast/src/test/java/com/shuyu/gsyvideoplayer/cast/dlna/JupnpDlnaSessionTest.java) · [JupnpDiscovery](../gsyVideoPlayer-cast/src/test/java/com/shuyu/gsyvideoplayer/cast/dlna/JupnpDiscoveryTest.java) | 回切后确认单一发声方，异常明确可观察 |
 | 列表与窗口 | [LibraryPolicy](../app/src/test/java/com/example/gsyvideoplayer/session/library/LibraryPolicyTest.kt) | 切换剧集和展示方式时保留正确选择 |
+| 列表、工具箱与双 Compose 入口 | [停稳选片](../app/src/test/java/com/example/gsyvideoplayer/session/ListDetailActivityTest.kt) · [示例检查](../tests/verify-showcase.py) | 详情和画中画沿用原选择，两个 Compose 入口可见画面，核实字幕、滤镜像素及实际导出的帧 |
+| Media3 音频输出 | [播放实验应用](../tests/r8-consumer/run-audio.py) | 非零 PCM、1 秒和 0.5 秒脉冲、静音、增益变化以及 AudioTrack 播放头持续前进 |
 
 ## 设备证据
 

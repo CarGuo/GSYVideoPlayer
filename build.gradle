@@ -1,9 +1,15 @@
 buildscript {
     apply from: "gradle/dependencies.gradle"
 
+    // 17.0.0: a Central 429 on a shared Actions runner disables the repository for
+    // the rest of that build. Use Google's Central mirror for CI reads only.
+    ext.ciCentral = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
+            ? "https://maven-central.storage-download.googleapis.com/maven2/" : null
     repositories {
         google()
-        mavenCentral()
+        mavenCentral {
+            if (ciCentral) url = uri(ciCentral)
+        }
         gradlePluginPortal()
     }
     dependencies {
@@ -32,10 +38,23 @@ nexusPublishing {
 
 allprojects {
     repositories {
-        mavenCentral()
         google()
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        mavenCentral {
+            if (rootProject.ciCentral) url = uri(rootProject.ciCentral)
+        }
+        // AliyunPlayer is published by the vendor. Do not probe Central for
+        // it or resolve unrelated Kotlin and Android dependencies from Aliyun.
+        exclusiveContent {
+            forRepository { maven { url = uri("https://maven.aliyun.com/repository/public") } }
+            filter { includeGroup("com.aliyun.sdk.android") }
+        }
         maven { url = uri("https://jitpack.io") }
+    }
+    if (rootProject.ciCentral) {
+        // Robolectric resolves its own runtime outside Gradle's repositories.
+        tasks.withType(Test).configureEach {
+            systemProperty "robolectric.dependency.repo.url", rootProject.ciCentral
+        }
     }
 }
 

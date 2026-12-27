@@ -17,17 +17,18 @@ Namespace `io.github.carguo` 须由发布账号持有。导出和签名说明见
 
 ## 2. 核对模块与版本
 
-模块同时应用 [GitHub 发布脚本](../gradle/publish.gradle) 与 [Central 发布脚本](../gradle/maven-central-publish.gradle)。版本来自根 `PROJ_VERSION`，artifactId 来自模块属性；不要用手动 workflow 的 version 输入代替属性修改。
+17 的 [20 个发布模块](DEPENDENCIES.md#artifacts)同时应用 [GitHub 发布脚本](../gradle/publish.gradle) 与 [Central 发布脚本](../gradle/maven-central-publish.gradle)。根目录 `PROJ_VERSION=17.0.0`，各模块的 `PROJ_ARTIFACTID` 决定发布名。手动工作流的 `version` 必须与所选 ref 的 `PROJ_VERSION` 一致。
 
 ```sh
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=mavenCentral
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=mavenCentral \
+    generateMetadataFileForMavenCentralPublication generatePomFileForMavenCentralPublication verifyCastDependencyIsolation
 ```
 
-检查生成 POM 的 `io.github.carguo` group、相同版本和内部依赖，以及可选 cast 的隔离。
+检查各模块 `build/publications/mavenCentral/` 下的 `pom-default.xml` 和 `module.json`。内部依赖要使用 `io.github.carguo` 和相同版本。投屏依赖仅由 `gsyvideoplayer-cast` 引入。
 
 ## 3. 发布新版本
 
-先完成构建/验证并提交版本修改，再对相应提交创建新 annotated `v*` tag。已发布的标签不重打；tag 会同时触发 [Release](../.github/workflows/release.yml) 和 [Publish to Maven Central](../.github/workflows/publish-maven-central.yml)。
+完成[本地验证](R8_ANALYZER_REPORT.md)并提交版本修改后，对已验证的提交创建与版本匹配的新标签。推送 `v*` 标签会同时触发 [Release](../.github/workflows/release.yml) 和 [Publish to Maven Central](../.github/workflows/publish-maven-central.yml)。
 
 Central 的实际任务为：
 
@@ -35,7 +36,7 @@ Central 的实际任务为：
 ./gradlew publishMavenCentralPublicationToSonatypeRepository closeAndReleaseSonatypeStagingRepository -PPUBLISH_TARGET=mavenCentral
 ```
 
-该命令会真实上传；本地核对使用第 2 步的 MavenLocal 命令。检查上传、close/release、Portal 状态及公开 POM/AAR 下载结果，不能只看总结步骤的成功文字。
+该命令会真实上传。本地核对使用第 2 步的元数据任务。检查上传、close/release、Portal 状态及公开 POM/AAR 下载结果，不能只看总结步骤的成功文字。
 
 ## 更多资料
 

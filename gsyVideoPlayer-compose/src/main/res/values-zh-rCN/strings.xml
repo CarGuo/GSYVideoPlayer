@@ -5,4 +5,6 @@
     <string name="gsy_compose_loading">缓冲中</string>
     <string name="gsy_compose_seek">播放进度</string>
     <string name="gsy_compose_position">%1$s，共 %2$s</string>
+    <string name="gsy_compose_fullscreen">全屏</string>
+    <string name="gsy_compose_exit_fullscreen">退出全屏</string>
 </resources>

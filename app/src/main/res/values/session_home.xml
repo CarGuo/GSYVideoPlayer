@@ -6,4 +6,7 @@
     <string name="home_effects">Presentation and casting</string>
     <string name="home_source">Media and storage</string>
     <string name="home_scenes">Lists and windows</string>
+    <string name="home_compose_widgets">Compose controls and embedded View</string>
+    <string name="home_list_detail">Autoplay, detail and picture-in-picture</string>
+    <string name="home_toolkit">Capture, GIF, previews, subtitles and effects</string>
 </resources>

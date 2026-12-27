@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""17.0.0. Compile 15/16 clients and a 16 playback engine, then execute their bytecode on 17.
+"""17.0.0. Compile 15/16 clients and a post-16 source engine, then execute their bytecode on 17.
 
 The optional engine suite takes the core unit test runtime classpath (one line, path
 separator delimited) and the local Robolectric API 33 SDK jar directory. It runs offline.
@@ -25,9 +25,14 @@ def extract(repo, version, dest):
     return jars
 
 def verify_engine(args, folder):
-    # Only the published 16 base and Android are visible while compiling the implementor.
-    # Do not recompile it when the 17 caller and the optional Robolectric suite are built.
-    old = folder / 'gsyvideoplayer-base-16.0.0.jar'
+    # These contracts landed in 7e513aa5 after the 16.0.0 publication.
+    # Compile the old implementation in isolation. Its three API classes must
+    # never be present when the caller runs against the candidate.
+    old = folder / 'post16'
+    old.mkdir()
+    contracts = ROOT / 'tests/engine-linkage/post16'
+    subprocess.run(['javac', '-proc:none', '-cp', str(args.android_jar), '-d', old,
+                    *sorted(contracts.glob('*.java'))], check=True)
     current = folder / 'gsyvideoplayer-core-17.0.0.jar'
     binary = folder / 'engine16'
     binary.mkdir()
@@ -39,7 +44,7 @@ def verify_engine(args, folder):
                     '-d', binary, driver], check=True)
     subprocess.run(['java', '-cp', os.pathsep.join(runtime),
                     CORE_PACKAGE + '.Engine16Linkage'], check=True)
-    print('v16 PlaybackEngine and PreloadingEngine -> v17 core AAR linkage passed')
+    print('post-16 PlaybackEngine and PreloadingEngine -> v17 core AAR linkage passed')
 
     if args.engine_test_classpath:
         # Exclude workspace builds so neither the fixture nor SDK can be shadowed by local classes.
@@ -71,15 +76,25 @@ def main():
         new = extract(args.candidate, '17.0.0', folder)
         for major in (15,16):
             previous = extract(args.baseline, f'{major}.0.0', folder)
-            statement = 'client.executePlayerCommand(action);' if major == 15 else (
-                'if (client.executePlayerCommand(action)) throw new AssertionError("Missing owner accepted");')
+            # v15 Central did not expose PlayerCommand. Intermediate builds
+            # did, with a void descriptor. Test those too when passed as input.
+            with zipfile.ZipFile(folder / f'gsyvideoplayer-java-{major}.0.0.jar') as jar:
+                has_command = 'com/shuyu/gsyvideoplayer/GSYVideoBaseManager$PlayerCommand.class' in jar.namelist()
+            statement = ''
+            if major == 16 or has_command:
+                statement = 'PlayerCommand action = p -> { throw new AssertionError("No active player"); };'
+                statement += ('client.executePlayerCommand(action);' if major == 15 else
+                    'if (client.executePlayerCommand(action)) throw new AssertionError("Missing owner accepted");')
             src = folder / f'Caller{major}.java'
             src.write_text(f'''
 import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
 public final class Caller{major} extends GSYVideoBaseManager {{
     public static void main(String[] args) {{
         Caller{major} client = new Caller{major}();
-        PlayerCommand action = p -> {{ throw new AssertionError("No active player"); }};
+        client.setPlayTag("playlist");
+        client.setPlayPosition(17);
+        if (!"playlist".equals(client.getPlayTag()) || client.getPlayPosition() != 17
+                || client.playPosition != 17 || client.getPlayer() != null) throw new AssertionError("manager state");
         {statement}
     }}
 }}

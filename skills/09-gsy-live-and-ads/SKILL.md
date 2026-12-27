@@ -1,7 +1,7 @@
 ---
 name: gsy-live-and-ads
-description: 直播（RTMP/RTSP/HLS）、贴片广告 (PreRoll AD)、静音、切码率、无缝切源、切换过程保留最后一帧。
-when_to_use: 做直播；短视频/长视频前贴片广告；PV/UV 埋点后要 A/B 分发；快节奏内容切换。
+description: 区分直播和点播定位语义，使用 17 广告调度器或标准控件的列表广告实现。
+when_to_use: 需要 HLS、RTSP、RTMP 直播，或为点播插入可跳过广告并恢复进度。
 inputs:
   - name: stream_url
     description: 直播地址（rtmp://.../ rtsp://.../ .m3u8 等）
@@ -10,81 +10,49 @@ inputs:
     description: 前贴广告地址
     required: false
 outputs:
-  - 直播不使用缓存；广告播放完切主片；无缝续播不闪黑。
+  - 通过目标流验证的切源规则与可复测的广告恢复路径。
 references:
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYADVideoPlayer.java
+  - file: gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/PlaybackItem.java
+  - file: doc/ENGINES_17.md
+  - file: gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/TrackSelection.java
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/media/MediaActivity.kt
+  - file: doc/KEEP_LAST_FRAME.md
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/AdSchedule.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYSampleADVideoPlayer.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoADManager.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYBaseADActivityDetail.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/DetailADPlayer.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/DetailADPlayer2.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/KeepLastFrameDemoActivity.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/ListGSYVideoPlayer.java
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/effects/EffectsActivity.kt
+  - file: gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/WidgetSessionTest.java
 ---
 
-# gsy-live-and-ads
+# 直播、切源与前贴中插广告
 
-## 直播接入要点
+## 声明直播
 
-- `setUp(url, false, title)` —— `cacheWithPlay` 必须 `false`。
-- `onResume` / `player.onVideoResume(false)`：**`seek=false` 避免拉流跳变**（见 [GSYVideoView#L549](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java)）。
-- 内核选择：
-  - RTMP / RTSP：IJK 与 Media3（`gsyvideoplayer-exo2` + `gsyvideoplayer-rtmp`）均支持；System / Exo / Aliyun 各有兼容性差异。
-  - HLS：Exo 更稳；Ijk 需要开启硬解 `GSYVideoType.enableMediaCodec()` 才顺。
-- 关键参数：
-  - `builder.setNeedShowWifiTip(false)`（后台 App 不打断）
-  - `builder.setReleaseWhenLossAudio(false)`（丢音频焦点不释放）
-  - `builder.setSurfaceErrorPlay(true)`
+```java
+PlaybackItem live = new PlaybackItem.Builder(id, streamUrl)
+    .live(true).cache(false).build();
+session.setMediaItem(live);
+session.play();
+```
 
-对 IJK 加 low-latency：通过 `VideoOptionModel` 注入 ffmpeg option，见 [BasePlayerManager](../../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/player/BasePlayerManager.java) 与 [GSYVideoManager.instance().setOptionModelList(list)](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoBaseManager.java)。常用 option：`analyzemaxduration=100`、`probesize=10240`、`flush_packets=1`、`fflags=nobuffer`、`packet-buffering=0`、`framedrop=1`。
+- HLS 既可能是点播也可能是直播。按业务源设置 [PlaybackItem](../../gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/PlaybackItem.java)，不要仅凭扩展名判断可定位性。根据 [内核支持范围](../../doc/ENGINES_17.md) 选择后端。
+- 使用 `state().can(Command.SEEK)` 决定是否显示拖动条。`getStreamPositionMs()` 可能在滑动窗口调整时变化，不能把它当成绝对定位目标。
+- 直播不恢复上个点播的进度，不预加载下一条，不使用离线下载。旧 View 的 `onVideoResume(false)` 可避免按暂停位置重新定位，调用前仍需确认用户有继续播放的意图。
+- 切画质优先查询 [TrackSelection](../../gsyVideoPlayer-core/src/main/java/com/shuyu/gsyvideoplayer/core/TrackSelection.java)。如果实际更换地址，把请求头、媒体标识和切换前暂停状态一起更新。避免承诺无缝切换。参考 [MediaActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/media/MediaActivity.kt) 和 [画面保留](../../doc/KEEP_LAST_FRAME.md)。
 
-## 广告 AD
+## 点播广告
 
-- 双 Manager 双 Player：`GSYVideoADManager.instance()` 负责广告 player，`GSYVideoManager.instance()` 负责主片；两者共存不打架。
-- 组件 [GSYADVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYADVideoPlayer.java) 与"广告示例"[GSYSampleADVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYSampleADVideoPlayer.java) 都继承 `StandardGSYVideoPlayer`。
-- Activity 基类：[GSYBaseADActivityDetail](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYBaseADActivityDetail.java)，提供 `getGSYADVideoPlayer()` / `initVideoBuilderMode()` / `startAdPlay()` / `onAutoComplete（广告播完自动切正片）`。
+下例的 `content` 为可定位点播，`intro` 和 `middle` 为独立广告素材。广告按插入时间排序，使用毫秒。
 
-### `startAD(...)` 关键调用序
+```java
+AdSchedule schedule = new AdSchedule(session, content, java.util.Arrays.asList(
+    new AdSchedule.Ad(intro, 0, 6000, 2000),
+    new AdSchedule.Ad(middle, 8000, 5000, 1000)
+), listener);
+schedule.start();
+```
 
-1. Activity 里持有主 player + AD player 两个 View；
-2. `initVideoBuilderMode()` 装配（内部会连锁 `OrientationUtils`）；
-3. `startAD(adUrl, mainUrl)` 播广告；
-4. AD complete → SDK 内部隐藏 AD player、start 主 player；
-5. 用户点"跳过"→ `getGSYADVideoPlayer().onAutoCompletion()`。
-
-## 无缝切源 / 切码率
-
-Exo 内核用 `IjkExo2MediaPlayer.bindMediaSource(ExoPlayer)` 或 Demo 里的 `GSYExo2MediaPlayer.setMediaSources(...)`；Ijk 则重新 `setUp` + `startPlayLogic`。切换的过程中要求"不闪黑"，用：
-
-- [KeepLastFrameVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/KeepLastFrameVideo.java)（Demo 组件）+ [KeepLastFrameDemoActivity](../../app/src/main/java/com/example/gsyvideoplayer/KeepLastFrameDemoActivity.java)；
-- 原理见 [doc/KEEP_LAST_FRAME.md](../../doc/KEEP_LAST_FRAME.md)：新 player 拿到首帧前，把旧 SurfaceTexture 内容以 Bitmap 覆盖在上层。
-
-## 广告 / 主片全屏切换的两个陷阱
-
-- 主片全屏 → 广告插入：`GSYVideoADManager` 无内部 `OrientationUtils`；`GSYBaseADActivityDetail` 已处理，但**自定义子类需重写 `getGSYADVideoPlayer()` 返回 AD player 才能被基类的旋转/回退纳管**。
-- 广告全屏返回 → 直接销毁 AD player：`onBackPressed` 需要判断 `GSYVideoManager.backFromWindowFull(this) || GSYVideoADManager.backFromWindowFull(this)`。
-
-## Demo 对照
-
-- 单主片：[DetailPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailPlayer.java)
-- 前贴片 + 主片：[DetailADPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailADPlayer.java) / [DetailADPlayer2](../../app/src/main/java/com/example/gsyvideoplayer/DetailADPlayer2.java)
-- 列表条目内广告：[ListADVideoActivity](../../app/src/main/java/com/example/gsyvideoplayer/ListADVideoActivity.java) / [ListADVideoActivity2](../../app/src/main/java/com/example/gsyvideoplayer/ListADVideoActivity2.java) / [RequestListADVideoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/video/RequestListADVideoPlayer.java)
-- 智能硬解回退：[SmartMediaCodecFallbackActivity](../../app/src/main/java/com/example/gsyvideoplayer/SmartMediaCodecFallbackActivity.java)
-
-## v15 / v16 RTSP、FFmpeg 6 与广告生命周期
-
-- FORMAT `timeout` 为微秒（`20_000_000L` = 20 秒），明确配置的 `rtsp_transport` 会透传。
-- PLAYER `rtsp-live-max-buffer-ms` 在 prepare 前设置，`0` 关闭，`500..60000` 毫秒用于正常 1× 直播队列恢复。恢复会丢弃旧媒体并产生跳跃/音频间隙，不是自动重连。
-- 初始化重定向覆盖 OPTIONS/DESCRIBE/SETUP/首次 PLAY；不支持播放中 REDIRECT 或任意跨端口控制会话。
-- `soundtouch=1` 为 0.25×–4× 软件变速；`soundtouch=0` 为设备相关平台范围。引擎切换和 EOF 按真实音频排空处理，终止错误后需要 reset 或重建。
-- 详见 [QUESTION.md](../../doc/QUESTION.md) 与 [v14 发布说明](../../doc/UPDATE_VERSION.md#v1400-2026-10-10)。
-
-## 常见坑
-
-- 直播卡顿升级 → 检查是否开启 `cacheWithPlay`（对直播来说必须关）。
-- 广告 `onAutoComplete` 后主片没自动 setUp → 检查是不是把 `setStartAfterPrepared(false)` 传给了主 builder。
-- RTMP 断流回收后重连白屏 → `onVideoResume(false)` + `player.getCurrentPlayer().onVideoReset()` 再 `startPlayLogic()`。
-
-
-## 16.0.0 广告与正片抑制
-
-- 正片切广告请成对调用 `pauseForAd()` / `resumeAfterAd()`（使用 `Suppression.AD`），避免广告结束或前后台切换导致双声。
+1. [AdSchedule](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/AdSchedule.java) 与正片共用会话。根据 `isPlayingAd()` 关闭定位，按 `canSkip()` 决定是否启用 `skip()`。倒计时跟随媒体时间。
+2. 检查广告结束、跳过、失败三条路径。中插后恢复正片位置。重建前保存 `getContentPositionMs()`、`getNextAdIndex()` 和 `getAdPositionMs()`。换业务内容前关闭旧计划。
+3. 原 [GSYSampleADVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYSampleADVideoPlayer.java) 继续支持 `GSYADVideoModel` 列表。通过 [ListGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/ListGSYVideoPlayer.java) 的 `playNext()` 切到下一条。不要为同一段内容再叠加第二个广告调度器。
+4. 在 [EffectsActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/effects/EffectsActivity.kt) 测试前贴、中插、跳过和后台暂停。全屏期间也要验证广告跳过按钮、拖动禁用及正片恢复，参考 [WidgetSessionTest](../../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/WidgetSessionTest.java)。

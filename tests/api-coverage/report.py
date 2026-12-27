@@ -18,7 +18,7 @@ def records(inputs):
                 if not line.strip():
                     continue
                 columns = line.split('\t')
-                if len(columns) != 4 or columns[0] not in {'E','I','P','S','V','R'}:
+                if len(columns) != 4 or columns[0] not in {'N','I','P','S','V','R'}:
                     raise ValueError(f'Invalid record or transformation failure in {file}')
                 result[tuple(columns[1:])].add(columns[0])
     return result

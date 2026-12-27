@@ -23,4 +23,13 @@ fullscreenView.setController(null);
 - 在画中画、折叠屏或横竖屏切换时优先保留会话。若必须重建，恢复媒体、静音、位置和用户暂停意图。系统画中画能力和实际折痕布局需要在相应设备上检查。
 - TV 示例使用方向键切换剧集、前进与后退，确认键控制播放。Web 示例将页面操作路由到宿主控制器。
 
+## 列表复用与应用内小窗
+
+[列表与详情](../app/src/main/java/com/example/gsyvideoplayer/session/ListDetailActivity.kt) 共用同一会话。重排后同时检查条目标识和位置，回收旧行时只解绑该行自己的画面。换到另一条视频时再发起新的选择。
+
+- [ListVideoUtil](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/ListVideoUtil.java) 用 `setPlayPositionAndTag` 记录当前列表和位置，用 `addVideoPlayer` 放置控件或封面，调用 `startPlay(url)` 播放。
+- `setMapHeadData(headers)` 只覆盖下一次请求。同源列表需要共用时显式设置 `setListHeadersForOrigin(url, headers)`，协议、主机和有效端口必须相同。切换账号后传入 `null` 头部清除配置。
+- [GSYVideoHelper](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoHelper.java) 和 `ListVideoUtil` 用 `showSmallVideo(size, actionBar, statusBar)` 进入应用内小窗，`smallVideoToNormal()` 回到列表。退出页面时调用 `releaseVideoPlayer()`。
+- 标准控件的 `showSmallVideo` 使用像素尺寸 `Point`，返回行内调用 `hideSmallVideo()`。应用内小窗与系统画中画分别验收，参见[窗口示例](../app/src/main/java/com/example/gsyvideoplayer/session/library/LibraryActivity.kt)。
+
 [标准控件全屏](WIDGET.md) · [Demo 页面索引](DEMO_COVERAGE_17.md)

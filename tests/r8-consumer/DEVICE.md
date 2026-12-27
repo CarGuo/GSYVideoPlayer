@@ -36,11 +36,14 @@ lab=com.shuyu.gsy.fulltest.v17.lab
 python3 tests/r8-consumer/run-lab.py bench --package "$lab" --engine 0 --cold --count 8
 python3 tests/r8-consumer/run-lab.py switch --package "$lab" --cold --seconds 120
 python3 tests/r8-consumer/run-lab.py loop --package "$lab" --engine 1 --cold --seconds 70
+python3 tests/r8-consumer/run-lab.py loop --package "$lab" --engine 0 --cold --seconds 65 --video-only
+python3 tests/r8-consumer/run-audio.py --package "$lab"
 ```
 
 - `bench` 记录冷进程首次起播和后续样本，逐次核对准备、首帧和定位。
 - `switch` 使用横竖两条本地素材，在不同内核间切换并核对全屏前后画面和释放。
-- `loop` 使用约 20.83 秒的本地素材，在同一会话内循环，核对回绕、进度和最后一帧。
+- `loop` 使用约 20.83 秒的本地素材，在同一会话内循环，核对回绕、进度和最后一帧。IJK 的 `--video-only` 在打开媒体时禁用音频流，检查回执中的 `videoOnly=true`。
+- `run-audio.py` 会实际播放两条本地脉冲音轨，检查 Media3 的 PCM、增益、静音和 AudioTrack 播放进度。不会录音或调整系统音量，无法测量扬声器声压。
 
 ### 弱网
 

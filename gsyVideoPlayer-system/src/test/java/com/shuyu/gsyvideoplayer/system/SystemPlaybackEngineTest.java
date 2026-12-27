@@ -37,6 +37,11 @@ public class SystemPlaybackEngineTest {
         volatile boolean rejectSeek;
         volatile float gain;
         volatile Surface output;
+        volatile MediaPlayer.OnErrorListener error;
+        @Override @Implementation protected void setOnErrorListener(MediaPlayer.OnErrorListener value) {
+            super.setOnErrorListener(value);
+            error = value;
+        }
         volatile MediaPlayer.OnBufferingUpdateListener progress;
         @Implementation protected void setOnBufferingUpdateListener(MediaPlayer.OnBufferingUpdateListener value) {
             progress = value;
@@ -79,6 +84,48 @@ public class SystemPlaybackEngineTest {
             Thread.sleep(2);
         } while (System.nanoTime() < limit);
         fail("Unexpected player state");
+    }
+
+    @Test public void rejectedPlatformOperationsKeepPreparingPlayingAndPausedSeekAlive() throws Exception {
+        ShadowMediaPlayer.setMediaInfoProvider(source -> new ShadowMediaPlayer.MediaInfo(12000, 5000));
+        SystemPlaybackEngine engine = new SystemPlaybackEngine(RuntimeEnvironment.getApplication());
+        int[] errors = {0}, rejected = {0}, completed = {0};
+        engine.setListener(new PlaybackEngine.Listener() {
+            @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) { errors[0]++; }
+            @Override public void onSeekRejected(PlaybackItem item, Throwable cause) { rejected[0]++; }
+            @Override public void onSeekComplete(PlaybackItem item) { completed[0]++; }
+        });
+        try {
+            Platform.instance = null;
+            engine.select(new PlaybackItem("clip", "file:///sample.mp4"), 0, true);
+            await(() -> Platform.instance != null);
+            Platform device = Platform.instance;
+            assertTrue(device.error.onError(null, -38, 1));
+            device.invokePreparedListener();
+            await(engine::isPlaying);
+            assertTrue(device.error.onError(null, 38, 2));
+            engine.setPlayWhenReady(false);
+            await(() -> device.getState() == PAUSED);
+            device.setSeekDelay(-1);
+            engine.seekTo(1500);
+            await(() -> device.seeks == 1);
+            assertTrue(device.error.onError(null, -38, 3));
+            await(() -> rejected[0] == 1);
+            assertEquals(0, errors[0]);
+            assertFalse(engine.isPlaying());
+            assertTrue(engine.isSeekable());
+            engine.seekTo(3250);
+            await(() -> device.seeks == 2);
+            device.invokeSeekCompleteListener();
+            await(() -> completed[0] == 1);
+            engine.setPlayWhenReady(true);
+            await(engine::isPlaying);
+            assertTrue(device.error.onError(null, 1, 0));
+            await(() -> errors[0] == 1 && device.getState() == END);
+        } finally {
+            engine.release();
+            ShadowMediaPlayer.resetStaticState();
+        }
     }
 
     @Test public void rejectedRateRestoresNormalSpeedAndOnlyDisablesThisSelection() throws Exception {

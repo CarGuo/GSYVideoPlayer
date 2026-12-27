@@ -47,10 +47,11 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
         private Slot current, pending;
         private Listener listener;
         private Surface output;
-        private boolean muted, released, requested;
+        private boolean muted, released, requested, outputDeferred;
         private int retiring, handingOff;
         private boolean disposalFailed, handoffFailed, closeQueued;
         private final ArrayList<ReleaseCompletion.Callback> completions = new ArrayList<>();
+        private final ArrayList<Runnable> outputBarriers = new ArrayList<>();
         private float left = 1, right = 1, speed = 1;
 
         Pair(Context app, PlaybackEngine engine) {
@@ -77,7 +78,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
                 player.setListener(slot);
                 player.setMuted(true);
                 main.postDelayed(slot.deadline, prepareTimeoutMs);
-                player.select(item, index, false);
+                player.selectStandby(item, index);
             } catch (RuntimeException failure) {
                 if (pending == slot) cancel();
                 throw failure;
@@ -110,7 +111,12 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             disposalFailed |= !success;
             if (outputOwner) {
                 handoffFailed |= !success;
-                if (--handingOff == 0 && !released) {
+                if (--handingOff == 0) {
+                    ArrayList<Runnable> barriers = new ArrayList<>(outputBarriers);
+                    outputBarriers.clear();
+                    for (Runnable barrier : barriers) barrier.run();
+                }
+                if (handingOff == 0 && !released && current.item != null && !current.terminal) {
                     if (handoffFailed) {
                         handoffFailed = false;
                         if (current.item != null) {
@@ -142,6 +148,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
                 cancel();
                 current = new Slot(current.player, item, index);
                 current.player.setListener(current);
+                if (handingOff == 0 && outputDeferred) configureOutput(current.player);
                 current.player.select(item, index, playWhenReady && handingOff == 0);
                 return;
             }
@@ -150,8 +157,19 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             Slot previous = current;
             pending = null;
             current = next;
+            outputDeferred = true;
             main.removeCallbacks(next.deadline);
             retire(previous, true);
+        }
+
+        private void configureOutput(PlaybackEngine player) {
+            if (handoffFailed) throw new IllegalStateException("Previous output was not released");
+            player.setSurface(output);
+            // 17.0.0. Do not issue a synthetic unity-gain command to 16 engines.
+            if (player.supportsVolume()) player.setVolume(left, right);
+            else if (left != 1f || right != 1f) throw new UnsupportedOperationException("Volume unavailable");
+            player.setMuted(muted);
+            outputDeferred = false;
         }
 
         private void activate() {
@@ -159,11 +177,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             PlaybackItem item = next.item;
             PlaybackEngine player = next.player;
             try {
-                player.setSurface(output);
-                // 17.0.0. Do not issue a synthetic unity-gain command to 16 engines.
-                if (player.supportsVolume()) player.setVolume(left, right);
-                else if (left != 1f || right != 1f) throw new UnsupportedOperationException("Volume unavailable");
-                player.setMuted(muted);
+                configureOutput(player);
                 if (next.pendingSeek >= 0) {
                     long position = next.pendingSeek;
                     next.pendingSeek = -1;
@@ -182,6 +196,12 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             if (next.visible(item) && next.audio) listener.onAudioReady(item);
             if (next.visible(item) && next.ready) listener.onReady(item);
             if (!released && current == next && item != null) player.setPlayWhenReady(requested);
+        }
+
+        @Override public void whenOutputDetached(Surface previous, Runnable onDetached) {
+            if (released) whenReleased(ok -> onDetached.run());
+            else if (handingOff > 0) outputBarriers.add(onDetached);
+            else current.player.whenOutputDetached(previous, onDetached);
         }
 
         @Override public void setListener(Listener value) { listener = value; }
@@ -286,7 +306,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             final Runnable deadline;
             int width, height;
             long pendingSeek = -1;
-            boolean ready, buffering, audio, reported;
+            boolean ready, buffering, audio, reported, terminal;
 
             Slot(PlaybackEngine player, PlaybackItem item, int index) {
                 this.player = player;
@@ -298,7 +318,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             }
 
             boolean visible(PlaybackItem value) {
-                return current == this && item == value && listener != null && !released && handingOff == 0;
+                return current == this && item == value && listener != null && !released && !terminal && handingOff == 0;
             }
 
             private void reportPrepared() {
@@ -309,7 +329,8 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             }
 
             @Override public void onError(PlaybackItem value, Throwable reason, boolean preload) {
-                if (item != value) return;
+                if (item != value || terminal) return;
+                terminal = true;
                 if (pending == this) {
                     cancel();
                     if (listener != null) listener.onError(item, reason, true);
@@ -359,8 +380,14 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
                 if (visible(value)) listener.onFirstFrame(item);
             }
             @Override public void onEnded(PlaybackItem value) {
-                if (visible(value)) listener.onEnded(item);
-                else if (pending == this) onError(value, new IllegalStateException("Standby decoder ended"), true);
+                if (value != item || terminal || released) return;
+                if (pending == this) onError(value, new IllegalStateException("Standby decoder ended"), true);
+                else if (current == this && listener != null) {
+                    // 17.0.0. A terminal event belongs to the selection immediately,
+                    // including while the old producer is still relinquishing output.
+                    terminal = handingOff > 0;
+                    listener.onEnded(item);
+                }
             }
         }
     }

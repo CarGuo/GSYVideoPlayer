@@ -15,7 +15,7 @@
     <string name="session_library_expand">展开播放器</string>
     <string name="session_library_pip">进入系统画中画</string>
     <string name="session_library_unavailable">画中画不可用，请检查系统授权，或使用应用内小窗。</string>
-    <string name="session_library_tv_help">确定键播放或暂停，左右键快退或快进 10 秒，上下键切换剧集。</string>
+    <string name="session_library_tv_help">确定键播放或暂停，左右键快退或快进 10 秒。下键进入选集，确定键播放所选剧集。播放区按上键回到上一集。</string>
     <string name="session_library_fold_help">展开设备或调整折叠角度。出现分隔折痕时，视频与控件将分布在折痕两侧。</string>
     <string name="session_library_fold_wide">左右分屏</string>
     <string name="session_library_fold_stack">上下分屏</string>

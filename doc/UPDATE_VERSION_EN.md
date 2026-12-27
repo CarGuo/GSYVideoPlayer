@@ -4,19 +4,31 @@
 
 <a id="v17"></a>
 
-## 17.0.0 source tree
+## 17.0.0 source tree · Breaking changes
+
+> **Existing aggregate users can keep the same dependencies.** Once 17.0.0 is available on your channel, update the version and keep the same repository, group and artifact names. Existing View, builder and Compose screens use the new core without creating a session manually. See the [migration guide for 15 and 16](MIGRATION_17_EN.md) and the exceptions below.
+
+### Before upgrading
+
+- `gsyvideoplayer-cast` now depends on `gsyvideoplayer-core`. Apps that imported standard widgets through the cast module must add `gsyvideoplayer-java` or the aggregate explicitly.
+- The standalone IJK artifacts `gsyvideoplayer-armv5` and `gsyvideoplayer-x86` have been removed. The aggregate includes `gsyvideoplayer-ex_so` at runtime for `arm64-v8a`, `armeabi-v7a` and `x86_64`.
+- `AnimatedGifEncoder.setTransparent(-1)` now makes white transparent. Call `clearTransparent()` to disable the color key.
+
+### Architecture and playback
 
 [PlaybackController](USE_EN.md) owns playback, queue, focus and video output. Screens can implement shared features across engines.
 
 - The [four engines](ENGINES_17_EN.md) create independent players. Higher-level widgets bind through a session. See [API migration](MIGRATION_17_EN.md) for existing consumers.
 - The [vertical feed](SHORT_VIDEO_EN.md) uses native Media3 preloading and one independent candidate for System, IJK and Ali. The [offline interface](CACHE_EN.md) separates download from playback.
+- Existing `ProxyCacheManager` screens keep `gsy-proxy-v2`. Independent System, IJK and AliPlayer engines use `gsy-proxy-v3` for default proxy caching. If switching paths, check offline availability with `inspect` and download missing content as needed.
 - [Video effects](EFFECTS_EN.md) use pluggable outputs and media time. [CastRoute](CAST_TEST_PLAYBOOK_EN.md) attaches to a session.
-- AliPlayer 7.20.0-full requires application licensing.
+- AliPlayer moves from 7.5.0-full to 7.20.0-full. Configure a license for the host application.
 - IJK updates `libijkplayer.so` for all three ABIs. Switching SoundTouch modes could stall playback when the first audio samples fell below the AudioTrack startup threshold. The shared manager also preserves the initial audio mode unless explicitly changed. FFmpeg n6.1.7, OpenSSL 3.5.10 and SDL are unchanged from 16.0.0. Check the [native manifest](IJK_FFMPEG6_NATIVE.md#files) for stale binaries in the app package.
 - [Device tests](DEVELOPMENT_EN.md) and the [regression matrix](REGRESSION_17_EN.md) describe validation. Assess release readiness against the actual candidate builds and device results.
 
 ## Released versions
 
+<a id="v16"></a>
 <a id="v1600-2026-12-26"></a>
 
 ### v16.0.0 (2026-12-27)
@@ -91,6 +103,8 @@
 | **3-ABI & RTMP** | Omitting `abiFilters` | `gsyvideoplayer-rtmp` keeps `x86` while `ex_so` ships 3 ABIs; set `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` when using the default bundle |
 
 See [Development & Verification](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT_EN.md) for detailed test coverage and remaining device validation items.
+
+<a id="v15"></a>
 
 ### v15.0.0 (2026-12-16)
 
@@ -543,7 +557,7 @@ String url =  RawResourceDataSource.buildRawResourceUri(R.raw.test).toString();
 ```
 GSYVideoType.setScreenScaleRatio
 ```
-* Add an example of external subtitles [Support for custom external subtitles in exo2 mode](https://github.com/CarGuo/GSYVideoPlayer/tree/master/app/src/main/java/com/example/gsyvideoplayer/exosubtitle)
+* Add an example of external subtitles [Support for custom external subtitles in exo2 mode](https://github.com/CarGuo/GSYVideoPlayer/tree/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/exosubtitle)
 
 
 
@@ -583,7 +597,7 @@ GSYVideoManager
     });
 ```
 * fix #2142
-* Add hard decoding without garbled screen [RecyclerView3Activity](https://github.com/CarGuo/GSYVideoPlayer/blob/master/app/src/main/java/com/example/gsyvideoplayer/RecyclerView3Activity.java)
+* Add hard decoding without garbled screen [RecyclerView3Activity](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/RecyclerView3Activity.java)
 
 
 

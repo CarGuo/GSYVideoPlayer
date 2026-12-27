@@ -45,5 +45,16 @@ jobs:
           distribution: zulu
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/gsy-api
+          key: published-aar-${{ hashFiles('tests/api-baseline.sha256') }}
+      - name: Verify the published 15 and 16 API baselines
+        run: bash tests/fetch-api-baseline.sh "$RUNNER_TEMP/gsy-api"
       - name: Exercise playback and both publication graphs
+        env:
+          GSY_API_BASELINE: ${{ runner.temp }}/gsy-api
+          GSY_LEGACY_GRADLE: gradle
         run: bash tests/verify-release.sh

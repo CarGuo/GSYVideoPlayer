@@ -19,7 +19,7 @@ flowchart LR
 - **MJPEG cameras.** Multipart HTTP uses the `mpjpeg` demuxer. A raw MJPEG stream uses the `mjpeg` demuxer and parser.
 - **Hardware decoding.** IJK integrates Android MediaCodec separately. Availability depends on the device, codec profile and resolution.
 
-### FFmpeg components shared by 16.0.0 and 17.0.0
+### FFmpeg components in 17.0.0
 
 The three ABIs in the [native manifest](IJK_FFMPEG6_NATIVE.md) share the same component configuration. The table covers 34 protocol entries, 25 demuxers, 12 parsers, 22 decoders and 2 encoders. Names come from macros set to `1` in `config_components.h`, omitting the `CONFIG_` prefix and category suffix. For example, `hevc` means H.265. Some protocols are internal to IJK.
 
@@ -56,6 +56,8 @@ The [playlist probe](https://github.com/CarGuo/FFmpeg/blob/7b4aad19e204f16200e23
 In 17.0.0 the shared manager preserves the initial audio mode at preparation unless the caller explicitly requests a change. If a SoundTouch mode change arrives after AudioTrack has accepted real PCM and output is still queued, `libijkplayer.so` continues feeding the current mode until one hardware buffer has played or the queue empties. One playback head tick can still be followed by an underrun. This avoids a stall when the first batch of samples falls below AudioTrack’s startup threshold. Verify `libijkplayer.so` for all three ABIs against the [native manifest](IJK_FFMPEG6_NATIVE.md#files).
 
 ## Configure IJK options
+
+[Option categories](../img/code/option1.jpg) · [Configuration and preparation order](../img/code/option2.jpg)
 
 In the legacy manager, pass options through `VideoOptionModel(category, name, value)` before preparing playback. Use an `IjkMediaPlayer` constant for the category and an integer or string for the value. Copy the existing option list, replace only entries with the same category and name, then call `setOptionModelList` on the appropriate manager to preserve other settings.
 

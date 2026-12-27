@@ -34,6 +34,7 @@ import androidx.media3.exoplayer.source.preload.PreloadManagerListener;
 
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import com.shuyu.gsyvideoplayer.core.DecoderPreference;
+import com.shuyu.gsyvideoplayer.core.VideoDecoderInfo;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
 import com.shuyu.gsyvideoplayer.core.PreloadingEngine;
@@ -55,7 +56,7 @@ import java.util.concurrent.TimeUnit;
  * The limits are Media3 buffering targets. A segment may exceed either target and these
  * settings do not impose a hard cap on HTTP traffic. Only the selected item owns a renderer.
  */
-public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
+public class Media3Engine implements PreloadingEngine, PlaybackMetrics, VideoDecoderInfo {
     private static final int MAX_PRELOAD_MS = 3000;
     private static final int PRELOAD_BUFFER_BYTES = 8 * 1024 * 1024;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -114,6 +115,9 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
         if (preference == null) throw new IllegalArgumentException("Missing preference");
         if (preference == DecoderPreference.DEFAULT) return new Media3Engine(context);
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(context.getApplicationContext())
+            .setExtensionRendererMode(preference == DecoderPreference.PREFER_SOFTWARE
+                ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector((mime, secure, tunneling) -> {
                 MediaCodecSelector selector = preference == DecoderPreference.PREFER_SOFTWARE
@@ -461,18 +465,24 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
             return;
         }
         player.seekTo(entry.startMs);
-        // Seeking to the same position can leave Media3 in READY without a state event.
-        // Cross its playback looper before acknowledging that case to the session.
-        if (entry == current && request == entry.pendingSeek && player.getPlaybackState() == Player.STATE_READY) {
+        // 17.0.0. Repeated seeks can leave Media3 in READY or ENDED without a
+        // transition. Cross the playback looper before acknowledging that case.
+        if (entry == current && request == entry.pendingSeek && settled()) {
             playback.post(() -> main.post(() -> completeSeek(entry, request)));
         }
     }
 
+    private boolean settled() {
+        int state = player.getPlaybackState();
+        return state == Player.STATE_READY || state == Player.STATE_ENDED;
+    }
+
     private void completeSeek(Entry entry, long request) {
-        if (entry != current || request == 0 || request != entry.pendingSeek || !entry.ready
-            || player.getPlaybackState() != Player.STATE_READY) return;
+        if (entry != current || request == 0 || request != entry.pendingSeek || !entry.ready || !settled()) return;
         entry.pendingSeek = 0;
         if (listener != null) listener.onSeekComplete(entry.item);
+        if (entry == current && entry.pendingSeek == 0 && player.getPlaybackState() == Player.STATE_ENDED
+            && listener != null) listener.onEnded(entry.item);
     }
 
     @Override public void setSpeed(float speed) {
@@ -526,14 +536,19 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
         return current != null && current.owner != null && current.owner.hadCached();
     }
 
+    @Override public String getVideoDecoderName() {
+        checkMain();
+        return current == null ? "" : current.decoderName;
+    }
+
     @Override public int getVideoSarNum() {
         checkMain();
-        return current == null ? 1 : current.sarNum;
+        return 1;
     }
 
     @Override public int getVideoSarDen() {
         checkMain();
-        return current == null ? 1 : current.sarDen;
+        return 1;
     }
 
     private final class Entry implements Runnable {
@@ -552,9 +567,9 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
         boolean buffering;
         boolean ready;
         boolean firstFrame;
+        String decoderName = "";
         int width;
         int height;
-        int sarNum = 1, sarDen = 1;
         volatile boolean retired;
         volatile long bytesPerSecond, transferMs;
 
@@ -563,24 +578,6 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
             bytesPerSecond = owner.getTransferBytesPerSecond();
             transferMs = android.os.SystemClock.elapsedRealtime();
             if (!retired) playback.postDelayed(this, 500);
-        }
-
-        void aspectRatio(float ratio) {
-            sarNum = sarDen = 1;
-            if (!(ratio > 0) || ratio == 1f || Float.isInfinite(ratio)) return;
-            // Media3 supplies a float. Recover simple ratios such as 16:15 without
-            // exposing the float's binary mantissa through the existing API.
-            float best = Float.POSITIVE_INFINITY;
-            for (int den = 1; den <= 1024; den++) {
-                int num = Math.round(ratio * den);
-                float error = Math.abs(ratio - (float) num / den);
-                if (num > 0 && error < best) {
-                    sarNum = num;
-                    sarDen = den;
-                    best = error;
-                    if (error < .000001f) break;
-                }
-            }
         }
 
         Entry(PlaybackItem item, int index, long durationMs) {
@@ -627,7 +624,8 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
                 }
                 applySeek(entry, seek);
             } else if (state == Player.STATE_ENDED) {
-                if (listener != null) listener.onEnded(entry.item);
+                if (seek != 0 && entry.ready) completeSeek(entry, seek);
+                else if (listener != null && entry.pendingSeek == 0) listener.onEnded(entry.item);
             } else if (state == Player.STATE_READY) {
                 completeSeek(entry, seek);
             }
@@ -638,14 +636,21 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics {
             if (entry != null && listener != null) listener.onTracksChanged(entry.item);
         }
 
+        @Override public void onVideoDecoderInitialized(EventTime event, String name,
+                                                         long initializedAtMs, long initializationDurationMs) {
+            Entry entry = active(event);
+            if (entry != null) entry.decoderName = name;
+        }
+
         @Override public void onVideoSizeChanged(EventTime event, VideoSize size) {
             Entry entry = active(event);
             if (entry != null) size(entry, size);
         }
 
         private void size(Entry entry, VideoSize size) {
-            if (size.width > 0 && size.height > 0) entry.aspectRatio(size.pixelWidthHeightRatio);
-            int width = size.pixelWidthHeightRatio > 0 && size.pixelWidthHeightRatio != 1f
+            // 17.0.0. Listeners already receive display pixels. Expose unity SAR
+            // through PlaybackMetrics so hosts do not scale a second time.
+            int width = size.pixelWidthHeightRatio > 0 && !Float.isInfinite(size.pixelWidthHeightRatio)
                 ? Math.round(size.width * size.pixelWidthHeightRatio) : size.width;
             if (listener == null || width <= 0 || size.height <= 0
                 || entry.width == width && entry.height == size.height) return;

@@ -51,11 +51,11 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
     }
 
     @Override
-    protected void init(Context context) {
-        super.init(context);
-        mJumpAd = findViewById(R.id.jump_ad);
-        mADTime = (TextView) findViewById(R.id.ad_time);
-        mWidgetContainer = (ViewGroup) findViewById(R.id.widget_container);
+    protected void bindControlViews(View root) {
+        super.bindControlViews(root);
+        mJumpAd = root.findViewById(R.id.jump_ad);
+        mADTime = root.findViewById(R.id.ad_time);
+        mWidgetContainer = root.findViewById(R.id.widget_container);
         if (mJumpAd != null) {
             mJumpAd.setOnClickListener(new OnClickListener() {
                 @Override
@@ -64,7 +64,7 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
                 }
             });
         }
-
+        if (widget != null) changeAdUIState();
     }
 
     @Override
@@ -163,7 +163,7 @@ public class GSYSampleADVideoPlayer extends ListGSYVideoPlayer {
     public void onPrepared() {
         // 17.0.0. A prepared callback can synchronously replace the item or move
         // playback into a fullscreen copy. Only the current binding may reveal skip.
-        if (mCurrentState == CURRENT_STATE_PREPAREING && isCurrentMediaListener()) {
+        if (mCurrentState == CURRENT_STATE_PREPAREING && ownsControlOutput()) {
             isFirstPrepared = true;
             changeAdUIState();
         }

@@ -229,6 +229,8 @@ def run(serial, package, engines, modes):
             key("CENTER")
             selected(0)
             key("DOWN")
+            wait(lambda s: s["episodeFocus"] == "1", "move focus to episode button")
+            shell("input", "dpad", "keyevent", 23)
             selected(1)
             key("UP")
             selected(0)

@@ -104,7 +104,9 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
         isPreparing = true;
         final Object attempt = new Object();
         active = attempt;
-        engine = AliPlaybackEngine.configured(mAppContext, (player, source) -> {
+        // 17.0.0. This bridge accepts provider URIs. Stage grants on the resolver
+        // worker and let this attempt's source lease remove the copy on release.
+        engine = AliPlaybackEngine.configuredWithPickedFiles(mAppContext, (player, source) -> {
             if (traceId != null && !traceId.isEmpty()) player.setTraceId(traceId);
             if (path != null) source.setCacheFilePath(path);
             if (size > 0) source.setOriginSize(size);

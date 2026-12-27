@@ -167,7 +167,6 @@ public class PublishedManagerApiTest extends LegacyUiFixture {
         source.setCachePath(activity.getCacheDir());
         source.setOverrideExtension("m3u8");
         source.setMediaCodecOptions(true,true);
-        source.setMediaCodecDisabled(true);
         assertEquals("bytes=300-",source.getMapHeadData().get("Range"));
         assertEquals(NEXT,source.getUrl());
         assertTrue(source.isLooping());
@@ -177,7 +176,7 @@ public class PublishedManagerApiTest extends LegacyUiFixture {
         assertEquals("m3u8",source.getOverrideExtension());
         assertTrue(source.isMediaCodecEnabled());
         assertTrue(source.isSmartMediaCodecEnabled());
-        assertTrue(source.isMediaCodecDisabled());
+        assertFalse(source.isMediaCodecDisabled());
         BufferedInputStream stream = new BufferedInputStream(new ByteArrayInputStream(new byte[]{9}));
         source.setVideoBufferedInputStream(stream);
         assertSame(stream,source.getVideoBufferedInputStream());

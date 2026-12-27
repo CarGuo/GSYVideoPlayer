@@ -27,7 +27,7 @@ import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
 import com.shuyu.gsyvideoplayer.listener.*;
-import com.shuyu.gsyvideoplayer.media3.Media3Engine;
+import com.shuyu.gsyvideoplayer.GSYVideoManager;
 import com.shuyu.gsyvideoplayer.render.GSYRenderView;
 import com.shuyu.gsyvideoplayer.render.effect.NoEffect;
 import com.shuyu.gsyvideoplayer.render.glrender.GSYVideoGLViewBaseRender;
@@ -58,6 +58,30 @@ public class SessionWidget extends FrameLayout {
     private final TextView inlineTitle;
     private TextView fullTitle;
     private PlayerView expanded;
+    private FullscreenWindow fullscreenWindow;
+    private StandardGSYVideoPlayer standard;
+
+    // 17.0.0. The Activity locates the actual window owner without taking over
+    // the process manager or assuming that the content is a legacy player clone.
+    public static final class FullscreenWindow extends FrameLayout {
+        private final SessionWidget owner;
+        private FullscreenWindow(Activity activity, SessionWidget owner) {
+            super(activity);
+            this.owner = owner;
+            setId(GSYVideoManager.FULLSCREEN_ID);
+        }
+        public boolean exit() {
+            return owner.fullscreenWindow == this && owner.backFromWindowFull();
+        }
+    }
+
+    void setStandardHost(StandardGSYVideoPlayer host) {
+        standard = host;
+        inline.setUseController(false);
+        inline.setShowStatus(false);
+        fullscreen.setVisibility(GONE);
+        inlineTitle.setVisibility(GONE);
+    }
     private ImageButton collapse, fullBack;
     private Window window;
     private boolean restoreStatus, restoreAction, restoreSupportAction, mini;
@@ -83,8 +107,15 @@ public class SessionWidget extends FrameLayout {
     private void observe(PlaybackController target) {
         PlaybackController.Subscription subscription = target.addObserver(s -> changed(target, s));
         // The first state is synchronous. A listener may already have replaced or released it.
-        if (session == target) watch = subscription;
-        else subscription.close();
+        if (session != target) {
+            subscription.close();
+            return;
+        }
+        PlaybackController.Subscription released = target.onRelease(() -> {
+            if (session == target) setController(null);
+        });
+        if (session == target) watch = () -> { subscription.close(); released.close(); };
+        else { subscription.close(); released.close(); }
     }
 
     /** Bind a caller-owned controller. Detaching this widget never disposes the caller's session. */
@@ -107,7 +138,8 @@ public class SessionWidget extends FrameLayout {
         observe(value);
         scheduleProgress();
     }
-    private PlaybackEngine.Factory factory = Media3Engine::new;
+    // 17.0.0. Resolve the configured backend only when the widget owns a new session.
+    private PlaybackEngine.Factory factory = context -> GSYVideoManager.instance().createPlaybackEngine(context);
     // 17.0.0. Observing an external queue must never rewrite the origin of the
     // host's configured request. Its headers and cache options belong to that origin.
     private String configuredUrl, url, title = "", extension, tag = "";
@@ -172,7 +204,9 @@ public class SessionWidget extends FrameLayout {
         if (session == null) play.setEnabled(configuredUrl != null);
     }
 
-    private void startFromHost(boolean thumb) {
+    void startFromHost(boolean thumb) {
+        if (configuredUrl == null) return;
+        if (standard != null && standard.confirmSessionNetwork()) return;
         long source = generation;
         if (callback != null) {
             if (thumb) callback.onClickStartThumb(url, title, callbackOwner);
@@ -228,6 +262,7 @@ public class SessionWidget extends FrameLayout {
             renderOutput = null;
         }
         output = value;
+        getPlayerView().setFitContent(true);
         getPlayerView().setVideoOutput(value);
     }
 
@@ -299,6 +334,7 @@ public class SessionWidget extends FrameLayout {
             config.proxy.setGLRenderMode(mode);
             config.proxy.requestLayout();
         }
+        getPlayerView().setFitContent(false);
         if (active()) getPlayerView().setVideoOutput(config);
     }
 
@@ -355,6 +391,8 @@ public class SessionWidget extends FrameLayout {
         } catch (RuntimeException | LinkageError failure) {
             if (source != generation) return;
             state = CURRENT_STATE_ERROR;
+            if (standard != null) standard.sessionState(state);
+            if (source != generation) return;
             if (stateListener != null) stateListener.onStateChanged(state);
             if (source == generation && callback != null) callback.onPlayError(url, title, callbackOwner, failure);
             return;
@@ -381,6 +419,12 @@ public class SessionWidget extends FrameLayout {
         if (start > 0) c.seekTo(start);
         scheduleProgress();
     }
+    private int videoWidth, videoHeight;
+
+    private boolean current(PlaybackController c, PlaybackController.State s) {
+        return session == c && !c.isReleased() && c.state().selection == s.selection;
+    }
+
     private void changed(PlaybackController c, PlaybackController.State s) {
         if (session != c || c.isReleased()) return;
         if (selection != s.selection) {
@@ -399,8 +443,13 @@ public class SessionWidget extends FrameLayout {
             if (s.error != null || s.ended || s.stopped) subtitles.clear();
             else if (s.ready) subtitles.update(c.getCurrentPosition());
         }
+        if (renderOutput != null && renderOutput.proxy != null && (s.width != videoWidth || s.height != videoHeight)) {
+            videoWidth = s.width;
+            videoHeight = s.height;
+            renderOutput.proxy.requestLayout();
+        }
         int next = s.error != null ? CURRENT_STATE_ERROR : s.ended ? CURRENT_STATE_AUTO_COMPLETE
-            : s.index < 0 ? CURRENT_STATE_NORMAL : !s.ready ? CURRENT_STATE_PREPAREING
+            : s.index < 0 || s.stopped ? CURRENT_STATE_NORMAL : !s.ready ? CURRENT_STATE_PREPAREING
             : !s.requested ? CURRENT_STATE_PAUSE : s.buffering ? CURRENT_STATE_PLAYING_BUFFERING_START
             : CURRENT_STATE_PLAYING;
         int before = state;
@@ -408,12 +457,23 @@ public class SessionWidget extends FrameLayout {
         if (s.firstFrameMs >= 0 && thumbnail != null) thumbnail.setVisibility(GONE);
         if (s.ready && !prepared) {
             prepared = true;
+            if (standard != null) standard.sessionPrepared();
+            if (!current(c, s)) return;
             if (callback != null) callback.onPrepared(url, title, callbackOwner);
         }
-        if (session != c || c.isReleased() || c.state().selection != s.selection || before == next) return;
+        if (!current(c, s) || state != next || before == next) return;
         if (next == CURRENT_STATE_PREPAREING) prepared = false;
+        if (standard != null) {
+            // A playlist or ad can consume completion by synchronously selecting
+            // the next item. A retired selection must not overwrite its controls.
+            if (s.ended) standard.onAutoCompletion();
+            if (!current(c, s) || state != next) return;
+            standard.sessionState(next);
+            if (!current(c, s) || state != next) return;
+            refreshProgress(false);
+        }
         if (stateListener != null) stateListener.onStateChanged(next);
-        if (session != c || c.isReleased() || c.state().selection != s.selection || callback == null) return;
+        if (!current(c, s) || state != next || callback == null) return;
         if (s.error instanceof com.shuyu.gsyvideoplayer.player.ManagerPlaybackEngine.PlayerFailure) {
             com.shuyu.gsyvideoplayer.player.ManagerPlaybackEngine.PlayerFailure failure =
                 (com.shuyu.gsyvideoplayer.player.ManagerPlaybackEngine.PlayerFailure) s.error;
@@ -479,6 +539,7 @@ public class SessionWidget extends FrameLayout {
             compactProgress.setProgress(percent);
             compactProgress.setSecondaryProgress(buffered);
         }
+        if (standard != null) standard.sessionProgress(percent, buffered, p, d);
         if (notifyListener && progress != null) progress.onProgress(percent, buffered, p, d);
     }
     private final Runnable tick = new Runnable() {
@@ -490,7 +551,7 @@ public class SessionWidget extends FrameLayout {
     };
     private void scheduleProgress() {
         removeCallbacks(tick);
-        if (active() && (progress != null || compactProgress != null) && isAttachedToWindow()) postDelayed(tick, 300);
+        if (active() && (progress != null || compactProgress != null || standard != null) && isAttachedToWindow()) postDelayed(tick, 300);
     }
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); scheduleProgress(); }
     @Override protected void onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow(); }
@@ -508,6 +569,11 @@ public class SessionWidget extends FrameLayout {
         if (mini) hideSmallVideo();
         if (expanded != null || source != generation) return this;
         Activity a = activity(context);
+        View previous = a.findViewById(GSYVideoManager.FULLSCREEN_ID);
+        if (previous instanceof FullscreenWindow) ((FullscreenWindow) previous).exit();
+        else if (previous instanceof com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer)
+            ((com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer) previous).release();
+        if (source != generation || a.findViewById(GSYVideoManager.FULLSCREEN_ID) != null) return this;
         window = a.getWindow();
         restoreStatus = statusBar && (window.getAttributes().flags & WindowManager.LayoutParams.FLAG_FULLSCREEN) == 0;
         androidx.appcompat.app.AppCompatActivity host = CommonUtil.getAppCompActivity(a);
@@ -553,6 +619,7 @@ public class SessionWidget extends FrameLayout {
             inline.setVideoOutput(IDLE);
         }
         expanded = new PlayerView(a);
+        expanded.setFitContent(renderOutput == null);
         if (renderOutput == null || active()) expanded.setVideoOutput(output);
         bindPlayButton(expanded);
         styleProgress();
@@ -573,7 +640,23 @@ public class SessionWidget extends FrameLayout {
             expanded.addView(fullBack);
         }
         expanded.addView(collapse);
-        ((ViewGroup) window.getDecorView()).addView(expanded, layout);
+        if (mini) {
+            ((ViewGroup) window.getDecorView()).addView(expanded, layout);
+        } else {
+            fullscreenWindow = new FullscreenWindow(a, this);
+            if (standard == null) {
+                fullscreenWindow.addView(expanded, new LayoutParams(-1, -1));
+            } else {
+                expanded.setUseController(false);
+                expanded.setShowStatus(false);
+                collapse.setVisibility(GONE);
+                fullTitle.setVisibility(GONE);
+                fullBack.setVisibility(GONE);
+                standard.bindSessionWindow(a, fullscreenWindow, expanded);
+            }
+            ViewGroup content = a.findViewById(Window.ID_ANDROID_CONTENT);
+            content.addView(fullscreenWindow, layout);
+        }
         PlayerView target = expanded;
         inline.setController(null);
         if (target != expanded) return;
@@ -615,12 +698,15 @@ public class SessionWidget extends FrameLayout {
         // release this widget or open a new window on foreground loss.
         long source = generation;
         PlayerView previous = expanded;
+        FullscreenWindow outgoing = fullscreenWindow;
+        fullscreenWindow = null;
         expanded = null;
         mini = false;
         collapse = fullBack = null;
         fullTitle = null;
         if (!small) {
             Activity owner = activity(window.getContext());
+            if (standard != null) standard.unbindSessionWindow(owner);
             if (restoreAction && owner.getActionBar() != null) owner.getActionBar().show();
             CommonUtil.showSupportActionBar(owner, restoreSupportAction, restoreStatus);
         }
@@ -630,8 +716,11 @@ public class SessionWidget extends FrameLayout {
         previous.setController(null);
         if (renderOutput != null) renderOutput.release(active());
         if (previous.getParent() instanceof ViewGroup) ((ViewGroup) previous.getParent()).removeView(previous);
+        if (outgoing != null && outgoing.getParent() instanceof ViewGroup)
+            ((ViewGroup) outgoing.getParent()).removeView(outgoing);
         if (source != generation || expanded != null) return;
         applyWindowMute();
+        inline.setFitContent(renderOutput == null);
         if (renderOutput == null || active()) inline.setVideoOutput(output);
         if (expanded == null && active()) inline.setController(session);
         if (source == generation && callback != null) {
@@ -713,7 +802,7 @@ public class SessionWidget extends FrameLayout {
     public void setVideoTitle(String value) {
         title = value == null ? "" : value;
         inlineTitle.setText(title);
-        inlineTitle.setVisibility(title.isEmpty() ? GONE : VISIBLE);
+        inlineTitle.setVisibility(standard != null || title.isEmpty() ? GONE : VISIBLE);
         if (fullTitle != null) {
             fullTitle.setText(title);
             fullTitle.setVisibility(inlineTitle.getVisibility());
@@ -816,6 +905,8 @@ public class SessionWidget extends FrameLayout {
             if (closePrevious) previous.close();
             else if (restoreMute) previous.setMuted(originalMute);
         }
+        if (source == generation && previous != null && standard != null)
+            standard.sessionState(CURRENT_STATE_NORMAL);
         return source == generation;
     }
     public void release() {

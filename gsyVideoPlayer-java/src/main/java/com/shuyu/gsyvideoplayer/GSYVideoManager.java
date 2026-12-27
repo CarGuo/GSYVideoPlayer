@@ -11,6 +11,7 @@ import com.shuyu.gsyvideoplayer.listener.GSYMediaPlayerListener;
 import com.shuyu.gsyvideoplayer.player.IPlayerInitSuccessListener;
 import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoPlayer;
+import com.shuyu.gsyvideoplayer.video.SessionWidget;
 
 import java.lang.ref.WeakReference;
 
@@ -120,7 +121,10 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      */
     @SuppressWarnings("ResourceType")
     public static boolean backFromWindowFull(Context context) {
-        if (!isFullState(CommonUtil.scanForActivity(context))) return false;
+        View full = fullscreenView(CommonUtil.scanForActivity(context));
+        if (full instanceof SessionWidget.FullscreenWindow)
+            return ((SessionWidget.FullscreenWindow) full).exit();
+        if (!(full instanceof GSYVideoPlayer)) return false;
         GSYMediaPlayerListener target = instance().lastListener();
         if (target != null) target.onBackFullscreen();
         return true;
@@ -168,9 +172,14 @@ public class GSYVideoManager extends GSYVideoBaseManager {
      */
     @SuppressWarnings("ResourceType")
     public static boolean isFullState(Activity activity) {
+        View full = fullscreenView(activity);
+        return full instanceof GSYVideoPlayer || full instanceof SessionWidget.FullscreenWindow;
+    }
+
+    private static View fullscreenView(Activity activity) {
         // 17.0.0. An application context or a reused host ID must not consume Back.
         View content = activity == null ? null : activity.findViewById(Window.ID_ANDROID_CONTENT);
-        return content != null && content.findViewById(FULLSCREEN_ID) instanceof GSYVideoPlayer;
+        return content == null ? null : content.findViewById(FULLSCREEN_ID);
     }
 
 }

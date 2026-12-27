@@ -58,6 +58,27 @@ class MediaSupportTest {
         }
     }
 
+    @Test fun simultaneousAndNestedCuesSurviveExpiryAndBackwardSeek() {
+        val captions = CaptionTrack.read("""WEBVTT
+
+00:00:00.000 --> 00:00:06.000
+长句
+
+00:00:00.000 --> 00:00:03.000
+English
+
+00:00:01.000 --> 00:00:02.000
+短句
+
+""".byteInputStream())
+        fun at(ms: Long) = captions.at(ms).map { it.text.toString() }
+        assertEquals(listOf("长句", "English"), at(0))
+        assertEquals(listOf("长句", "English", "短句"), at(1500))
+        assertEquals(listOf("长句"), at(3000))
+        assertTrue(at(6000).isEmpty())
+        assertEquals(listOf("长句", "English"), at(2000))
+    }
+
     @Test fun badOrOversizedSubtitleDoesNotInstallAnEmptyTrack() {
         for (data in listOf(ByteArray(0), "WEBVTT\n\ninvalid\n".toByteArray(), ByteArray(2 * 1024 * 1024 + 1))) {
             assertThrows(IllegalArgumentException::class.java) { CaptionTrack.read(data.inputStream()) }

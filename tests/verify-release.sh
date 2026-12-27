@@ -22,10 +22,19 @@ repo="$PWD/build/verification-maven17"
   verifyCastDependencyIsolation generateMetadataFileForReleasePublication generatePomFileForReleasePublication
 # 17.0.0. Kotlin internal members may have public JVM descriptors. Compare the
 # actual AARs before building consumers when the immutable 15/16 inputs exist.
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  : "${GSY_API_BASELINE:?CI requires both published API baselines}"
+fi
 if [[ -n "${GSY_API_BASELINE:-}" ]]; then
   python3 -B tests/verify-api.py --baseline "$GSY_API_BASELINE" --candidate "$repo" --csv build/api-report.csv
   # 17.0.0. A protected field may still resolve but reject an existing package peer.
   python3 -B tests/verify-field-contract.py --baseline "$GSY_API_BASELINE" --candidate "$repo" --csv build/api-fields.csv
+  ijk=("${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/io.github.carguo/gsyijkjava/1.0.0/*/gsyijkjava-1.0.0.aar)
+  python3 -B tests/verify-command-linkage.py --baseline "$GSY_API_BASELINE" --candidate "$repo" \
+    --ijk-aar "${ijk[0]}" --android-jar "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/platforms/android-36/android.jar"
+fi
+if [[ -n "${GSY_LEGACY_GRADLE:-}" ]]; then
+  "$GSY_LEGACY_GRADLE" "$@" -p tests/kotlin-legacy-host -PgsyConsumerRepository="$repo" :assembleRelease
 fi
 ./gradlew "$@" -PPUBLISH_TARGET=mavenCentral verifyCastDependencyIsolation \
   generateMetadataFileForMavenCentralPublication generatePomFileForMavenCentralPublication
@@ -46,5 +55,6 @@ done
 for engine in system ijk media3 ali; do
   ./gradlew "$@" -PgsyConsumerRepository="$repo" -PsessionBackend="$engine" \
     :session-consumer:assembleRelease :session-consumer:lintRelease
+  python3 -B tests/verify-artifacts.py --standalone "$engine"
 done
 python3 tests/verify-artifacts.py

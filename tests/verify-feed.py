@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """17.0.0. Exercise the installed debug Demo via real gestures and live Surface receipts."""
 import argparse
+from device_pixels import sample_rgb
 import concurrent.futures
 import re
 import subprocess
@@ -57,10 +58,14 @@ def check_phone(serial, package, engine):
     def rendered(d):
         return (d["active"] == "true" and int(d["textureMs"]) >= 0 and int(d["frameMs"]) >= 0)
 
-    def page(n):
+    def page(n, require_warm=True):
         data = wait_for(lambda d: int(d["page"]) == n and rendered(d), f"render page {n}")
-        if data["engine"] != engine or (n > 0 and data["warm"] != "true"):
+        if data["engine"] != engine or (require_warm and n > 0 and data["warm"] != "true"):
             raise RuntimeError(f"{model}: expected prepared item {data}")
+        # Sample the unobstructed center, away from the title, controls and counters.
+        pixels = sample_rgb(base, width * 3 // 8, height * 3 // 8, width // 4, height // 4)
+        if max(pixels) - min(pixels) < 12 or sum(v > 20 for v in pixels) < len(pixels) // 10:
+            raise RuntimeError(f"{model}: no visible video on page {n}")
         print(model, "render", n, "warm", data["warm"], "firstMs", data["frameMs"],
               "textureMs", data["textureMs"], flush=True)
 
@@ -131,12 +136,50 @@ def check_phone(serial, package, engine):
         raise RuntimeError(f"{model}: drift while paused")
     shell("input", "tap", x, y)
     wait_for(lambda d: rendered(d) and int(d["position"]) > int(paused["position"]) + 200, "resume")
-    # An actual held gesture must affect the session only until release.
-    with subprocess.Popen(base + ["shell", "input", "swipe", *map(str, [x, y, x, y, 2400])]) as hold:
-        wait_for(lambda d: d["speed"] == "2.0", "long press", timeout=3)
+    # v17.0.0: the native engine samples its clock periodically. Use multiple
+    # on-device timestamps so neither USB latency nor one stale poll sets the rate.
+    def measure_rate(expected, low, high, window_ms):
+        first = wait_for(lambda d: d["speed"] == expected and rendered(d), "speed " + expected, timeout=3)
+        time.sleep(.35)
+        samples = []
+        previous = None
+        deadline = time.monotonic() + 3.4
+        while time.monotonic() < deadline:
+            d = snapshot()
+            if (not d or d["selection"] != first["selection"] or d["speed"] != expected
+                    or d["seeking"] != "false" or d["buffering"] != "false" or not rendered(d)):
+                raise RuntimeError(f"{model}: interrupted {expected}x playback {d}")
+            position = int(d["position"])
+            if previous is not None and position < previous:
+                raise RuntimeError(f"{model}: unexpected jump {previous} -> {position}")
+            previous = position
+            samples.append((int(d["timeMs"]), position))
+            if samples[-1][0] - samples[0][0] >= window_ms:
+                break
+            time.sleep(.12)
+        if len(samples) < 5 or samples[-1][0] - samples[0][0] < window_ms:
+            raise RuntimeError(f"{model}: insufficient samples {samples}")
+        mean = sum(t for t, _ in samples) / len(samples)
+        slope = sum((t - mean) * p for t, p in samples) / sum((t - mean)**2 for t, _ in samples)
+        if not low <= slope <= high:
+            raise RuntimeError(f"{model}: measured rate {slope:.2f}x for {expected}x {samples}")
+        print(model, "measured rate", expected, round(slope, 2), flush=True)
+
+    # Fit a continuous clock. System MediaPlayer reports the last timestamp
+    # while a loop is seeking back to zero. Account for neither as 2x playback.
+    def continuous_window(remaining_ms):
+        wait_for(lambda d: rendered(d) and d["page"] == "0" and d["speed"] == "1.0"
+                 and int(d["duration"]) - int(d["position"]) >= remaining_ms,
+                 "uninterrupted sample window", timeout=18)
+
+    continuous_window(9000)
+    with subprocess.Popen(base + ["shell", "input", "swipe", *map(str, [x, y, x, y, 4400])]) as hold:
+        measure_rate("2.0", 1.5, 2.5, 2200)
         if hold.wait(timeout=4):
             raise RuntimeError(f"{model}: long press command failed")
-    wait_for(lambda d: d["speed"] == "1.0" and rendered(d), "restore speed")
+    wait_for(lambda d: d["speed"] == "1.0" and rendered(d), "restore speed", timeout=3)
+    continuous_window(3000)
+    measure_rate("1.0", .7, 1.3, 1400)
     for n in range(1, 6):
         wait_for(lambda d: int(d["candidate"]) == n and d["loaded"] == "true", f"preload {n}")
         focus()
@@ -153,6 +196,10 @@ def check_phone(serial, package, engine):
                        and int(d["selection"]) > int(forward["selection"]), "rapid reversal")
     wait_for(lambda d: rendered(d) and d["selection"] == settled["selection"]
              and int(d["position"]) > int(settled["position"]) + 300, "progress after reversal")
+    # A reversal may be cold. It must present video and prepare in the new direction.
+    page(5, require_warm=False)
+    wait_for(lambda d: d["selection"] == settled["selection"] and d["candidate"] == "4"
+             and d["loaded"] == "true", "reverse preload")
     focus()
     shell("input", "keyevent", "KEYCODE_HOME")
     wait_for(lambda d: d["active"] == "false" and d["foreground"] == "false"

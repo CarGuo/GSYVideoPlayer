@@ -1,6 +1,11 @@
 package com.shuyu.gsy.sessioncheck;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.view.PixelCopy;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -30,6 +35,8 @@ public abstract class SessionProbeActivity extends Activity {
     protected String run;
     private String backend;
     private boolean lab, requireWarm;
+    private boolean copying;
+    private long captured = -1;
     private long previousSelection;
     private int seekTarget;
     // 17.0.0 Some devices rate-limit logcat. Keep the current run's bounded, non-sensitive
@@ -37,6 +44,7 @@ public abstract class SessionProbeActivity extends Activity {
     private final StringBuilder receipts = new StringBuilder();
     private String expectedAudio;
     private String cacheUrl;
+    private int secondResource;
     private String scenario;
     private int phase;
     private boolean live;
@@ -65,9 +73,10 @@ public abstract class SessionProbeActivity extends Activity {
         this.scenario = name;
         this.live = live;
         this.lab = lab;
+        this.secondResource = secondResource;
         requireWarm = lab;
         seekTarget = lab ? 6000 : 2000;
-        if ("offline".equals(name)) cacheUrl = url;
+        if ("offline".equals(name) || "cache".equals(name)) cacheUrl = url;
         controller = new PlaybackController.Builder(this, factory).withAudioFocus().build();
         controller.setPrepareTimeoutMs(15000L);
         view.setController(controller);
@@ -146,7 +155,7 @@ public abstract class SessionProbeActivity extends Activity {
         switch (phase) {
             case 0:
                 if (s.ready && s.firstFrameMs >= 0 && s.width > 0 && s.height > 0 && controller.isPlaying()) {
-                    if (lab && (s.index != 0 || s.width <= s.height || !visibleFrame(view, s.selection))) break;
+                    if ((lab && (s.index != 0 || s.width <= s.height)) || !visibleFrame(view, s.selection)) break;
                     if (requireWarm && !s.can(PlaybackController.Command.PRELOAD)) {
                         report("FAIL missing preload command"); return;
                     }
@@ -167,7 +176,7 @@ public abstract class SessionProbeActivity extends Activity {
                     first = s.firstFrameMs;
                     record("FRAME ms=" + first + " tracks=" + (tracks == null ? -1 : tracks.tracks().size())
                         + " size=" + s.width + "x" + s.height);
-                    if (cacheUrl != null) {
+                    if ("offline".equals(scenario)) {
                         controller.setSpeed(1.5f);
                         next(10, pos);
                     } else if ("tracks".equals(scenario)) {
@@ -253,7 +262,7 @@ public abstract class SessionProbeActivity extends Activity {
                     }
                     controller.setSpeed(1.5f);
                     controller.play();
-                    next(lab ? 13 : 4, pos);
+                    next(13, pos);
                 }
                 break;
             case 13:
@@ -262,8 +271,8 @@ public abstract class SessionProbeActivity extends Activity {
                 if (controller.isPlaying() && pos - anchor >= 250 && elapsed >= 300) next(4, pos);
                 break;
             case 4:
-                if (elapsed >= (lab ? 1500 : 750) && controller.isPlaying() && pos - anchor >= 900) {
-                    if (lab) {
+                if (elapsed >= 1500 && controller.isPlaying() && pos - anchor >= 900) {
+                    {
                         if (requireWarm && (!s.preloaded || s.preloadIndex != 1)) break;
                         long delta = pos - anchor;
                         if (s.speed != 1.5f || delta * 10 < elapsed * 12 || delta * 10 > elapsed * 18) {
@@ -273,16 +282,34 @@ public abstract class SessionProbeActivity extends Activity {
                         if (requireWarm) record("PRELOADED index=" + s.preloadIndex);
                     }
                     controller.setSpeed(1f);
+                    if ("cache".equals(scenario)) {
+                        next(14, pos);
+                        break;
+                    }
+                    controller.select(1);
+                    next(5, 0);
+                }
+                break;
+            case 14:
+                if (s.ended) {
+                    controller.setItems(Arrays.asList(cached("A", true), new PlaybackItem("second", local(secondResource))));
+                    controller.play();
+                    next(15, pos);
+                }
+                break;
+            case 15:
+                if (s.ready && controller.isPlaying() && pos > 500 && visibleFrame(view, s.selection)) {
+                    record("CACHE offline replay");
                     controller.select(1);
                     next(5, 0);
                 }
                 break;
             case 5:
                 if (s.index == 1 && s.ready && s.firstFrameMs >= 0 && controller.isPlaying() && pos > 300) {
+                    if (!visibleFrame(view, s.selection)) break;
                     if (lab) {
                         if (s.selection <= previousSelection || s.width <= 0 || s.height <= s.width) break;
                         if (s.warmSelection != requireWarm) { report("FAIL preload handoff"); return; }
-                        if (!visibleFrame(view, s.selection)) break;
                         previousSelection = s.selection;
                     }
                     record("SWITCH ms=" + s.firstFrameMs + " warm=" + s.warmSelection);
@@ -302,9 +329,9 @@ public abstract class SessionProbeActivity extends Activity {
                 break;
             case 7:
                 if (s.ready && s.active && s.firstFrameMs >= 0 && controller.isPlaying() && pos > 350) {
+                    if (!visibleFrame(view, s.selection)) break;
                     if (lab) {
                         if (s.index != 1 || s.selection <= previousSelection || s.width <= 0 || s.height <= s.width) break;
-                        if (!visibleFrame(view, s.selection)) break;
                         record("REPLAY index=" + s.index + " position=" + pos);
                     }
                     report("PASS transitions=" + transitions + " first=" + first);
@@ -334,8 +361,51 @@ public abstract class SessionProbeActivity extends Activity {
 
     protected void onProbeClosed() {}
 
-    /** A lab can independently verify pixels on each new output before accepting a frame. */
-    protected boolean visibleFrame(PlayerView view, long selection) { return true; }
+    private static SurfaceView output(View root) {
+        if (root instanceof SurfaceView) return (SurfaceView) root;
+        if (root instanceof ViewGroup) {
+            ViewGroup children = (ViewGroup) root;
+            for (int i = 0; i < children.getChildCount(); i++) {
+                SurfaceView result = output(children.getChildAt(i));
+                if (result != null) return result;
+            }
+        }
+        return null;
+    }
+
+    private boolean visibleFrame(PlayerView view, long selection) {
+        if (android.os.Build.VERSION.SDK_INT < 24) {
+            report("FAIL PixelCopy requires API 24");
+            return false;
+        }
+        if (selection == captured) return true;
+        if (copying) return false;
+        SurfaceView surface = output(view);
+        if (surface == null || !surface.isShown() || !surface.getHolder().getSurface().isValid()) return false;
+        // Sample the video plane directly. A screenshot could pass on the controls or spinner alone.
+        Bitmap sample = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+        copying = true;
+        try {
+            PixelCopy.request(surface, sample, result -> {
+                copying = false;
+                try {
+                    if (isDestroyed() || result != PixelCopy.SUCCESS) return;
+                    int[] pixels = new int[256];
+                    sample.getPixels(pixels, 0, 16, 0, 0, 16, 16);
+                    int lit = 0;
+                    for (int pixel : pixels) if ((pixel & 0xffffff) != 0) lit++;
+                    if (lit >= 16) {
+                        captured = selection;
+                        record("PIXELS selection=" + selection + " nonBlack=" + lit);
+                    }
+                } finally { sample.recycle(); }
+            }, main);
+        } catch (IllegalArgumentException invalidatedSurface) {
+            copying = false;
+            sample.recycle();
+        }
+        return false;
+    }
 
     @Override protected void onDestroy() { shutdown(); super.onDestroy(); }
 }

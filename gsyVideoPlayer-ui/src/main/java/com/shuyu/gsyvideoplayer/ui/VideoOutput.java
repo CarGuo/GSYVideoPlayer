@@ -15,6 +15,12 @@ public interface VideoOutput {
     interface Callback {
         void available(Surface surface);
         void destroyed(Surface surface);
+
+        /** 17.0.0. Managed outputs release the producer only after the decoder is done. */
+        default void destroyed(Surface surface, Runnable onDetached) {
+            destroyed(surface);
+            onDetached.run();
+        }
     }
 
     View create(Context context, Callback callback);

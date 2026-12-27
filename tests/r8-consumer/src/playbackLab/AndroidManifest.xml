@@ -12,5 +12,6 @@
         <activity android:name="com.shuyu.gsy.fulltest.RenderLabActivity" android:exported="true" android:permission="android.permission.DUMP" />
         <activity android:name="com.shuyu.gsy.fulltest.SessionLabActivity" android:exported="true" android:permission="android.permission.DUMP" />
         <activity android:name="com.shuyu.gsy.fulltest.LabActivity$Cover" android:exported="false" />
+        <activity android:name="com.shuyu.gsy.fulltest.AudioOutputActivity" android:exported="true" android:permission="android.permission.DUMP" />
     </application>
 </manifest>

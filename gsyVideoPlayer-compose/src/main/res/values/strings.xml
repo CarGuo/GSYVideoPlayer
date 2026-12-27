@@ -5,4 +5,6 @@
     <string name="gsy_compose_loading">Buffering</string>
     <string name="gsy_compose_seek">Playback position</string>
     <string name="gsy_compose_position">%1$s of %2$s</string>
+    <string name="gsy_compose_fullscreen">Fullscreen</string>
+    <string name="gsy_compose_exit_fullscreen">Exit fullscreen</string>
 </resources>

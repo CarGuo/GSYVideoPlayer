@@ -65,6 +65,127 @@ public class PlaybackControllerTest {
         engine.events.onFirstFrame(engine.playing);
     }
 
+    @Test public void headlessAudioStillHonoursForegroundFocusPauseAndOutputPolicy() {
+        queue.setSurface(null);
+        queue.setSurfaceRequired(false);
+        queue.select(0);
+        assertTrue(engine.play);
+        engine.events.onReady(a);
+        engine.events.onAudioReady(a);
+        queue.setSurface(surface);
+        queue.detachSurface(surface);
+        assertTrue(engine.play);
+        queue.setAudioFocus(false);
+        assertFalse(engine.play);
+        queue.setForeground(false);
+        queue.setAudioFocus(true);
+        assertFalse(engine.play);
+        queue.setForeground(true);
+        assertTrue(engine.play);
+        queue.setSurfaceRequired(true);
+        assertFalse(engine.play);
+        queue.pause();
+        queue.setSurfaceRequired(false);
+        assertFalse(engine.play);
+    }
+
+    @Test public void foregroundOwnersAreIndependentEvenWhenEqualAndRemovedInReverseOrder() {
+        Object page = new String("host"), dialog = new String("host");
+        queue.setForeground(false);
+        queue.setForeground(page, true);
+        start(0);
+        queue.setForeground(dialog, true);
+        queue.setForeground(dialog, false);
+        queue.setForeground(dialog, false);
+        assertTrue(engine.play);
+        queue.setForeground(page, false);
+        assertFalse(engine.play);
+    }
+
+    @Test public void releaseSnapshotHasNoCommandsAndDoesNotReenterOrdinaryObservers() {
+        start(0);
+        List<PlaybackController.State> snapshots = new ArrayList<>();
+        queue.addObserver(state -> assertSame(a, queue.getCurrentItem()));
+        queue.onRelease(() -> fail("retired subscription")).close();
+        queue.onRelease(() -> snapshots.add(queue.stateOrReleased()));
+        queue.close();
+        queue.close();
+        assertEquals(1, snapshots.size());
+        assertTrue(snapshots.get(0).stopped);
+        assertEquals(-1, snapshots.get(0).index);
+        assertEquals(0, snapshots.get(0).itemCount);
+        assertTrue(snapshots.get(0).availableCommands.isEmpty());
+        assertThrows(IllegalStateException.class, queue::state);
+        queue.onRelease(() -> snapshots.add(queue.stateOrReleased()));
+        assertEquals(2, snapshots.size());
+    }
+
+    @Test public void seekTimeoutSettlesPausedPlaybackAndDoesNotAffectTheNextAttempt() {
+        queue.setPrepareTimeoutMs(100);
+        start(0);
+        queue.pause();
+        queue.seekTo(210);
+        assertTrue(queue.state().seeking);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(110));
+        assertFalse(queue.state().seeking);
+        assertTrue(queue.state().seekError instanceof java.util.concurrent.TimeoutException);
+        assertNull(queue.state().error);
+        assertFalse(engine.play);
+        queue.seekTo(330);
+        engine.events.onSeekComplete(a);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(Duration.ofMillis(110));
+        assertFalse(queue.state().seeking);
+        assertNull(queue.state().seekError);
+        assertEquals(330, engine.position);
+    }
+
+    @Test public void liveSeekIsRejectedBeforeAndAfterReadyWithoutTouchingTheDriver() {
+        PlaybackItem live = new PlaybackItem.Builder("live", "https://example.invalid/live").live(true).build();
+        queue.setMediaItem(live);
+        queue.seekTo(200);
+        assertEquals(0, engine.position);
+        assertFalse(queue.state().seeking);
+        engine.events.onReady(live);
+        queue.seekTo(400);
+        assertEquals(0, engine.position);
+        assertFalse(queue.state().can(SEEK));
+        assertTrue(queue.state().seekError instanceof UnsupportedOperationException);
+        assertTrue(engine.play);
+    }
+
+    @Test public void lateTextureFrameRestartsPreloadOnlyForItsReadySelectionAndOutput() {
+        queue.setPreloadDurationMs(1200);
+        queue.select(0);
+        long previous = queue.state().selection;
+        queue.select(1);
+        long current = queue.state().selection;
+        queue.reportPresentedFrame(current, surface);
+        engine.events.onReady(b);
+        queue.reportPresentedFrame(previous, surface);
+        assertNull(engine.next);
+        Surface other = new Surface(texture);
+        try {
+            queue.reportPresentedFrame(current, other);
+            assertEquals(-1, queue.state().firstFrameMs);
+            queue.setSurface(null);
+            queue.reportPresentedFrame(current, surface);
+            queue.setSurface(other);
+            queue.reportPresentedFrame(current, surface);
+            assertNull(engine.next);
+            queue.reportPresentedFrame(current, other);
+            long first = queue.state().firstFrameMs;
+            assertTrue(first >= 0);
+            assertSame(c, engine.next);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(20));
+            engine.events.onFirstFrame(b);
+            assertEquals(first, queue.state().firstFrameMs);
+            queue.close();
+            queue.reportPresentedFrame(current, other);
+        } finally {
+            other.release();
+        }
+    }
+
     @Test public void onlyARealFirstFrameAndReadyAllowPreloadingAndSelectionTakesItBeforeCancellation() {
         queue.setPreloadDurationMs(1200);
         long start = SystemClock.elapsedRealtime();
@@ -622,6 +743,24 @@ public class PlaybackControllerTest {
     private static void focus(AudioManager.OnAudioFocusChangeListener listener, int change) {
         listener.onAudioFocusChange(change);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    }
+
+    @Test public void transientFocusGainsResumeOnlyRequestedPlayback() {
+        Application app = RuntimeEnvironment.getApplication();
+        AudioManager audio = (AudioManager) app.getSystemService(Application.AUDIO_SERVICE);
+        new AudioFocusBinding(app, queue);
+        start(0);
+        AudioManager.OnAudioFocusChangeListener listener = Shadows.shadowOf(audio).getLastAudioFocusRequest().listener;
+        for (int grant : new int[]{AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE}) {
+            focus(listener, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT);
+            assertFalse(engine.play);
+            focus(listener, grant);
+            assertTrue(engine.play);
+        }
+        queue.pause();
+        focus(listener, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT);
+        assertFalse(engine.play);
     }
 
     @Test public void duckPolicyUsesOneGrantAndRestoresTheMostRecentStereoVolume() {

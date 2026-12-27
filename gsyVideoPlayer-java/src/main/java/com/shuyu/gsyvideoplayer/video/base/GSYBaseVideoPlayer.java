@@ -772,6 +772,10 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
 
         final ViewGroup vp = getViewGroup();
         View previous = vp.findViewById(getFullId());
+        if (previous instanceof SessionWidget.FullscreenWindow) {
+            ((SessionWidget.FullscreenWindow) previous).exit();
+            if (vp.findViewById(getFullId()) != null) return null;
+        }
         if (previous instanceof GSYBaseVideoPlayer) {
             GSYBaseVideoPlayer old = (GSYBaseVideoPlayer) previous;
             if (fullscreenWindow != null && old == fullscreenWindow.clone) return old;
@@ -1146,7 +1150,7 @@ public abstract class GSYBaseVideoPlayer extends GSYVideoControlView {
 
         final View full = vp.findViewById(getFullId());
         GSYVideoPlayer gsyVideoPlayer = null;
-        if (full != null) {
+        if (full instanceof GSYVideoPlayer) {
             gsyVideoPlayer = (GSYVideoPlayer) full;
         }
         return gsyVideoPlayer;

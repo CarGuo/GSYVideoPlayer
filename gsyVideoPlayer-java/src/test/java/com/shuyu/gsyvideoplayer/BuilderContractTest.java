@@ -162,6 +162,7 @@ public class BuilderContractTest {
     }
 
     @Test public void coverToggleAndCustomProgressFollowTheVisibleSession() {
+        WidgetSessionTest.connect(activity, android.net.ConnectivityManager.TYPE_WIFI);
         Display host = new Display(activity);
         row.addView(host);
         host.setEngineFactory(context -> createDecoder());
@@ -251,6 +252,42 @@ public class BuilderContractTest {
         assertEquals(1, decoder.releases);
         assertSame(row, sibling.getParent());
         assertNull(host.getParent());
+    }
+
+    @Test public void listCanReuseScopedHeadersWithoutExposingThemToOtherOrigins() {
+        ListVideoUtil list = new ListVideoUtil(activity);
+        list.getGsyVideoPlayer().setEngineFactory(context -> createDecoder());
+        list.setPlayPositionAndTag(4, "library");
+        list.addVideoPlayer(4, new View(activity), "library", row, new View(activity));
+        list.setNeedShowWifiTip(false);
+        Map<String, String> supplied = new HashMap<>();
+        supplied.put("X-Fixture", "shared");
+        list.setListHeadersForOrigin(URL, supplied);
+        supplied.clear();
+        int index = 0;
+        try {
+            for (String url : new String[] {URL, "https://A.EXAMPLE:443/second"}) {
+                list.startPlay(url);
+                assertEquals("shared", decoders.get(index++).item.headers.get("X-Fixture"));
+            }
+            for (String url : new String[] {NEXT, "http://a.example/third", "https://a.example:8443/third"}) {
+                list.startPlay(url);
+                assertTrue(decoders.get(index++).item.headers.isEmpty());
+            }
+            list.setMapHeadData(java.util.Collections.singletonMap("X-Fixture", "once"));
+            list.startPlay(URL);
+            assertEquals("once", decoders.get(index++).item.headers.get("X-Fixture"));
+            list.setMapHeadData(null);
+            list.startPlay("https://a.example/second");
+            assertTrue(decoders.get(index++).item.headers.isEmpty());
+            list.startPlay(URL);
+            assertEquals("shared", decoders.get(index++).item.headers.get("X-Fixture"));
+            list.setListHeadersForOrigin(URL, null);
+            list.startPlay("https://a.example/second");
+            assertTrue(decoders.get(index).item.headers.isEmpty());
+            assertThrows(IllegalArgumentException.class, () -> list.setListHeadersForOrigin(
+                "https://a.example@b.example/third", supplied));
+        } finally { list.releaseVideoPlayer(); }
     }
 
     @Test public void listUsesConfiguredOutputClearsOneShotHeadersAndReleasesOnlyItsOwnRow() {

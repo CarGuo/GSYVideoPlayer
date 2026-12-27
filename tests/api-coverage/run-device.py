@@ -53,7 +53,7 @@ def run(args):
         for line in logs(process, 'GSYMethod').splitlines():
             if 'GSYMethod: ' in line:
                 item = line.split('GSYMethod: ', 1)[1]
-                if not re.fullmatch(r'[EIR]\t[\w/$]+\t[^\t]+\t\([^\t]*\).+', item):
+                if not re.fullmatch(r'[NIR]\t[\w/$]+\t[^\t]+\t\([^\t]*\).+', item):
                     raise ValueError('Invalid method event')
                 events.add(item)
 

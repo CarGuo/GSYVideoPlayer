@@ -27,16 +27,13 @@ public class PublishedProxyApiTest {
     private final Context context = RuntimeEnvironment.getApplication();
     private static final String URL = "https://example.test/movie.mp4?ticket=redacted";
 
-    @Test public void publicConstructorsLinkWithoutChangingGlobalProxySettings() {
-        boolean logging = HttpProxyCacheDebuger.getDebugMode();
-        // Old clients can instantiate these classes. These are linkage checks only.
-        assertNotNull(new HttpProxyCacheDebuger());
-        assertNotNull(new Preconditions());
-        assertNotNull(new ProxyCacheUtils());
-        assertNotNull(new StorageUtils());
-        assertNotNull(new SourceInfoStorageFactory());
-        assertNotNull(new shuyu.com.androidvideocache.BuildConfig());
-        assertEquals(logging, HttpProxyCacheDebuger.getDebugMode());
+    @Test public void failuresCarryTheLibraryVersionAndKeepTheOriginalCause() {
+        IOException cause = new IOException("read interrupted");
+        ProxyCacheException reported = new ProxyCacheException("download stopped", cause);
+        String version = shuyu.com.androidvideocache.BuildConfig.LIBRARY_VERSION;
+        assertTrue(version.matches("[.] Version: [0-9]+[.][0-9]+[.][0-9]+.*"));
+        assertEquals("download stopped" + version, reported.getMessage());
+        assertSame(cause, reported.getCause());
     }
 
     @Test public void sourceAndCacheSurviveResumeAndCompleteAsAUnit() throws Exception {

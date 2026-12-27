@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -14,8 +14,10 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.ui.platform.LocalContext
+import com.shuyu.gsyvideoplayer.ui.compose.PlaybackSlider
+import com.shuyu.gsyvideoplayer.utils.CommonUtil
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +29,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -40,11 +41,21 @@ fun GSYComposePlayer(
     modifier: Modifier = Modifier,
     showDefaultControls: Boolean = true,
 ) {
+    GSYComposePlayer(controller, modifier) {
+        if (showDefaultControls) GSYDefaultControls(controller, Modifier.matchParentSize())
+    }
+}
+
+/** The controls slot follows the active output through inline and fullscreen transitions. */
+@Composable
+fun GSYComposePlayer(
+    controller: GSYPlayerController,
+    modifier: Modifier = Modifier,
+    controls: @Composable BoxScope.() -> Unit,
+) {
     Box(modifier) {
-        GSYPlayerSurface(controller, Modifier.matchParentSize())
-        if (showDefaultControls) {
-            GSYDefaultControls(controller, Modifier.matchParentSize())
-        }
+        GSYPlayerSurface(controller, Modifier.matchParentSize(), controls)
+        if (!controller.isFullscreen) controls()
     }
 }
 
@@ -130,17 +141,9 @@ fun GSYDefaultControls(
                 val progress: Float = dragging ?: livedProgress
                 val bufferProgress: Float = (snap.bufferPercent / 100f).coerceIn(0f, 1f)
 
-                LinearProgressIndicator(
-                    progress = { bufferProgress },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .clearAndSetSemantics { }
-                        .height(2.dp)
-                        .fillMaxWidth(),
-                    color = Color(0x66FFFFFF),
-                    trackColor = Color.Transparent,
-                )
-                Slider(
+                PlaybackSlider(
+                    buffered = bufferProgress,
+                    dragging = dragging != null,
                     modifier = Modifier.semantics {
                         contentDescription = seekLabel
                         stateDescription = seekStatus
@@ -161,10 +164,19 @@ fun GSYDefaultControls(
                             controller.seekFromControls(target)
                         }
                     },
-                    valueRange = 0f..1f,
                 )
             }
             Text(durationText, color = Color.White)
+            val activity = CommonUtil.scanForActivity(LocalContext.current)
+            if (!controller.isFullscreen && activity != null) {
+                IconButton(
+                    onClick = { controller.enterFullscreen(activity) },
+                    enabled = !snap.isLocked,
+                ) {
+                    Icon(Icons.Filled.Fullscreen, stringResource(R.string.gsy_compose_fullscreen),
+                        tint = Color.White)
+                }
+            }
         }
     }
 }

@@ -71,6 +71,8 @@ abstract class SessionDemoActivity : AppCompatActivity() {
     protected abstract fun bind(session: PlaybackController)
     protected abstract fun unbind()
 
+    protected fun engineName(): String = engine.name
+
     protected fun engineLabel(): String =
         getString(R.string.demo_action_label, getString(R.string.demo_engine_picker), getString(engine.title))
 
@@ -94,7 +96,7 @@ abstract class SessionDemoActivity : AppCompatActivity() {
         closeSession()
         engine = next
         if (useWeb) sample = Sample.MP4
-        openSession(position, previous.muted, next != Engine.ALI && previous.requested && !previous.ended)
+        openSession(position, previous.muted, previous.requested && !previous.ended)
     }
 
     protected fun chooseEngine() {

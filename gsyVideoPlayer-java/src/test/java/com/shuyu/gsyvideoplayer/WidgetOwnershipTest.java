@@ -243,7 +243,11 @@ public class WidgetOwnershipTest {
         grant.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN);
         Shadows.shadowOf(Looper.getMainLooper()).idle();
         assertEquals(1f, engines.get(0).gain, .0001f);
-        try (PlaybackController external = new PlaybackController(new ManagerSessionTest.Decoder())) {
+        // Foreground focus callbacks are asynchronous. Finish preparation
+        // before draining the main queue so the loading animation can stop.
+        ManagerSessionTest.Decoder borrowed = new ManagerSessionTest.Decoder();
+        borrowed.synchronous = true;
+        try (PlaybackController external = new PlaybackController(borrowed)) {
             AudioFocusBinding externalFocus = new AudioFocusBinding(activity, external);
             player.setController(external);
             external.setForeground(true);
@@ -439,6 +443,7 @@ public class WidgetOwnershipTest {
     }
 
     @Test public void idleClickCallbackCanReplaceTheSourceWithoutStartingIt() {
+        WidgetSessionTest.connect(activity, android.net.ConnectivityManager.TYPE_WIFI);
         player.setVideoAllCallBack(new GSYSampleCallBack() {
             @Override public void onClickStartIcon(String url, Object... args) {
                 assertTrue(player.setUp(SECOND, false, "next"));

@@ -6,6 +6,7 @@ apply from: "$rootDir/gradle/maven-central-publish.gradle"
 android {
     namespace = 'com.shuyu.gsyvideoplayer.ui.compose'
     enableKotlin = true
+    testOptions.unitTests.includeAndroidResources = true
     buildFeatures.compose = true
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -22,6 +23,8 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile).configureEach
 }
 
 dependencies {
+    testImplementation rootProject.ext.testDependencies.robolectric
+    testImplementation rootProject.ext.composeDependencies.activityCompose
     api project(":gsyVideoPlayer-core")
     api project(":gsyVideoPlayer-ui")
     api "org.jetbrains.kotlin:kotlin-stdlib:2.0.21"

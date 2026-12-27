@@ -22,7 +22,7 @@ flowchart TD
     M --> P[IPlayerManager]
 ```
 
-1. 页面持有控制器，View 或 Compose 负责画面和输入。只有当前可见的输出拥有播放权。回收一个列表项时，仅归还该项的输出。
+1. 页面持有控制器，View 或 Compose 负责画面和输入。前台宿主与视频输出分别登记。回收一个列表项时，仅归还该项的输出。
 2. `core` 管理队列、选择序号、音频焦点、错误、超时、前后台与可用命令。引擎由 `PlaybackEngine.Factory` 在创建会话时提供。
 3. System、IJK、Ali 通过 `NativePlaybackEngine` 对接各自的异步驱动。Media3 实现 `PreloadingEngine`，直接管理自己的媒体源。更换引擎无需修改控制器和控件。
 4. 广告复用媒体选择和进度，投屏通过 `CastRoute` 安装到会话，弹幕读取播放时钟，GL 只负责纹理输出。
@@ -71,3 +71,15 @@ flowchart TD
 ```
 
 [查看扩展约定](EXTENSIONS.md) · [缓存分流](CACHE.md) · [竖滑准备时序](SHORT_VIDEO.md)
+
+## 从 16 的管理器到 17 的控制器
+
+| 关注点 | 16 | 17 |
+| --- | --- | --- |
+| 请求与状态 | 共享管理器保存播放请求、监听器和窗口状态 | `PlaybackController` 持有队列、播放意图、焦点和选择序号。标准控件和独立 UI 各自绑定会话 |
+| 播放内核 | `IPlayerManager` 适配播放器接口 | 新内核实现 `PlaybackEngine`。原有插件通过 `ManagerPlaybackEngine` 进入同一控制层 |
+| 并行播放 | 依赖管理器的实例和监听器归属 | 每路独立控制器。前台按宿主登记，最后一个宿主离开才撤销前台 |
+| 缓存与预加载 | 通过管理器配置边播边存 | [预加载](SHORT_VIDEO.md)、流式缓存和[持久下载](CACHE.md)分别管理。可复用既有缓存插件 |
+| 扩展 | 常在控件子类和管理器中加入业务逻辑 | [能力查询与扩展](EXTENSIONS.md)负责选轨、投屏等可选行为，画面交给 `VideoOutput` |
+
+视频页面默认等待有效输出。纯音频或需要在输出暂时销毁后继续播放的独立会话，可在选源前调用 `session.setSurfaceRequired(false)`。仍要满足前台与音频焦点条件。自管 GL 输出在 `detachSurface(surface, onDetached)` 回执后释放资源，异步内核负责实现 `whenOutputDetached`。

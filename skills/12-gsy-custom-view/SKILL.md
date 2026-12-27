@@ -1,116 +1,58 @@
 ---
 name: gsy-custom-view
-description: 自定义播放器 UI（继承 StandardGSYVideoPlayer）与自定义控制层：换 seekbar、加弹幕层、加清晰度切换、加投屏按钮等。
-when_to_use: SDK 默认 UI 不符合需求；需要在标准控制层上加自定义控件；需要多状态视图（loading/error/paywall）。
+description: 用 PlayerView 覆盖层、标准控件子类或 Compose 控件插槽实现播放器 UI，确保全屏和复用后事件仍指向当前会话。
+when_to_use: 需要定制播放按钮、控制栏、弹幕、清晰度入口、加载与错误页面。
 inputs:
   - name: layout_id
     description: 自定义 XML 布局资源 id
     required: true
 outputs:
-  - 一个继承 GSYBaseVideoPlayer 子类的自定义播放器组件。
+  - 自定义控件、可选能力与行内和全屏的交互检查。
 references:
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/NormalGSYVideoPlayer.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYBaseVideoPlayer.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/video/SampleCoverVideo.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/video/SampleControlVideo.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/video/LandLayoutVideo.java
+  - file: doc/COMPOSE_USE.md
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/DanmakuView.java
+  - file: gsyVideoPlayer-java/src/main/res/layout/video_layout_standard.xml
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYSampleADVideoPlayer.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoControlView.java
+  - file: gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/WidgetSessionTest.java
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/effects/EffectsActivity.kt
 ---
 
-# gsy-custom-view
+# 自定义播放控件和覆盖层
 
-## 继承层次
+## 优先选择最小改动的入口
 
-```text
-FrameLayout
-└── GSYTextureRenderView（渲染管理）
-    └── GSYVideoView（播放状态与生命周期）
-        └── GSYVideoControlView（控制条与触摸手势）
-            └── GSYBaseVideoPlayer（全屏与小窗切换）
-                └── GSYVideoPlayer（接入默认 GSYVideoManager）
-                    └── StandardGSYVideoPlayer（默认 UI）
-                        └── NormalGSYVideoPlayer（替换布局和播放按钮样式）
-```
+| 场景 | 入口 |
+| --- | --- |
+| 在画面上方显示评论、字幕 | [PlayerView](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java) 的 `getOverlayContainer()` |
+| 现有控制条换样式 | [GSYVideoOptionBuilder](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java) 的进度条、封面、锁屏和全屏选项 |
+| 新设计独立控制栏 | `setUseController(false)`，再按会话状态绘制控件。自行提供加载和错误提示时用 `setShowStatus(false)` |
+| 保留旧 XML、手势或自定义按钮 | 继承 [StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) 或 [NormalGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/NormalGSYVideoPlayer.java) |
+| Compose | [原生界面和全屏插槽](../../doc/COMPOSE_USE.md) |
 
-自定义组件通常继承 [StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) 或 [NormalGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/NormalGSYVideoPlayer.java)。
-
-## 必须实现的三件事
-
-### 1) 自定义布局 & id
-
-覆写：
-```java
-@Override public int getLayoutId() { return R.layout.my_video_player; }
-```
-布局里必须包含（id 不能改）：
-- `@id/surface_container` —— 放渲染 View（FrameLayout）
-- 需要用到的默认控件（如 `@id/start`、`@id/progress`、`@id/current`、`@id/total`、`@id/bottom_progressbar`、`@id/thumb`、`@id/small_close`、`@id/back`、`@id/fullscreen`、`@id/loading`）—— 缺哪个哪个功能失效，编译不报错。
-
-### 2) 覆写全屏 & 小屏组件类
-
-关键：`getConstructor(Context, Boolean)` 是 SDK 内部反射拷贝出的全屏实例。**必须提供两个构造器**：
+## 用状态驱动控件
 
 ```java
-public MyVideoPlayer(Context c) { super(c); }
-public MyVideoPlayer(Context c, Boolean fullFlag) { super(c, fullFlag); }
-public MyVideoPlayer(Context c, AttributeSet a) { super(c, a); }
+PlaybackController.Subscription changes = session.addObserver(state -> {
+    seek.setEnabled(state.can(PlaybackController.Command.SEEK));
+    pause.setEnabled(state.can(PlaybackController.Command.PAUSE));
+});
+pause.setOnClickListener(v -> {
+    if (!session.isReleased()) session.pause();
+});
 ```
 
-R8 侧已在 [consumer-rules.pro](../../gsyVideoPlayer-java/consumer-rules.pro) 保留：
-```
--keepclassmembers,allowoptimization class * extends com.shuyu.gsyvideoplayer.video.base.GSYBaseVideoPlayer {
-    public <init>(android.content.Context);
-    public <init>(android.content.Context, java.lang.Boolean);
-}
-```
+离开界面时调用 `changes.close()`，清理输入事件。若借用的控制器可能先关闭，通过 `session.onRelease(...)` 清理仍需显示的页面，关闭时不能再读 `state()`。弹幕用 [DanmakuView](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/DanmakuView.java) 的 `setController` 和 `setTimeline`，时间线在后台排序。选轨按钮先检查 `TrackSelection`。错误页要区分媒体错误与当前无法执行的操作。
 
-### 3) 覆写 `showSmallVideo() / hideSmallVideo()`（如需要小窗）以及 `startWindowFullscreen()`（如要全屏样式差异）
+## 保留标准控件
 
-## 常用重写点
+1. 重写 `getLayoutId()` 并参考 [标准布局](../../gsyVideoPlayer-java/src/main/res/layout/video_layout_standard.xml) 的资源 ID。保留 `surface_container`、`start`、`progress`、`fullscreen`、`back`、`layout_top` 和 `layout_bottom`。删除控件后，所有依赖它的重写点都要处理空值。
+2. 保留应用实际使用的公开构造函数。经典全屏副本会查找 `(Context, Boolean)` 或 `(Context)`，XML 构造使用 `(Context, AttributeSet)`。自定义字段按需通过 `cloneParams` 转交并调用父类实现。
+3. 独立会话的标准布局随窗口重新绑定。重写 `bindControlViews(View root)` 时使用当前 `root` 查找自定义按钮并调用父类实现。该方法可能在构造阶段执行，不要依赖稍后初始化的字段。参考 [GSYSampleADVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/GSYSampleADVideoPlayer.java)。
+4. `changeUiToPlayingShow`、`changeUiToPauseShow`、`changeUiToError` 等只更新显示。手势处理尊重锁屏、取消和可定位性。接口细节见 [GSYVideoControlView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoControlView.java)。
 
-| 方法 | 作用 |
-|---|---|
-| `changeUiToNormal()` / `changeUiToPreparingShow()` / `changeUiToPlayingShow()` / `changeUiToPauseShow()` / `changeUiToCompleteShow()` / `changeUiToError()` / `changeUiToPlayingBufferingShow()` | 不同状态下的 UI 切换钩子 |
-| `onClickUiToggle()` | 单击 UI 显隐 |
-| `setStateAndUi(int state)` | 由 SDK 内部调，可 super 后加自己的逻辑 |
-| `updateStartImage()` | 播放/暂停按钮 icon 切换 |
-| `resolveTypeUI()` | 首帧比例决定后的自定义处理 |
-| `dismissBrightnessDialog / dismissVolumeDialog / dismissProgressDialog` | 手势弹窗 UI |
-| `hideAllWidget / setViewShowState` | 显隐所有控件 |
-
-## 手势自定义
-
-`GSYVideoControlView` 里通过如下开关切换：
-- `setIsTouchWiget(boolean)` —— 手势总开关（默认 true）
-- `setIsTouchWigetFull(boolean)` —— 只在全屏开
-- `setNeedLockFull(boolean)` —— 全屏锁按钮
-- `setSeekRatio(float)` —— 手势 seek 灵敏度
-- `setThreshold(int)` —— 触发手势阈值
-
-手势弹窗替换：覆写 `showBrightnessDialog / showVolumeDialog / showProgressDialog` 用自己的 Dialog。
-
-## 标准封面 / 清晰度 / 弹幕
-
-- 封面：Demo 组件 [SampleCoverVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/SampleCoverVideo.java) 演示用 Glide 加载封面。
-- 清晰度切换：Demo 组件 [SwitchVideo](../../app/src/main/java/com/example/gsyvideoplayer/switchplay/SwitchVideo.java) + [DetailListPlayer](../../app/src/main/java/com/example/gsyvideoplayer/DetailListPlayer.java)（多列源，`setUp(List<GSYVideoModel>, ...)`）。
-- 弹幕层：Demo 组件 [DanmakuVideoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/video/DanmakuVideoPlayer.java) —— 在布局叠一层 `DanmakuView`，在 `onProgress` 里 `dispatch(long time)`。
-- 控制条自定义：Demo 组件 [SampleControlVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/SampleControlVideo.java)（毛玻璃底栏 + 播放按钮）。
-- 横屏专用布局：Demo 组件 [LandLayoutVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/LandLayoutVideo.java)（`getFullId()` 返回不同 layout）。
-
-## 多状态视图（loading / error / paywall）
-
-在 `changeUiToError()` 与 `changeUiToPreparingShow()` 里 `setVisibility` 自定义 View；也可以在 `VideoAllCallBack.onPlayError` 中显式 `showErrorLayer()`。
-
-## 常见坑
-
-- 忘写 `Boolean` 构造器 → 全屏切换 `IllegalArgumentException` 或直接 crash（反射失败）。
-- 自定义 `layout` 缺 id → 默认功能沉默失效，问题不易定位。建议基于 `video_layout_standard.xml` 复制修改。
-- 全屏组件和非全屏组件类型不同 → 用 `getCurrentPlayer()` 获取"当前活跃 player"，别缓存 `this`。
-- 释放时机：`onDestroy` 里既要 `super.onBackPressed` 判断，也要 `GSYVideoManager.releaseAllVideos()`。
-
-
-## 16.0.0 自定义子类契约
-
-- 自定义 `GSYVideoView` 请重写 `prepareSource(GSYVideoViewBridge, Map)` 而非 `startPrepare()`。
-- 自定义 `IjkExo2MediaPlayer` 请重写 `createTrackSelector()` / `bindMediaSource(ExoPlayer)` 而非 `prepareAsyncInternal()`。
-- 自定义 `GSYVideoBaseManager` 请使用 `setDisplayOutput`、`executePlayerCommand`、`postSourceEvent`，并确保 `HANDLER_PREPARE` 传入 `GSYModel`。
+核对行内和全屏按钮、拖动取消、关闭时回调清理、锁屏、错误重试和快速换源。使用 [WidgetSessionTest](../../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/WidgetSessionTest.java) 与 [EffectsActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/effects/EffectsActivity.kt) 对照。

@@ -57,11 +57,27 @@ internal data class MediaSource(val url: String, val title: Int, val live: Boole
 internal class CaptionTrack private constructor(private val cues: List<Window>) {
     private data class Window(val start: Long, val end: Long, val text: List<Cue>)
 
+    // 17.0.0. Index the latest end in each prefix. Only scan back while an
+    // earlier cue may still overlap, preserving file order for bilingual subtitles.
+    private val latestEnd = LongArray(cues.size).apply {
+        for (i in indices) this[i] = maxOf(if (i > 0) this[i - 1] else Long.MIN_VALUE, cues[i].end)
+    }
+
     fun at(positionMs: Long): List<Cue> {
         val us = positionMs * 1000L
-        val index = cues.binarySearchBy(us) { it.start }.let { if (it >= 0) it else -it - 2 }
-        val window = cues.getOrNull(index) ?: return emptyList()
-        return if (us < window.end) window.text else emptyList()
+        var lo = 0
+        var hi = cues.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (cues[mid].start <= us) lo = mid + 1 else hi = mid
+        }
+        var first = lo
+        while (first > 0 && latestEnd[first - 1] > us) first--
+        if (first == lo) return emptyList()
+        if (first + 1 == lo) return cues[first].text
+        return buildList {
+            for (i in first until lo) if (cues[i].end > us) addAll(cues[i].text)
+        }
     }
 
     companion object {

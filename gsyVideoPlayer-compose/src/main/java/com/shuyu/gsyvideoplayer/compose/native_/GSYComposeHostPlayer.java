@@ -22,7 +22,10 @@ public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
     public GSYComposeHostPlayer(Context context, AttributeSet attrs) { super(context, attrs); presentation(false); }
     public GSYComposeHostPlayer(Context context, Boolean fullFlag) { super(context, fullFlag); presentation(Boolean.TRUE.equals(fullFlag)); }
 
+    @Override protected boolean useStandardSessionControls() { return false; }
+
     private void presentation(boolean fullscreen) {
+        sessionWidget().getPlayerView().setShowStatus(false);
         sessionWidget().getPlayerView().setUseController(fullscreen);
         sessionWidget().getFullscreenButton().setVisibility(fullscreen ? VISIBLE : GONE);
     }
@@ -39,6 +42,12 @@ public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
 
     int pushedBufferPoint() { return mBufferPoint; }
     void resetBufferPoint() { mBufferPoint = 0; }
+    void restoreBufferPoint(int percent) { mBufferPoint = percent; }
+
+    void renderPlaybackState(boolean playing) {
+        setActivated(playing);
+        // PlayerView manages the output's screen flag, including detach and release.
+    }
     public void setBufferingHook(BufferingHook hook) { buffering = hook; }
     public void setSeekCompleteHook(SeekCompleteHook hook) { seek = hook; }
     public void onBufferingUpdate(int percent) {

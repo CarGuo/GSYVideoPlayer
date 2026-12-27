@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -79,6 +80,11 @@ def verify_native_libraries():
     hashes = {(abi, name): digest for abi, name, digest in rows}
     expected = {(abi, f"lib{lib}.so") for abi in ABIS for lib in ("ijkplayer", "ijkffmpeg", "ijksdl")}
     require(len(rows) == len(expected) and hashes.keys() == expected, "Expected three IJK libraries per current ABI")
+    with aar("rtmp") as package:
+        native = {entry for entry in package.namelist() if entry.endswith(".so")}
+        require(native == {f"jni/{abi}/librtmp-jni.so" for abi in ABIS}, f"RTMP ABI set {native}")
+        for entry in native:
+            verify_elf(package.read(entry), entry)
     with aar("ex_so") as package:
         for (abi, name), digest in hashes.items():
             member = f"jni/{abi}/{name}"
@@ -272,15 +278,22 @@ def verify_ali_jni(package, prefix="", expected=None):
     return actual
 
 
-def verify_ali_standalone(expected=None):
-    # verify-release.sh builds the minified Ali consumer last.
+def verify_standalone(backend, expected=None):
+    # 17.0.0. Inspect each package before the next invocation replaces it.
     out = ROOT / "tests/session-consumer/build/outputs"
     with (out / "mapping/release/mapping.txt").open() as stream:
-        require(stream.readline().strip() == "# compiler: R8", "Standalone Ali consumer must use R8")
+        require(stream.readline().strip() == "# compiler: R8", "Standalone consumer must use R8")
     apk, = (out / "apk/release").glob("*.apk")
     with ZipFile(apk) as package:
-        verify_ali_jni(package, expected=expected)
-        verify_package_libraries(package, "", {})  # No IJK in the standalone Ali runtime.
+        if backend == "ali":
+            verify_ali_jni(package, expected=expected)
+        libs = {path for path in package.namelist() if path.startswith("lib/") and path.endswith(".so")}
+        rtmp = {path for path in libs if path.endswith("/librtmp-jni.so")}
+        require(rtmp == ({f"lib/{abi}/librtmp-jni.so" for abi in ABIS} if backend == "media3" else set()),
+                f"{backend}: unexpected RTMP ABIs {rtmp}")
+        require(any("libsaasCorePlayer" in path for path in libs) == (backend == "ali"), "Ali runtime leak")
+        verify_package_libraries(package, "", verify_native_libraries() if backend == "ijk" else {})
+    print(backend, "standalone R8 and JNI passed")
 
 
 def verify_instrumentation(out, app):
@@ -395,10 +408,34 @@ def verify_metadata():
             pom_root = ET.fromstring(pom_text)
             ns = {"m": "http://maven.apache.org/POM/4.0.0"}
             pom_deps = pom_root.findall("m:dependencies/m:dependency", ns)
+            # A Gradle graph can inherit a platform that a standalone Maven POM cannot see.
+            managed = set()
+            for bom in pom_root.findall("m:dependencyManagement/m:dependencies/m:dependency", ns):
+                if (bom.findtext("m:groupId", "", ns), bom.findtext("m:artifactId", "", ns),
+                    bom.findtext("m:scope", "", ns), bom.findtext("m:type", "", ns)) != (
+                        "androidx.compose", "compose-bom", "import", "pom"):
+                    continue
+                version = bom.findtext("m:version", "", ns)
+                cache = Path(os.environ.get("GRADLE_USER_HOME", Path.home() / ".gradle"))
+                directory = cache / "caches/modules-2/files-2.1/androidx.compose/compose-bom" / version
+                files = list(directory.glob(f"*/compose-bom-{version}.pom"))
+                require(version and files, f"Missing imported Compose BOM {version}")
+                managed.update((d.findtext("m:groupId", "", ns), d.findtext("m:artifactId", "", ns))
+                               for d in ET.parse(files[0]).findall("m:dependencyManagement/m:dependencies/m:dependency", ns)
+                               if d.findtext("m:version", "", ns))
+            for dep in pom_deps:
+                key = dep.findtext("m:groupId", "", ns), dep.findtext("m:artifactId", "", ns)
+                require(dep.findtext("m:version", "", ns).strip() or key in managed,
+                        f"{name}/{channel}: no version or imported constraint for {key}")
             metadata = json.loads(metadata_file.read_text())
             if name in ("gsyVideoPlayer-ali", "gsyVideoPlayer-aliplay"):
                 verify_ali_metadata(name, channel, metadata, pom_root, ns, sdk_version, project_version)
             deps = [dep for variant in metadata["variants"] for dep in variant.get("dependencies", [])]
+            if name in ("gsyVideoPlayer-java", "gsyVideoPlayer-compose"):
+                forbidden = {"gsyvideoplayer-media3", "gsyvideoplayer-rtmp", "gsyvideoplayer-exo2"}
+                require(not forbidden.intersection(d["module"] for d in deps)
+                        and not forbidden.intersection(d.findtext("m:artifactId", "", ns) for d in pom_deps),
+                        f"{name}/{channel}: unexpected Media3 dependency")
             groups = {dep["group"] for dep in deps}
             for group in ("org.jupnp", "org.eclipse.jetty"):
                 require((group in groups) == (name == "gsyVideoPlayer-cast"), f"{name}/{channel} module.json {group}")
@@ -448,6 +485,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ali-jni", type=Path, nargs="+", help="Check Ali AAR rules and JNI definitions in APK/AAB files")
     parser.add_argument("--ali-sdk-aar", type=Path, help="Compare all JNI signatures with the supplied vendor AAR")
+    parser.add_argument("--standalone", choices=("media3", "system", "ijk", "ali"))
     args = parser.parse_args()
     ali_expected = ali_sdk_methods(args.ali_sdk_aar) if args.ali_sdk_aar else None
     if args.ali_jni:
@@ -464,7 +502,10 @@ if __name__ == "__main__":
     with ZipFile(debug) as package:
         ali_expected = verify_ali_jni(package, expected=ali_expected)
     print("Ali JNI reference", len(ali_expected), "native methods")
-    verify_ali_standalone(ali_expected)
+    if args.standalone:
+        verify_standalone(args.standalone, ali_expected)
+        raise SystemExit(0)
+    verify_standalone("ali", ali_expected)
     hashes = verify_native_libraries()
     verify_compose_kotlin_metadata()
     verify_apk("tests/r8-consumer", 23, hashes, ali_expected=ali_expected)

@@ -63,6 +63,23 @@ public class ProxyPlaybackSourceResolverTest {
         }
     }
 
+    @Test public void offlineAcceptsPackagedResourcesWithoutRoutingRemoteManifestReferences() throws Exception {
+        for (String url : new String[]{"assets:///sample.mp4", "assets:///intro", "android.resource://pkg/123"}) {
+            try (Source result = resolver.resolve(app, item(url).offlineOnly(true).build())) {
+                assertEquals(url, result.url);
+                assertFalse(result.cacheHit);
+            }
+        }
+        for (PlaybackItem media : new PlaybackItem[]{
+                item("assets:///master.m3u8").offlineOnly(true).build(),
+                item("android.resource://pkg/123").offlineOnly(true).overrideExtension("mpd").build(),
+                item("assets:///intro").mimeType("application/dash+xml").offlineOnly(true).build(),
+                item("content://remote/intro.mp4").offlineOnly(true).build(),
+                item("https://example.invalid/123").offlineOnly(true).build()}) {
+            assertThrows(FileNotFoundException.class, () -> resolver.resolve(app, media));
+        }
+    }
+
     @Test public void offlineRequiresCommittedFileWithSameHeadersAndRetainsLease() throws Exception {
         PlaybackItem item = item(URL).offlineOnly(true).build();
         File root = folder.newFolder("gsy-proxy-v3").getCanonicalFile();

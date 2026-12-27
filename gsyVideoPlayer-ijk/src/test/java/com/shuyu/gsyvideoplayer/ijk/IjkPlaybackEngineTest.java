@@ -5,6 +5,8 @@ import android.os.Bundle;
 import java.io.File;
 import java.util.Collections;
 import static tv.danmaku.ijk.media.player.IjkMediaPlayer.OnNativeInvokeListener.*;
+import com.shuyu.gsyvideoplayer.core.DecoderPreference;
+import com.shuyu.gsyvideoplayer.player.GSYIjkMediaCodecSelector;
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import org.junit.Test;
@@ -36,7 +38,11 @@ public class IjkPlaybackEngineTest {
         @RealObject IjkMediaPlayer real;
         volatile long auto = 1, soundTouch, accurate;
         volatile boolean playing, released;
-        volatile long tlsVerify;
+        volatile long tlsVerify, renderWait = -1, audioDisabled, seek = -1;
+        volatile long mediaCodec = -1, autoFallback = -1;
+        volatile int type = IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC, infoReads, typeReads;
+        volatile String overlay, implementation = " h264";
+        volatile android.view.Surface output;
         volatile String caFile, url;
         volatile float speed;
         @Implementation protected static void loadLibrariesOnce(IjkLibLoader loader) {}
@@ -45,15 +51,36 @@ public class IjkPlaybackEngineTest {
         }
         @Implementation protected void _setOption(int category, String name, long value) {
             if ("tls_verify".equals(name)) tlsVerify = value;
+            if ("mediacodec".equals(name)) mediaCodec = value;
+            if ("mediacodec-auto-fallback".equals(name)) autoFallback = value;
+            if ("render-wait-start".equals(name)) renderWait = value;
+            if ("an".equals(name)) audioDisabled = value;
             if ("start-on-prepared".equals(name)) auto = value;
             if ("soundtouch".equals(name)) soundTouch = value;
             if ("enable-accurate-seek".equals(name)) accurate = value;
         }
         @Implementation protected void _setOption(int category, String name, String value) {
             if ("ca_file".equals(name)) caFile = value;
+            if ("overlay-format".equals(name)) overlay = value;
         }
         @Implementation protected void _setDataSource(String path, String[] keys, String[] values) { url = path; }
         @Implementation protected void _prepareAsync() { active = this; }
+        @Implementation protected void _setVideoSurface(android.view.Surface value) { output = value; }
+        @Implementation protected void seekTo(long ms) {
+            seek = ms;
+            if (playing || renderWait == 1) event(4, 0, 0);
+        }
+        @Implementation protected int getVideoDecoder() {
+            typeReads++;
+            return type;
+        }
+        @Implementation protected tv.danmaku.ijk.media.player.MediaInfo getMediaInfo() {
+            infoReads++;
+            tv.danmaku.ijk.media.player.MediaInfo info = new tv.danmaku.ijk.media.player.MediaInfo();
+            info.mVideoDecoder = type == IjkMediaPlayer.FFP_PROPV_DECODER_MEDIACODEC ? "MediaCodec" : "avcodec";
+            info.mVideoDecoderImpl = implementation;
+            return info;
+        }
         @Implementation protected void _start() { playing = true; }
         @Implementation protected void _pause() { playing = false; }
         @Implementation protected void _release() { released = true; }
@@ -63,9 +90,13 @@ public class IjkPlaybackEngineTest {
 
         void prepared() {
             if (auto != 0) playing = true;
+            event(1, 0, 0);
+        }
+
+        void event(int event, int a, int b) {
             ReflectionHelpers.callStaticMethod(IjkMediaPlayer.class, "postEventFromNative",
-                from(Object.class, new WeakReference<>(real)), from(int.class, 1), from(int.class, 0),
-                from(int.class, 0), from(Object.class, null));
+                from(Object.class, new WeakReference<>(real)), from(int.class, event), from(int.class, a),
+                from(int.class, b), from(Object.class, null));
         }
     }
 
@@ -92,6 +123,70 @@ public class IjkPlaybackEngineTest {
         assertFalse(ranged.onNativeInvoke(CTRL_WILL_HTTP_OPEN, args));
     }
 
+    @Test public void hardwarePreferenceReportsTheRenderedDecoderAndDetectsFallbackWithoutPollingMetadata()
+            throws Exception {
+        IjkPlaybackEngine engine = IjkPlaybackEngine.withDecoderPreference(RuntimeEnvironment.getApplication(),
+                DecoderPreference.PREFER_HARDWARE);
+        try {
+            Native.active = null;
+            engine.select(new PlaybackItem("clip", "file:///movie.mp4"), 0, false);
+            await(() -> Native.active != null);
+            Native player = Native.active;
+            assertEquals("fcc-_es2", player.overlay);
+            assertTrue(ReflectionHelpers.getField(player.real, "mOnMediaCodecSelectListener")
+                    instanceof GSYIjkMediaCodecSelector);
+            assertEquals(1, player.mediaCodec);
+            assertEquals(1, player.autoFallback);
+            player.type = IjkMediaPlayer.FFP_PROPV_DECODER_MEDIACODEC;
+            player.implementation = " c2.vendor.avc.decoder";
+            player.prepared();
+            // Both ready and the initial transport sync sample the paused decoder.
+            await(() -> player.typeReads >= 2 && "MediaCodec/c2.vendor.avc.decoder".equals(engine.getVideoDecoderName()));
+            int reads = player.typeReads;
+            player.event(200, IjkMediaPlayer.MEDIA_INFO_AUDIO_SEEK_RENDERING_START, 0);
+            await(() -> player.typeReads > reads);
+            assertEquals(1, player.infoReads);
+            player.implementation = " h264";
+            player.type = IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC;
+            player.event(200, IjkMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+            await(() -> "avcodec/h264".equals(engine.getVideoDecoderName()));
+            assertEquals(2, player.infoReads);
+        } finally { engine.release(); }
+    }
+
+    @Test public void typeChangeRefreshesMetadataWhenNoRenderingEventIsDelivered() throws Exception {
+        IjkPlaybackEngine engine = IjkPlaybackEngine.withDecoderPreference(RuntimeEnvironment.getApplication(),
+                DecoderPreference.PREFER_HARDWARE);
+        try {
+            Native.active = null;
+            engine.select(new PlaybackItem("clip", "file:///movie.mp4"), 0, false);
+            await(() -> Native.active != null);
+            Native player = Native.active;
+            player.type = IjkMediaPlayer.FFP_PROPV_DECODER_MEDIACODEC;
+            player.implementation = " c2.vendor.avc.decoder";
+            player.prepared();
+            await(() -> "MediaCodec/c2.vendor.avc.decoder".equals(engine.getVideoDecoderName()));
+            player.implementation = " h264";
+            player.type = IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC;
+            player.event(200, IjkMediaPlayer.MEDIA_INFO_VIDEO_SEEK_RENDERING_START, 0);
+            await(() -> "avcodec/h264".equals(engine.getVideoDecoderName()));
+            assertEquals(2, player.infoReads);
+        } finally { engine.release(); }
+    }
+
+    @Test public void softwarePreferenceUsesReleasableOutputAndNeverEnablesHardware() throws Exception {
+        IjkPlaybackEngine engine = IjkPlaybackEngine.withDecoderPreference(RuntimeEnvironment.getApplication(),
+                DecoderPreference.PREFER_SOFTWARE);
+        try {
+            Native.active = null;
+            engine.select(new PlaybackItem("clip", "file:///movie.mp4"), 0, false);
+            await(() -> Native.active != null);
+            assertEquals("fcc-_es2", Native.active.overlay);
+            assertEquals(0, Native.active.mediaCodec);
+            assertEquals(0, Native.active.autoFallback);
+        } finally { engine.release(); }
+    }
+
     @Test public void verifiedHttpsSendsOptionsAndOriginalUrlDirectlyToIJK() throws Exception {
         // The shadow only records option routing. It does not perform a TLS handshake.
         File pem = File.createTempFile("routing", ".pem");
@@ -108,6 +203,64 @@ public class IjkPlaybackEngineTest {
             engine.release();
             pem.delete();
         }
+    }
+
+    @Test public void pausedSeekWithLateOutputCompletesAndReportsDisplayPixelsOnce() throws Exception {
+        android.graphics.SurfaceTexture texture = new android.graphics.SurfaceTexture(0);
+        android.view.Surface surface = new android.view.Surface(texture);
+        IjkPlaybackEngine engine = new IjkPlaybackEngine(RuntimeEnvironment.getApplication());
+        boolean[] sought = {false};
+        int[] width = {0};
+        engine.setListener(new PlaybackEngine.Listener() {
+            @Override public void onSeekComplete(PlaybackItem item) { sought[0] = true; }
+            @Override public void onVideoSizeChanged(PlaybackItem item, int w, int h) { width[0] = w; }
+            @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) {
+                throw new AssertionError(cause);
+            }
+        });
+        PlaybackItem clip = new PlaybackItem("clip", "file:///movie.mp4");
+        try {
+            Native.active = null;
+            engine.select(clip, 0, false);
+            await(() -> Native.active != null);
+            Native nativePlayer = Native.active;
+            assertEquals(1, nativePlayer.renderWait);
+            assertEquals(0, nativePlayer.audioDisabled);
+            engine.setSurface(surface);
+            await(() -> nativePlayer.output == surface);
+            engine.seekTo(2200);
+            nativePlayer.prepared();
+            nativePlayer.event(5, 720, 480);
+            nativePlayer.event(10001, 8, 9);
+            await(() -> sought[0] && width[0] == 640);
+            assertEquals(2200, nativePlayer.seek);
+            assertFalse(nativePlayer.playing);
+            assertEquals(1, engine.getVideoSarNum());
+            assertEquals(1, engine.getVideoSarDen());
+            assertEquals("avcodec/h264", engine.getVideoDecoderName());
+            engine.stop();
+            assertEquals("", engine.getVideoDecoderName());
+            engine.setSurface(null);
+            engine.selectStandby(clip, 1);
+            await(() -> Native.active != nativePlayer);
+            assertEquals(0, Native.active.renderWait);
+        } finally {
+            engine.release();
+            await(() -> Native.active == null || Native.active.released);
+            surface.release();
+            texture.release();
+        }
+    }
+
+    @Test public void videoOnlyOpensWithoutAnAudioStreamEvenWhenUnmuted() throws Exception {
+        IjkPlaybackEngine engine = IjkPlaybackEngine.videoOnly(RuntimeEnvironment.getApplication());
+        try {
+            Native.active = null;
+            engine.setMuted(false);
+            engine.select(new PlaybackItem("clip", "file:///movie.mp4"), 0, false);
+            await(() -> Native.active != null);
+            assertEquals(1, Native.active.audioDisabled);
+        } finally { engine.release(); }
     }
 
     @Test public void firstStartIsExplicitAndSpeedSurvivesDecoderReplacement() throws Exception {

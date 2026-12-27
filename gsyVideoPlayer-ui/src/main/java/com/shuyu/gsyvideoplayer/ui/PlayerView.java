@@ -31,6 +31,8 @@ public final class PlayerView extends FrameLayout {
     private final VideoSurface video;
     private final FrameLayout overlay;
     private boolean seekEnabled = true;
+    private boolean fitContent = true;
+    private boolean showStatus = true;
     private final ProgressBar loading;
     private final LinearLayout controls;
     private final ImageButton play;
@@ -158,6 +160,18 @@ public final class PlayerView extends FrameLayout {
         refreshProgress();
     }
 
+    /** 17.0.0. Outputs with their own measurement policy need the complete viewport. */
+    public void setFitContent(boolean fit) {
+        fitContent = fit;
+        fitVideo();
+    }
+
+    /** Disable duplicate indicators when the host supplies loading and error views. */
+    public void setShowStatus(boolean show) {
+        showStatus = show;
+        if (bound()) render(controller.state());
+    }
+
     /** Hide the default control strip when providing custom controls. */
     public void setUseController(boolean show) {
         controls.setVisibility(show ? VISIBLE : GONE);
@@ -195,7 +209,11 @@ public final class PlayerView extends FrameLayout {
     private void connect() {
         PlaybackController session = controller;
         if (session == null || session.isReleased()) return;
-        subscription = session.addObserver(this::render);
+        PlaybackController.Subscription changes = session.addObserver(this::render);
+        PlaybackController.Subscription released = session.onRelease(() -> {
+            if (controller == session) setController(null);
+        });
+        subscription = () -> { changes.close(); released.close(); };
         video.setController(session);
         syncForeground();
         if (bound()) render(session.state());
@@ -219,10 +237,13 @@ public final class PlayerView extends FrameLayout {
     private void disconnect() {
         foregroundClaim = false;
         if (subscription != null) {
-            subscription.close();
+            // onRelease can synchronously detach another owner of this output.
+            PlaybackController previous = controller;
+            PlaybackController.Subscription binding = subscription;
             subscription = null;
+            binding.close();
             video.setController(null);
-            if (!controller.isReleased()) controller.setForeground(this, false);
+            if (!previous.isReleased()) previous.setForeground(this, false);
         }
         resetControls();
     }
@@ -250,8 +271,8 @@ public final class PlayerView extends FrameLayout {
         }
         boolean failed = state.error != null;
         boolean pause = state.can(Command.PAUSE);
-        error.setVisibility(failed ? VISIBLE : GONE);
-        loading.setVisibility(state.index >= 0 && !failed && !state.ended && state.requested
+        error.setVisibility(showStatus && failed ? VISIBLE : GONE);
+        loading.setVisibility(showStatus && state.index >= 0 && !failed && !state.ended && state.requested
                 && (!state.ready || state.buffering) ? VISIBLE : GONE);
         play.setEnabled(pause || state.can(Command.PLAY));
         play.setImageResource(pause ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play);
@@ -292,7 +313,7 @@ public final class PlayerView extends FrameLayout {
         int w = getWidth() - getPaddingLeft() - getPaddingRight();
         int h = getHeight() - getPaddingTop() - getPaddingBottom();
         if (w <= 0 || h <= 0) return;
-        if (videoWidth > 0 && videoHeight > 0) {
+        if (fitContent && videoWidth > 0 && videoHeight > 0) {
             double ratio = (double) videoWidth / videoHeight;
             if ((double) w / h > ratio) w = Math.max(1, (int) Math.round(h * ratio));
             else h = Math.max(1, (int) Math.round(w / ratio));

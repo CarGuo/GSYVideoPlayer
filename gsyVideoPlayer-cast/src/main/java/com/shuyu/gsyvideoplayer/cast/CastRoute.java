@@ -68,7 +68,7 @@ public final class CastRoute {
     private CastProvider.DiscoveryListener discovery;
     private Attempt attempt;
     private Throwable error;
-    private boolean closed, discoveryReady;
+    private boolean closed, discoveryReady, releaseDiscovery;
 
     private CastRoute(Context context, PlaybackController local, CastProvider provider) {
         if (provider == null) throw new IllegalArgumentException("Missing cast provider");
@@ -125,7 +125,12 @@ public final class CastRoute {
 
     /** Keep the DLNA service bound throughout the active transfer. */
     public void stopDiscovery() {
-        if (attempt != null || discovery == null) return;
+        if (discovery == null) return;
+        if (attempt != null) {
+            releaseDiscovery = true;
+            return;
+        }
+        releaseDiscovery = false;
         discovery = null;
         discoveryReady = false;
         devices = Collections.emptyList();
@@ -204,7 +209,11 @@ public final class CastRoute {
         Attempt active = attempt;
         if (active == null) return;
         // A second control surface must not open local audio before Stop is acknowledged.
-        if (active.loaded && state.requested) local.pause();
+        if (active.loaded && state.requested) {
+            // 17.0.0. Keep a Play for the new episode behind the remote Stop barrier.
+            if (state.selection != active.selection) active.pendingPlay = state.selection;
+            local.pause();
+        }
         if (attempt == active && (state.selection != active.selection || state.index < 0)) active.stop();
     }
 
@@ -226,6 +235,7 @@ public final class CastRoute {
         CastSession session;
         boolean loaded, returning, resume;
         long position, duration;
+        long pendingPlay = -1;
 
         Attempt(CastDevice device, PlaybackItem item, String title) {
             this.device = device;
@@ -326,7 +336,12 @@ public final class CastRoute {
                 session.removeListener(this);
                 session.release();
             }
-            if (closed) { stopDiscovery(); return; }
+            if (closed || releaseDiscovery) stopDiscovery();
+            if (closed || attempt != null || local.isReleased()) return;
+            if (restore && loaded && pendingPlay >= 0 && pendingPlay == local.state().selection
+                    && local.getCurrentItem() != null && !local.state().stopped) {
+                local.play();
+            }
             if (restore && loaded && ownsSelection()) {
                 if (!item.live && local.state().seekable) local.seekTo(position);
                 if (resume && ownsSelection()) local.play();

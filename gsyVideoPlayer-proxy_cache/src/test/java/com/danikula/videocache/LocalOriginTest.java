@@ -36,6 +36,27 @@ public class LocalOriginTest {
     private static final String FRESH = "200 OK\r\nContent-Length: 6\r\nETag: \"v2\"\r\n\r\nUVWXYZ";
     private static final String TAIL = "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3\r\n";
 
+    @Test public void lruKeepsResumableValidatorAndEvictsItWithItsPartial() throws Exception {
+        File partial = directory.newFile("clip.download");
+        File validator = directory.newFile("clip.download.etag");
+        File newest = directory.newFile("next");
+        assertTrue(validator.setLastModified(1000L));
+        assertTrue(partial.setLastModified(2000L));
+        for (int limit : new int[]{2, 1}) {
+            java.util.concurrent.CountDownLatch scanned = new java.util.concurrent.CountDownLatch(1);
+            new com.danikula.videocache.file.TotalCountLruDiskUsage(limit) {
+                @Override protected boolean accept(File file, long size, int count) {
+                    if (file.equals(newest)) scanned.countDown();
+                    return super.accept(file, size, count);
+                }
+            }.touch(newest);
+            assertTrue(scanned.await(5, TimeUnit.SECONDS));
+            assertEquals(limit == 2, partial.exists());
+            assertEquals(limit == 2, validator.exists());
+            assertTrue(newest.exists());
+        }
+    }
+
     @Test(timeout = 10000) public void matchingVersionResumesFromTheSavedOffset() throws Exception {
         List<String> requests = transfer("ABCDEF", TAIL + "ETag: \"v1\"\r\n\r\nDEF");
         assertTrue(requests.get(0).contains("Range: bytes=3-"));

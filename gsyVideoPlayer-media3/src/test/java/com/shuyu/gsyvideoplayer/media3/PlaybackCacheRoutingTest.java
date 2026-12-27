@@ -2,6 +2,7 @@ package com.shuyu.gsyvideoplayer.media3;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Looper;
 
 import androidx.media3.common.C;
 import androidx.media3.datasource.ByteArrayDataSource;
@@ -40,6 +41,7 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -179,6 +181,43 @@ public class PlaybackCacheRoutingTest {
         source = (DataSource.Factory) factory(MP4, Collections.singletonMap("X-Viewer", "B"));
         assertArrayEquals(response, read(source.createDataSource(), MP4, C.LENGTH_UNSET));
         assertEquals(1, hits.get());
+    }
+
+    // 17.0.0. Full cache coverage alone does not guarantee a playable standalone MP4.
+    @Test public void failedOfflineExportPreservesExistingTargetAndNeverReportsCompletion() throws Exception {
+        seed(download.cache, MP4, bytes(33, 8192), C.LENGTH_UNSET);
+        File target = new File(dir, "existing.mp4");
+        byte[] previous = bytes(12, 32);
+        Files.write(target.toPath(), previous);
+        List<Float> progress = new ArrayList<>();
+        List<Exception> errors = new ArrayList<>();
+        Media3CacheExportUtils.export(app, MP4.toString(), dir, null, target, false,
+            new Media3CacheExportUtils.ExportCallback() {
+                @Override public void onSuccess(File result) { fail("Invalid MP4 published"); }
+                @Override public void onProgress(float value) {
+                    assertSame(Looper.getMainLooper(), Looper.myLooper());
+                    progress.add(value);
+                }
+                @Override public void onError(Exception error) {
+                    assertSame(Looper.getMainLooper(), Looper.myLooper());
+                    errors.add(error);
+                }
+            });
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        do {
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle();
+            if (!errors.isEmpty() && target.getParentFile().listFiles((d, n) -> n.endsWith(".part")).length == 0) break;
+            Thread.sleep(5);
+        } while (System.nanoTime() < deadline);
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0) instanceof IOException);
+        assertEquals("Invalid MP4 export", errors.get(0).getMessage());
+        assertFalse(progress.isEmpty());
+        for (float value : progress) assertTrue(value > 0 && value < 1f);
+        assertArrayEquals(previous, Files.readAllBytes(target.toPath()));
+        assertEquals(0, dir.listFiles((d, n) -> n.endsWith(".part")).length);
+        assertEquals(0, hits.get());
+        assertTrue(stream.getKeys().isEmpty());
     }
 
     private void completed(Uri uri) throws IOException {

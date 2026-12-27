@@ -17,7 +17,9 @@ abstract class DeviceFactory implements AsmClassVisitorFactory<DeviceFactory.Par
     }
     boolean isInstrumentable(ClassData data) {
         String name = data.getClassName()
-        return name.startsWith('com.shuyu.gsy.') || name.startsWith('com.shuyu.gsyvideoplayer.')
+        return name.startsWith('com.shuyu.') || name.startsWith('com.danikula.')
+                || name.startsWith('tv.danmaku.ijk.media.exo2.') || name.startsWith('moe.codeest.')
+                || name.startsWith('shuyu.com.') || name.startsWith('com.example.gsyvideoplayer.')
                 || name.startsWith('io.antmedia.')
     }
     ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {
@@ -35,9 +37,9 @@ abstract class DeviceFactory implements AsmClassVisitorFactory<DeviceFactory.Par
                         mv.visitMethodInsn(Opcodes.INVOKESTATIC,'gsy/test/coverage/DeviceRecorder',
                             'hit','(Ljava/lang/String;)V',false)
                     }
-                    void visitCode() {
-                        super.visitCode()
-                        note('E', owner, name, desc)
+                    void visitInsn(int op) {
+                        if (op >= Opcodes.IRETURN && op <= Opcodes.RETURN) note('N', owner, name, desc)
+                        super.visitInsn(op)
                     }
                     void visitMethodInsn(int op,String type,String method,String descriptor,boolean iface) {
                         super.visitMethodInsn(op,type,method,descriptor,iface)

@@ -40,3 +40,7 @@ sequenceDiagram
 `disconnect()` requests a remote stop. After confirmation, only the original local selection can resume using the saved position and intent. A natural remote completion does not replay on the phone. A lost connection cannot prove remote silence. Retry stop or explicitly `detach()` and keep local playback paused.
 
 Verify discovery, playback, pause, seek, volume, loss of connection and return on real receivers. A simulated receiver cannot establish compatibility with a particular TV.
+
+## Timeouts and episode changes in 17
+
+After 30 seconds of startup, the sender issues Stop. A timeout or failed command leaves the receiver state uncertain, so the phone stays paused. Once Stop is confirmed, a pending Play for the new episode can proceed without inheriting the old position. A request to end discovery during casting takes effect when the session finishes.

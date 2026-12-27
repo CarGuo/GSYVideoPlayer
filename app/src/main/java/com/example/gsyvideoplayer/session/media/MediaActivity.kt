@@ -245,7 +245,7 @@ class MediaActivity : AppCompatActivity() {
         engine = next
         preference = decoder
         controller = PlaybackController.Builder(this, engine.decoderFactory(preference)).withAudioFocus().build()
-        controller.setMuted(previous?.muted ?: true)
+        controller.setMuted(previous?.muted ?: false)
         controller.setPrepareTimeoutMs(15_000L)
         player.controller = controller
         engineButton.setText(engine.title)
@@ -321,6 +321,12 @@ class MediaActivity : AppCompatActivity() {
             state.firstFrameMs >= 0 -> getString(R.string.demo_session_timing, state.sessionId, state.firstFrameMs)
             state.audioReady -> getString(R.string.demo_session_audio, state.sessionId)
             else -> getString(R.string.demo_session_label, state.sessionId)
+        }
+        if (mode == Mode.CODEC && engine != Engine.SYSTEM) {
+            // 17.0.0. A preference can fall back to software on the current device.
+            val active = if (state.firstFrameMs >= 0) currentDecoder() else ""
+            note.text = if (active.isEmpty()) getString(R.string.media_decoder_hint)
+                else getString(R.string.media_decoder_active, active)
         }
         if (mode == Mode.TRACKS) {
             val tracks = controller.capability(TrackSelection::class.java)?.tracks().orEmpty()
@@ -567,6 +573,10 @@ class MediaActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun currentDecoder() =
+        controller.capability(com.shuyu.gsyvideoplayer.core.VideoDecoderInfo::class.java)
+            ?.videoDecoderName.orEmpty()
+
     // Only expose bounded, non-sensitive evidence from the debug Demo.
     override fun dump(prefix: String, fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
         if (args?.contains("--gsy-media") != true) return super.dump(prefix, fd, writer, args)
@@ -576,11 +586,12 @@ class MediaActivity : AppCompatActivity() {
         val audio = tracks.filter { it.type == TrackSelection.AUDIO && it.supported }
         val video = tracks.filter { it.type == TrackSelection.VIDEO && it.supported }
         val error = state.error as? AliPlaybackException
+        val decoder = currentDecoder().replace(' ', '_').ifEmpty { "pending" }
         writer.println("GSYMedia mode=$mode engine=$engine session=${state.sessionId} " +
             "frameMs=${state.firstFrameMs} active=${state.active} requested=${state.requested} " +
             "ready=${state.ready} position=${controller.currentPosition} seeking=${state.seeking} " +
             "audio=${audio.size} selected=${audio.indexOfFirst { it.selected }} video=${video.size} " +
-            "codec=$preference captions=$captionSource cues=$shownCues size=$captionSize delay=$captionDelay " +
+            "codec=$preference decoderName=$decoder muted=${state.muted} captions=$captionSource cues=$shownCues size=$captionSize delay=$captionDelay " +
             "storage=$localStatus operation=$currentOp storageFailed=$storeError reason=$storageFailure offline=$offline live=${source.live} " +
             "license=${error?.takeIf { it.isLicenseError }?.code ?: 0} failed=${state.error != null}")
         // UI Automator waits indefinitely on continuously changing playback clocks.

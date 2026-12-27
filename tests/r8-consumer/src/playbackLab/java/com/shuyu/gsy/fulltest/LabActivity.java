@@ -50,7 +50,7 @@ public final class LabActivity extends AppCompatActivity {
     private long frames, prior, lastProgress, lastReport, sessionStart, previousLoop, coverPosition;
     private long beforeSeek, lastTick, maxTickGap, maxProgressGap;
     private long resumeFrames, recoveredFrame;
-    private boolean done, coverPending, covered, returned, verified, loopOnError;
+    private boolean videoOnly, done, coverPending, covered, returned, verified, loopOnError;
     private int runId;
 
     private static long now() { return SystemClock.elapsedRealtime(); }
@@ -147,12 +147,14 @@ public final class LabActivity extends AppCompatActivity {
         setContentView(root);
         runId = getIntent().getIntExtra("run", 0);
         mode = getIntent().getStringExtra("mode");
+        videoOnly = getIntent().getBooleanExtra("videoOnly", false);
         boolean httpHook = getIntent().getBooleanExtra("httpHook", false);
         loopOnError = getIntent().getBooleanExtra("loopOnError", false);
         engine = getIntent().getIntExtra("engine", 0);
         seconds = getIntent().getIntExtra("seconds", 120);
         count = getIntent().getIntExtra("count", 1);
         if ((httpHook && (engine != 0 || !("slow".equals(mode) || "broken".equals(mode))))
+                || (videoOnly && (engine != 0 || !"loop".equals(mode)))
                 || (loopOnError && (engine != 0 || !"broken".equals(mode)))
                 || engine < 0 || engine > 2 || count < 1 || count > 200 || seconds < 10 || seconds > 43200
                 || !("bench".equals(mode) || "loop".equals(mode) || "switch".equals(mode)
@@ -160,7 +162,7 @@ public final class LabActivity extends AppCompatActivity {
             fail("arguments");
             return;
         }
-        log("BEGIN mode=" + mode + " engine=" + engine + " seconds=" + seconds + " count=" + count);
+        log("BEGIN mode=" + mode + " engine=" + engine + " seconds=" + seconds + " count=" + count + " videoOnly=" + videoOnly);
         io.execute(() -> {
             try {
                 path = copyFixture("test.mp4");
@@ -211,7 +213,7 @@ public final class LabActivity extends AppCompatActivity {
         verified = false;
         started = lastProgress = lastTick = now();
         host = new StandardGSYVideoPlayer(this);
-        host.setEngineFactory(factories[engine]);
+        host.setEngineFactory(videoOnly ? IjkPlaybackEngine::videoOnly : factories[engine]);
         host.setNeedMute(true);
         inline = expanded = null;
         host.setVideoOutput((ctx, callback) -> {

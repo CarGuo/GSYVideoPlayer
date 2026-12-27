@@ -5,4 +5,6 @@ apply from: "$rootDir/gradle/maven-central-publish.gradle"
 
 android {
     namespace = 'io.antmedia.rtmp_client'
+    // 17.0.0. Do not advertise a 32-bit x86 runtime when the aggregate has no x86 IJK.
+    packaging.jniLibs.excludes += ['**/x86/librtmp-jni.so']
 }

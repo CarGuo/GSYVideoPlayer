@@ -1,7 +1,7 @@
 ---
 name: gsy-subtitle-and-preview
-description: 外挂/内嵌字幕（SRT/VTT）、Exo 内嵌字幕轨、Seek 悬浮预览缩略图（VTT thumbnails）。
-when_to_use: 需要显示 srt/vtt/ass 字幕、切换字幕轨、seek 时鼠标/手指浮层展示预览帧。
+description: 按播放时钟同步 SRT 和 WebVTT，解析缩略图轨并处理精灵图裁切。
+when_to_use: 字幕语言切换、时间偏移、拖动预览错误，或把原 Java 字幕功能迁到会话 UI。
 inputs:
   - name: subtitle_source
     description: 字幕文件路径或 URL、MIME
@@ -10,94 +10,56 @@ inputs:
     description: VTT 预览描述文件
     required: false
 outputs:
-  - player 上叠加 subtitle view；seekbar 拖动出现预览帧。
+  - 有来源和时钟检查的字幕显示与预览实现。
 references:
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview
-  - file: app/src/main/java/com/example/gsyvideoplayer/SubtitleDetailPlayer.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/exosubtitle/GSYExoSubTitlePlayer.java
-  - file: app/src/main/java/com/example/gsyvideoplayer/video/PreViewGSYVideoPlayer.java
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/media/MediaActivity.kt
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/media/MediaSupport.kt
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleSource.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoControlView.java
+  - file: doc/SUBTITLE_CN.md
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewVttParser.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewProvider.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewFrame.java
 ---
 
-# gsy-subtitle-and-preview
+# 外挂字幕、内嵌轨道与拖动预览
 
-## 字幕 API
+## 字幕使用哪条时钟
 
-顶层控制器：[GSYSubtitleController](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleController.java)。视图：[GSYSubtitleView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleView.java)。
+[MediaActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/media/MediaActivity.kt) 和 [MediaSupport](../../app/src/main/java/com/example/gsyvideoplayer/session/media/MediaSupport.kt) 演示在后台读取字幕，在播放时钟上查询当前文本并显示到覆盖层。内置样例为 SRT 和 WebVTT。示例读取外部 UTF-8 字幕时限制文件大小为 2 MiB。长文件、网络和解码工作放在后台，异步返回时核对媒体标识与选择序号。
 
-| 方法 | 说明 |
-|---|---|
-| `new GSYSubtitleController(context, subtitleView)` | 绑定 UI |
-| `setSources(List<GSYSubtitleSource>)` | 一次注入多轨字幕 |
-| `setSource(GSYSubtitleSource)` | 只有一条 |
-| `getSources()` | 只读 List |
-| `selectSubtitle(String id)` | 按 id 切换字幕，"" 或 null 关闭 |
-| `setStyle(GSYSubtitleStyle)` | 字体/描边/背景/颜色 |
-| `setOffsetMs(long)` | 音画/字幕 offset |
-| `setEnabled(boolean)` | 开关 |
-| `updatePosition(long positionMs)` | 由 player 进度驱动 |
-| `release()` | 释放 |
+已有控件可直接使用 [GSYSubtitleSource](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleSource.java) 和 [GSYVideoControlView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoControlView.java)。
 
-## `GSYSubtitleSource` 字段
+```java
+GSYSubtitleSource zh = new GSYSubtitleSource.Builder(zhUrl)
+    .setId("zh").setLanguage("zh").setDefault(true)
+    .setMimeType(GSYSubtitleMime.APPLICATION_SUBRIP)
+    .setCharsetName("UTF-8").build();
+player.setSubtitleSource(zh);
+player.setSubtitleEnabled(true);
+player.setSubtitleOffsetMs(500L);
+```
 
-见 [GSYSubtitleSource](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleSource.java)：
+- 多条字幕调用 `setSubtitleSources`，给每条语言或版本分配独立 ID。用 `selectSubtitle(id)` 切换，检查返回值。样式用 `setSubtitleStyle`。
+- 内嵌字幕先检查所用内核的轨道能力。有内嵌文本回调时通过 `setSubtitleTextFromPlayer` 更新控件，切源或关闭时清理。外挂文本和内嵌轨道分开验证。
+- 暂停、拖动、偏移调整、全屏和换源时核对当前字幕，避免继续使用上一条视频的结果。详见 [字幕接入](../../doc/SUBTITLE_CN.md)。
 
-| 字段 | 说明 |
-|---|---|
-| `id` | 唯一 id |
-| `label` | 显示名 |
-| `language` | ISO code |
-| `mime` | 见 [GSYSubtitleMime](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleMime.java)：`text/vtt`、`application/x-subrip`（srt）、`text/plain` |
-| `uri` | http 或 file uri |
-| `embedded` | 是否内嵌轨（Exo 场景） |
+## WebVTT 缩略图轨
 
-## 内置解析器
+预览轨中的文本指向图片。下一行示例表示从精灵图左上角裁取 284 × 160 像素。
 
-- SRT：[GSYSrtSubtitleParser](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSrtSubtitleParser.java)
-- WebVTT：[GSYWebVttSubtitleParser](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYWebVttSubtitleParser.java)
-- 自定义 MIME：注册到 [GSYSubtitleParserFactory](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/subtitle/GSYSubtitleParserFactory.java)
+```text
+WEBVTT
 
-## Exo 内嵌字幕
+00:00:00.000 --> 00:00:01.000
+thumbs.jpg#xywh=0,0,284,160
+```
 
-`gsyvideoplayer-exo_player2` 的 Manager 会把 Exo 的 subtitle track 通过 `GSYSubtitleController` 上抛。Demo：[GSYExoSubTitlePlayer](../../app/src/main/java/com/example/gsyvideoplayer/exosubtitle/GSYExoSubTitlePlayer.java) + [GSYExoSubTitleVideoManager](../../app/src/main/java/com/example/gsyvideoplayer/exosubtitle/GSYExoSubTitleVideoManager.java)。
+```java
+GSYVideoPreviewProvider provider = GSYVideoPreviewVttParser.parse(vttText, baseUrl);
+GSYVideoPreviewFrame frame = provider.getPreviewFrame(positionMs);
+```
 
-## Seek 预览 API
+[GSYVideoPreviewVttParser](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewVttParser.java) 和 [GSYVideoPreviewProvider](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewProvider.java) 只提供时间与图片元数据。有效帧用 `getImageUrl()` 取图。[GSYVideoPreviewFrame](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewFrame.java) 的 `hasCrop()` 为真时按 `getCropX()`、`getCropY()`、`getCropWidth()`、`getCropHeight()` 裁切，检查坐标边界。无帧就隐藏。不要每次拖动都解码整段原视频。
 
-顶层：[GSYVideoPreviewProvider](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewProvider.java) 与列表实现 [GSYVideoPreviewListProvider](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewListProvider.java)。
-
-| 方法 | 说明 |
-|---|---|
-| `GSYVideoPreviewProvider#getPreviewFrame(long positionMs)` | 返 `GSYVideoPreviewFrame`，含 image url + crop 坐标 |
-| `GSYVideoPreviewListProvider(List<GSYVideoPreviewFrame>)` | 直接注入帧列表（自己解析或用 VTT） |
-| `GSYVideoPreviewVttParser#parse(String vttContent, String baseUrl)` | 解析 WebVTT thumbnails（雪碧图 + 时间段） |
-| `GSYVideoPreviewVttParser#parseFrames(String vttContent, String baseUrl)` | 只要帧列表 |
-
-## `GSYVideoPreviewFrame` 字段
-
-见 [GSYVideoPreviewFrame](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/preview/GSYVideoPreviewFrame.java)：`startTimeMs`、`endTimeMs`、`imageUrl`、`cropX/Y/Width/Height`、`hasCrop()`。
-
-## 关键调用序（VTT 预览 + SRT 字幕）
-
-1. 加载 subtitle：`controller.setSource(new GSYSubtitleSource.Builder(url).setId("cn").setLabel("中文").setLanguage("zh").setMimeType(GSYSubtitleMime.APPLICATION_SUBRIP).build())`;
-2. 播放进度回调（`GSYVideoProgressListener`）中 `controller.updatePosition(current)`；
-3. 预览：`GSYVideoPreviewVttParser.parse(vttText, base)` → 得到 Provider → 注入到 `PreViewGSYVideoPlayer#setPreviewProvider(provider)`；
-4. seekbar 拖动时 SDK 会自动调 `provider.getPreviewFrame(target)` 并做 crop。
-
-## Demo 对照
-
-- SRT 字幕：[SubtitleDetailPlayer](../../app/src/main/java/com/example/gsyvideoplayer/SubtitleDetailPlayer.java)（对应 `raw/demo_subtitle.srt` / `demo_subtitle_vtt.vtt`）
-- Exo 内嵌字幕：[GSYExoSubTitleDetailPlayer](../../app/src/main/java/com/example/gsyvideoplayer/exosubtitle/GSYExoSubTitleDetailPlayer.java)
-- 预览缩略图：[PreViewGSYVideoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/video/PreViewGSYVideoPlayer.java) + [PlayPickActivity](../../app/src/main/java/com/example/gsyvideoplayer/PlayPickActivity.java)
-
-## 常见坑
-
-- SRT 时间轴带 BOM 或换行不规范会直接被 parser 丢弃；先用 UTF-8 无 BOM 保存。
-- VTT 缩略图 URL 相对路径必须传 `baseUrl` 才能拼绝对路径。
-- `updatePosition` 必须在 UI 线程或至少与 `subtitleView` 同线程；`GSYSubtitleController` 内部无线程切换。
-
-
-## 16.0.0 字幕与预览限制
-
-- `GSYSubtitleController` 使用区间索引与媒体时钟边界调度（最小间隔 16ms）；`GSYSubtitleLoader` 支持 `assets://`、`file:///android_asset/` 及跨域重定向剥离自定义请求头，单文件限制 **4 MiB / 100,000 cues**。
-- 预览 WebVTT 单文件限制 **4 MiB**。
-- 核心库 `gsyvideoplayer-exo2` 不直接依赖 `gsyvideoplayer-java`；Exo 内嵌字幕桥接示例位于 Demo `GSYExoSubTitleVideoView`。
+取消旧图片请求，离开时调用 `provider.release()`。拖动仅预览，松手后按 `Command.SEEK` 能力提交一次定位。检查跨秒边界、无帧区间、快速反向拖动和取消。

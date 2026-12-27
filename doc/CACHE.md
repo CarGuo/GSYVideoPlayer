@@ -43,3 +43,9 @@ val offline = PlaybackItem.Builder(id, url).headers(headers).cacheDir(folder)
 ## 账号与清理
 
 请求标识包含来源和请求头相关信息。账号、鉴权头、目录或版本改变时重新检查可用性，禁止仅按业务 ID 跨账号复用。缓存可能被清理。`READY` 只表示本地数据满足检查条件，解码器和 DRM 仍然需要验证。停止相关播放并结束下载后，再在后台调用 `remove`。不要直接删除正在使用的缓存目录。
+
+## 从已有控件接入
+
+- `Exo2PlayerManager` 搭配 `ExoPlayerCacheManager`。管理器在准备时解析请求，完整下载优先读取 `gsy-download-v2`，流式缓存使用 `exo-v2`。通过 `CacheHelper` 下载时，账号、请求头和缓存根目录要与播放一致。
+- `ProxyCacheManager` 处理渐进式点播。共享适配器保留 `gsy-proxy-v2`，独立引擎使用 `gsy-proxy-v3`。不要跨目录复制临时文件或单独删除 `.download.etag`。
+- 无后缀清单需提供 `overrideExtension`。HLS、DASH 和直播不能作为单文件交给代理。离线验收要断开源站、验证画面与进度，再切换账号验证缓存隔离。

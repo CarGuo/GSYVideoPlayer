@@ -20,6 +20,8 @@ class WidgetActivity : AppCompatActivity() {
             .setVideoTitle(getString(R.string.home_widget))
             .setSeekOnStart(savedInstanceState?.getLong("at") ?: 0L)
             .setStartAfterPrepared(savedInstanceState?.getBoolean("play") ?: true)
+            .setIsTouchWiget(true).setIsTouchWigetFull(true)
+            .setNeedLockFull(true).setRotateViewAuto(true).setLockLand(true)
             .setLooping(true).build(player)
         player.startPlayLogic()
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

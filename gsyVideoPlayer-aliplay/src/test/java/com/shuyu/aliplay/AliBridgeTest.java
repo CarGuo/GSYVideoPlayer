@@ -227,6 +227,22 @@ public class AliBridgeTest {
         manager.showDisplay(message(output));
     }
 
+    @Test public void pickerGrantIsStagedBeforeNativeOpenAndRemovedAfterRelease() throws Exception {
+        android.net.Uri picked = android.net.Uri.parse("content://picker/42");
+        byte[] bytes = {1, 3, 7, 9};
+        Shadows.shadowOf(app.getContentResolver()).registerInputStreamSupplier(picked,
+            () -> new java.io.ByteArrayInputStream(bytes));
+        raw = new AliMediaPlayer(app);
+        raw.setDataSource(app, picked);
+        Endpoint endpoint = prepare();
+        java.io.File staged = new java.io.File(endpoint.source.getUri());
+        assertEquals(app.getCacheDir().getCanonicalFile(), staged.getParentFile().getCanonicalFile());
+        assertArrayEquals(bytes, java.nio.file.Files.readAllBytes(staged.toPath()));
+        assertEquals(picked.toString(), raw.getDataSource());
+        raw.release();
+        await(() -> endpoint.releases == 1 && !staged.exists());
+    }
+
     private Endpoint prepare() throws Exception {
         raw.prepareAsync();
         await(() -> Endpoint.bound != null && raw.mInternalPlayer != null);

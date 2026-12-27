@@ -47,6 +47,7 @@ public final class AdSchedule implements AutoCloseable {
     private final Runnable poll = this::update;
     private final PlaybackController.Subscription lease, observer;
     private boolean closed, inAd, switching;
+    private boolean retryable, replayable, restoreContent;
     private long selection = -1;
     private long contentMs, adMs;
     private int next;
@@ -69,16 +70,42 @@ public final class AdSchedule implements AutoCloseable {
             // Do not replace media from a synchronous decoder callback. Re-read the
             // current selection after this controller has completed event dispatch.
             if (!switching && selection >= 0) {
+                if (!inAd) observeContent(state);
                 main.removeCallbacks(poll);
                 main.post(poll);
             }
         });
     }
 
+    // 17.0.0. A retry/replay selects the same item again. Capture the terminal
+    // event before a synchronous play() can replace it, then restore on the next
+    // main-loop turn. A different item (even with the same URL) cancels the plan.
+    private void observeContent(PlaybackController.State state) {
+        if (state.stopped || controller.getCurrentItem() != content) {
+            retryable = replayable = false;
+            return;
+        }
+        if (state.selection == selection + 1 && (retryable || replayable)) {
+            selection = state.selection;
+            restoreContent = retryable && contentMs > 0;
+            if (replayable) {
+                next = 0;
+                contentMs = 0;
+            }
+        }
+        if (state.selection != selection) return;
+        retryable = state.error != null;
+        replayable = state.ended;
+        if (retryable && !restoreContent) {
+            long last = controller.getCurrentPosition();
+            if (last > 0) contentMs = last;
+        }
+    }
+
     public boolean isPlayingAd() { return inAd && current(); }
     public int getNextAdIndex() { return next; }
     public long getContentPositionMs() {
-        return !inAd && current() && controller.state().ready && !controller.state().seeking
+        return !inAd && !restoreContent && current() && controller.state().ready && !controller.state().seeking
                 ? Math.max(0, controller.getCurrentPosition()) : contentMs;
     }
     /** -1 when not in a break. Used together with getNextAdIndex for restoration. */
@@ -120,6 +147,7 @@ public final class AdSchedule implements AutoCloseable {
     private void show(boolean advertising, long positionMs) {
         main.removeCallbacks(poll);
         inAd = advertising;
+        retryable = replayable = restoreContent = false;
         adMs = advertising ? positionMs : 0;
         selection = controller.state().selection + 1;
         switching = true;
@@ -133,6 +161,7 @@ public final class AdSchedule implements AutoCloseable {
             close();
             return;
         }
+        if (!inAd) observeContent(controller.state());
         main.post(poll);
         listener.onChange(this);
     }
@@ -153,7 +182,17 @@ public final class AdSchedule implements AutoCloseable {
             if (current()) resumeContent();
             return;
         }
-        if (!state.ready || state.error != null || state.ended || state.seeking) return;
+        if (state.error != null || state.ended || state.seeking) return;
+        if (restoreContent) {
+            restoreContent = false;
+            controller.seekTo(contentMs);
+            return;
+        }
+        if (!inAd && next < ads.size() && ads.get(next).atMs == 0) {
+            show(true, 0);
+            return;
+        }
+        if (!state.ready) return;
         long position = Math.max(0, controller.getCurrentPosition());
         if (inAd) {
             adMs = position;
@@ -170,9 +209,10 @@ public final class AdSchedule implements AutoCloseable {
                 return;
             }
         }
-        if (current() && state.active && !state.buffering && (inAd || next < ads.size())) {
+        if (current() && state.active && !state.buffering) {
             main.removeCallbacks(poll);
-            main.postDelayed(poll, 100);
+            // Retain a retry checkpoint even after the final break.
+            main.postDelayed(poll, inAd || next < ads.size() ? 100 : 500);
         }
     }
 

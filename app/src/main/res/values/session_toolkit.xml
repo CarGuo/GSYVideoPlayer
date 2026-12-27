@@ -1,0 +1,61 @@
+<resources>
+    <string name="toolkit_title">Player toolkit</string>
+    <string name="toolkit_preview">Drag the video timeline to preview WebVTT thumbnails.</string>
+    <string name="toolkit_preview_error">Thumbnail track unavailable</string>
+    <string name="toolkit_frame">Capture frame</string>
+    <string name="toolkit_record">Record 3 s GIF</string>
+    <string name="toolkit_recording">Recording a GIF…</string>
+    <string name="toolkit_encoding">Encoding the GIF…</string>
+    <string name="toolkit_writing">Saving frame…</string>
+    <string name="toolkit_saved">Saved in app cache · %1$s</string>
+    <string name="toolkit_error">Capture failed. Wait for playback and retry.</string>
+    <string name="toolkit_captions">Subtitles</string>
+    <string name="toolkit_off">Off</string>
+    <string name="toolkit_filter">GL effect</string>
+    <string name="toolkit_mark">GSY</string>
+    <string name="toolkit_original">Original</string>
+    <string name="toolkit_lut">Teal and orange LUT</string>
+    <string name="toolkit_watermark">Watermark</string>
+    <string name="toolkit_black_white">Black and white</string>
+    <string name="toolkit_cross_process">Cross process</string>
+    <string name="toolkit_negative">Negative</string>
+    <string name="toolkit_sepia">Sepia</string>
+    <string name="toolkit_documentary">Documentary</string>
+    <string name="toolkit_grayscale">Grayscale</string>
+    <string name="toolkit_lomo">Lomo</string>
+    <string name="toolkit_auto">Auto correction</string>
+    <string name="toolkit_beauty">Skin smoothing</string>
+    <string name="toolkit_brightness">Brightness</string>
+    <string name="toolkit_contrast">Contrast</string>
+    <string name="toolkit_hue">Hue</string>
+    <string name="toolkit_saturation">Saturation</string>
+    <string name="toolkit_fill">Fill light</string>
+    <string name="toolkit_gamma">Gamma</string>
+    <string name="toolkit_temperature">Temperature</string>
+    <string name="toolkit_tint">Tint</string>
+    <string name="toolkit_duotone">Duotone</string>
+    <string name="toolkit_posterize">Posterize</string>
+    <string name="toolkit_sharp">Sharpen</string>
+    <string name="toolkit_grain">Grain</string>
+    <string name="toolkit_vignette">Vignette</string>
+    <string name="toolkit_overlay">Overlay</string>
+    <string name="toolkit_crt">CRT</string>
+    <string name="toolkit_glitch">Glitch</string>
+    <string name="toolkit_analog">Analog TV</string>
+    <string name="toolkit_barrel">Barrel blur</string>
+    <string name="toolkit_sample">Sample blur</string>
+    <string name="toolkit_gaussian">Gaussian blur</string>
+    <string name="toolkit_two_pass">Two-pass Gaussian blur</string>
+    <string name="toolkit_pyramid">Pyramid blur</string>
+    <string name="toolkit_bloom">Bloom</string>
+    <string name="toolkit_vtt">WebVTT</string>
+    <string name="toolkit_srt">SRT</string>
+    <item type="id" name="toolkit_frame" />
+    <item type="id" name="toolkit_record" />
+    <item type="id" name="toolkit_filter" />
+    <item type="id" name="toolkit_captions" />
+    <item type="id" name="toolkit_status" />
+    <item type="id" name="toolkit_output" />
+    <item type="id" name="toolkit_engine" />
+    <item type="id" name="toolkit_preview" />
+</resources>

@@ -111,7 +111,7 @@ public final class PlaybackController implements AutoCloseable {
             foreground = c.foreground;
             focused = c.focused;
             seeking = c.session.isSeeking();
-            seekable = c.index >= 0 && c.session.isReady() && c.engine.isSeekable();
+            seekable = c.index >= 0 && !c.items.get(c.index).live && c.session.isReady() && c.engine.isSeekable();
             seekError = c.seekError;
             speed = c.speed;
             speedError = c.speedError;
@@ -124,6 +124,10 @@ public final class PlaybackController implements AutoCloseable {
             muted = c.muted;
             error = c.error;
             preloadError = c.preloadError;
+            if (c.released) {
+                availableCommands = Collections.emptySet();
+                return;
+            }
             EnumSet<Command> commands = EnumSet.of(Command.MUTE);
             if (c.engine.supportsVolume()) commands.add(Command.CHANGE_VOLUME);
             if (itemCount > 0) commands.add(Command.PLAY);
@@ -152,7 +156,10 @@ public final class PlaybackController implements AutoCloseable {
     private SessionState session = new SessionState();
     private Observer observer;
     private Surface surface;
-    private Object foregroundOwner;
+    // 17.0.0. Dialogs and inline hosts can overlap. Owner identity is independent
+    // of the currently displayed Surface and of user play/pause intent.
+    private final Set<Object> foregroundOwners = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    private boolean surfaceRequired = true;
     private int index = -1, direction = 1, candidate = -1, resumeIndex;
     private int width, height;
     private long selection, selectedAt, firstFrameMs = -1, preloadMs;
@@ -301,6 +308,35 @@ public final class PlaybackController implements AutoCloseable {
         publish();
     }
 
+    /** 17.0.0. A view may recompose after its owner has already closed this controller. */
+    public State stateOrReleased() {
+        checkThread();
+        return new State(this);
+    }
+
+    /** Called once on main. Ordinary observers may query live capabilities, so
+     * release notification is separate from updates to a running controller. */
+    public Subscription onRelease(Runnable callback) {
+        checkThread();
+        if (callback == null) throw new IllegalArgumentException("Missing release callback");
+        if (released) {
+            callback.run();
+            return () -> {};
+        }
+        Subscription binding = new Subscription() {
+            private boolean removed;
+            @Override public void close() {
+                checkThread();
+                if (removed) return;
+                removed = true;
+                extensions.remove(this);
+                if (released) callback.run();
+            }
+        };
+        extensions.add(binding);
+        return binding;
+    }
+
     public State state() {
         checkOpen();
         return new State(this);
@@ -318,12 +354,15 @@ public final class PlaybackController implements AutoCloseable {
         clearPrepareDeadline();
         prepareTimeoutMs = durationMs;
         updatePrepareDeadline();
+        clearSeekDeadline();
+        updateSeekDeadline();
     }
 
     private final Runnable expirePreparation = this::expirePreparation;
 
     private boolean waitingForPreparation() {
         if (!canRequestPlayback()) return false;
+        if (!surfaceRequired) return !session.isReady() || session.isBuffering();
         if (session.isReady()) return session.isBuffering() && hasOutput();
         return !selectionHadOutput || hasOutput();
     }
@@ -367,10 +406,39 @@ public final class PlaybackController implements AutoCloseable {
         }
     }
 
+    // 17.0.0. Paused seeks must settle too. Keep this deadline separate from
+    // preparation so buffering callbacks cannot renew it or terminate playback.
+    private SessionState seekingOwner;
+    private final Runnable expireSeek = () -> {
+        SessionState owner = seekingOwner;
+        seekingOwner = null;
+        if (!released && owner != null && session == owner && session.isSeeking()) {
+            session.completeSeek();
+            seekError = new TimeoutException("Playback seek timed out");
+            publish();
+        }
+    };
+
+    private void clearSeekDeadline() {
+        if (seekingOwner != null) main.removeCallbacks(expireSeek);
+        seekingOwner = null;
+    }
+
+    private void updateSeekDeadline() {
+        if (!session.isSeeking() || !session.isReady()) {
+            clearSeekDeadline();
+        } else if (seekingOwner != session) {
+            clearSeekDeadline();
+            seekingOwner = session;
+            main.postDelayed(expireSeek, prepareTimeoutMs > 0 ? prepareTimeoutMs : 15_000L);
+        }
+    }
+
     private void publish() {
         session.onChange();
         if (released || selecting) return;
         updatePrepareDeadline();
+        updateSeekDeadline();
         if (observer == null && observers.isEmpty()) return;
         pending = true;
         if (dispatching) return;
@@ -398,7 +466,16 @@ public final class PlaybackController implements AutoCloseable {
     }
 
     private boolean hasOutput() { return surface != null && surface.isValid(); }
-    private boolean canPlay() { return canRequestPlayback() && hasOutput(); }
+    private boolean canPlay() { return canRequestPlayback() && (!surfaceRequired || hasOutput()); }
+
+    /** 17.0.0. Video views wait for a valid output by default. Audio and headless
+     * hosts may opt out without overriding foreground, focus or pause decisions. */
+    public void setSurfaceRequired(boolean required) {
+        checkOpen();
+        if (surfaceRequired == required) return;
+        surfaceRequired = required;
+        reconcile();
+    }
 
     /** Add the next page of results without recreating the player or interrupting the current item. */
     public void append(List<PlaybackItem> page) {
@@ -454,6 +531,20 @@ public final class PlaybackController implements AutoCloseable {
         publish();
     }
 
+    /**
+     * 17.0.0. A rendering host can confirm presentation from its actual buffer
+     * callback, e.g. TextureView.onSurfaceTextureUpdated. Some decoders issue
+     * their only rendering event before a late output is attached. Pass the
+     * selection that owns the frame, never a timer, position or prepare event.
+     * A retired surface or previous selection must not start the next preload.
+     */
+    public void reportPresentedFrame(long frameSelection, Surface output) {
+        checkThread();
+        if (released || frameSelection != selection || firstFrameMs >= 0 || index < 0
+                || surface != output || !hasOutput() || !session.isReady() || !canPlay()) return;
+        events.onFirstFrame(items.get(index));
+    }
+
     public void setSurface(Surface next) {
         checkOpen();
         if (surface == next) return;
@@ -463,7 +554,7 @@ public final class PlaybackController implements AutoCloseable {
             selectionHadOutput = true;
             session.onOutputAttached();
         }
-        if (index >= 0 && error == null && !session.isEnded() && next == null) engine.setPlayWhenReady(false);
+        if (surfaceRequired && index >= 0 && error == null && !session.isEnded() && next == null) engine.setPlayWhenReady(false);
         if (released || surface != next) return;
         engine.setSurface(next);
         if (released || surface != next) return;
@@ -478,6 +569,13 @@ public final class PlaybackController implements AutoCloseable {
         if (!released && surface == previous) setSurface(null);
     }
 
+    /** The Surface is owned by the host. Recycle it only when the decoder acknowledges detachment. */
+    public void detachSurface(Surface previous, Runnable onDetached) {
+        if (onDetached == null) throw new IllegalArgumentException("Missing output acknowledgement");
+        detachSurface(previous);
+        engine.whenOutputDetached(previous, onDetached);
+    }
+
     public void setForeground(boolean value) {
         setForeground(this, value);
     }
@@ -486,11 +584,12 @@ public final class PlaybackController implements AutoCloseable {
     public void setForeground(Object owner, boolean value) {
         checkOpen();
         if (owner == null) throw new IllegalArgumentException("Missing host");
-        if (!value && foregroundOwner != owner) return;
-        foregroundOwner = value ? owner : null;
-        if (foreground == value) return;
-        foreground = value;
-        session.suppress(Suppression.HOST, !value);
+        if (value) foregroundOwners.add(owner);
+        else foregroundOwners.remove(owner);
+        boolean visible = !foregroundOwners.isEmpty();
+        if (foreground == visible) return;
+        foreground = visible;
+        session.suppress(Suppression.HOST, !visible);
         reconcile();
     }
 
@@ -645,6 +744,13 @@ public final class PlaybackController implements AutoCloseable {
         checkOpen();
         if (positionMs < 0) throw new IllegalArgumentException("Negative position");
         if (index < 0 || error != null) return;
+        // Before preparation, VOD restores are queued by the engine until the
+        // real timeline is known. Live items never accept an absolute VOD seek.
+        if (items.get(index).live || (session.isReady() && !engine.isSeekable())) {
+            seekError = new UnsupportedOperationException("Source does not support seeking");
+            publish();
+            return;
+        }
         boolean wasEnded = session.isEnded();
         // If completion outran the first prepared callback, that callback was intentionally
         // retired. A seek alone can never re-arm the old attempt.
@@ -653,11 +759,12 @@ public final class PlaybackController implements AutoCloseable {
             select(index);
             if (released || selection != next || error != null) return;
         }
+        clearSeekDeadline();
         session.requestSeek(positionMs);
         seekError = null;
         SessionState request = session;
         try { engine.seekTo(positionMs); }
-        catch (IllegalArgumentException | IllegalStateException denied) {
+        catch (IllegalArgumentException | IllegalStateException | UnsupportedOperationException denied) {
             if (session == request) {
                 session.completeSeek();
                 seekError = denied;
@@ -686,12 +793,18 @@ public final class PlaybackController implements AutoCloseable {
         if (released) return;
         released = true;
         clearPrepareDeadline();
+        clearSeekDeadline();
         session.stop();
         observer = null;
         observers.clear();
         surface = null;
-        foregroundOwner = null;
+        foregroundOwners.clear();
         items.clear();
+        index = candidate = -1;
+        foreground = audioReady = preloaded = warmSelection = false;
+        width = height = 0;
+        firstFrameMs = -1;
+        error = seekError = preloadError = speedError = null;
         RuntimeException failure = null;
         try {
             while (!extensions.isEmpty()) {

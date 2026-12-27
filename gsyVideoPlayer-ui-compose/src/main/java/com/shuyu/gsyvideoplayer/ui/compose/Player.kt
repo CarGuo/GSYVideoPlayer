@@ -2,11 +2,15 @@ package com.shuyu.gsyvideoplayer.ui.compose
 
 import android.text.format.DateUtils
 import android.view.Surface
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -31,12 +35,49 @@ import kotlinx.coroutines.delay
 /** 17.0.0. Observes a caller-owned session. Other UI and application observers stay subscribed. */
 @Composable
 fun rememberPlaybackState(controller: PlaybackController): State<PlaybackController.State> {
-    val state = remember(controller) { mutableStateOf(controller.state()) }
+    val state = remember(controller) { mutableStateOf(controller.stateOrReleased()) }
     DisposableEffect(controller) {
-        val subscription = controller.addObserver { state.value = it }
+        val subscription = observePlayback(controller) { state.value = it }
         onDispose { subscription.close() }
     }
     return state
+}
+
+// 17.0.0. The owner can close a session between composition and applying effects.
+// Release is a separate notification. Regular observers can still query a live engine.
+internal fun observePlayback(
+    controller: PlaybackController,
+    update: (PlaybackController.State) -> Unit,
+): PlaybackController.Subscription {
+    val changes = if (controller.isReleased) null else controller.addObserver { update(it) }
+    val closed = controller.onRelease { update(controller.stateOrReleased()) }
+    return PlaybackController.Subscription {
+        changes?.close()
+        closed.close()
+    }
+}
+
+// A ComposeView can host several independent players. Hold the flag until the
+// last active output leaves and preserve any keep-awake request made by the app.
+private class ScreenClaims(val previous: Boolean, var count: Int = 0)
+
+internal fun keepAwake(view: View, controller: PlaybackController): PlaybackController.Subscription {
+    val tag = R.id.gsy_compose_screen_claims
+    val claims = view.getTag(tag) as? ScreenClaims
+        ?: ScreenClaims(view.keepScreenOn).also { view.setTag(tag, it) }
+    claims.count++
+    view.keepScreenOn = true
+    var held = true
+    fun release() {
+        if (!held) return
+        held = false
+        if (--claims.count == 0) {
+            view.setTag(tag, null)
+            view.keepScreenOn = claims.previous
+        }
+    }
+    val closed = controller.onRelease { release() }
+    return PlaybackController.Subscription { closed.close(); release() }
 }
 
 /**
@@ -92,6 +133,12 @@ private fun RenderVideo(
     modifier: Modifier,
     videoOutput: VideoOutput?,
 ) {
+    if (controller.isReleased) return
+    val view = LocalView.current
+    if (state.active) DisposableEffect(controller, view) {
+        val screen = keepAwake(view, controller)
+        onDispose { screen.close() }
+    }
     val owner = LocalLifecycleOwner.current
     val claim = remember(controller) { Any() }
     DisposableEffect(controller, owner) {
@@ -123,7 +170,7 @@ private fun RenderVideo(
                 onRelease = { it.setController(null) },
                 update = {
                     it.setVideoOutput(videoOutput)
-                    it.setController(controller)
+                    it.setController(controller.takeUnless { owner -> owner.isReleased })
                 },
             )
         } else key(controller) {
@@ -131,7 +178,7 @@ private fun RenderVideo(
             DisposableEffect(controller) {
                 onDispose {
                     output.disposed = true
-                    output.surface?.let(controller::detachSurface)
+                    if (!controller.isReleased) output.surface?.let(controller::detachSurface)
                     output.surface = null
                 }
             }
@@ -142,7 +189,7 @@ private fun RenderVideo(
                         surface.onDestroyed {
                             if (output.surface === surface) {
                                 output.surface = null
-                                controller.detachSurface(surface)
+                                if (!controller.isReleased) controller.detachSurface(surface)
                             }
                         }
                         controller.setSurface(surface)
@@ -193,7 +240,8 @@ private fun Controls(
             }
         }) { Text(stringResource(action), color = Color.White) }
         val desc = stringResource(R.string.gsy_compose_seek)
-        Slider(
+        PlaybackSlider(
+            dragging = dragging != null,
             modifier = Modifier.weight(1f).semantics { contentDescription = desc },
             value = dragging ?: (position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f),
             enabled = seekEnabled && duration > 0 && state.can(Command.SEEK),
@@ -224,4 +272,38 @@ private fun Controls(
                 color = Color.White)
         }
     }
+}
+
+/** 17.0.0. Keep a full touch target around a thin media timeline. Values are fractions. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlaybackSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    dragging: Boolean = false,
+    buffered: Float = 0f,
+) {
+    val foreground = Color.White.copy(alpha = if (enabled) 1f else .5f)
+    Slider(
+        value = value.coerceIn(0f, 1f),
+        enabled = enabled,
+        modifier = modifier,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        thumb = {
+            Box(Modifier.size(if (dragging) 16.dp else 10.dp).background(foreground, CircleShape))
+        },
+        track = { slider ->
+            Box(Modifier.fillMaxWidth().height(if (dragging) 5.dp else 3.dp)
+                .background(Color.White.copy(alpha = .3f), CircleShape)) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(buffered.coerceIn(0f, 1f))
+                    .background(Color.White.copy(alpha = .45f), CircleShape))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(slider.value.coerceIn(0f, 1f))
+                    .background(foreground, CircleShape))
+            }
+        },
+    )
 }

@@ -50,6 +50,7 @@
     <string name="media_default">内核默认</string>
     <string name="media_hardware">优先硬解</string>
     <string name="media_software">优先软解</string>
+    <string name="media_decoder_active">当前解码器 · %1$s</string>
     <string name="media_decoder_hint">切换偏好会重建当前会话并恢复进度。解码器是否可用取决于设备和媒体格式。</string>
     <string name="media_decoder_system">系统播放器自动选择解码器，平台未提供此配置。</string>
 </resources>

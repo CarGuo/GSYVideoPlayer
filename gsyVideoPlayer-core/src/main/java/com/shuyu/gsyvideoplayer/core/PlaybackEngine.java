@@ -53,6 +53,14 @@ public interface PlaybackEngine {
     }
     void setListener(Listener listener);
     void setSurface(Surface surface);
+
+    /** 17.0.0. Called after detaching this output. Asynchronous decoders acknowledge on main
+     * once the previous producer has unbound. Synchronous implementations need no fence. */
+    default void whenOutputDetached(Surface previous, Runnable onDetached) { onDetached.run(); }
+
+    /** A feed can prepare one silent decoder before the selected page owns a surface. */
+    default void selectStandby(PlaybackItem item, int index) { select(item, index, false); }
+
     void select(PlaybackItem item, int index, boolean playWhenReady);
     void setPlayWhenReady(boolean playWhenReady);
     void setMuted(boolean muted);

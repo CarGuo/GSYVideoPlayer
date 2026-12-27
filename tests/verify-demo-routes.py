@@ -14,6 +14,9 @@ SCREENS = {
     'open_compose': 'session.StandardComposeActivity',
     'short_feed': 'compose.host.VerticalShortVideoComposeActivity',
     'open_widget': 'session.WidgetActivity',
+    'open_compose_widgets': 'session.ComposeWidgetsActivity',
+    'open_list_detail': 'session.ListDetailActivity',
+    'open_toolkit': 'session.ToolkitActivity',
     'open_cast': 'session.cast.CastActivity',
 }
 MODES = {

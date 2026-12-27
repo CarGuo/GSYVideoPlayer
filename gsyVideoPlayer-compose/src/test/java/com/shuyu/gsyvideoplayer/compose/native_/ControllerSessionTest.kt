@@ -35,6 +35,46 @@ class ControllerSessionTest {
 
     @After fun close() = player.dispose()
 
+    @Test fun foregroundAndSurfaceGatePlayingAndNeverUndoAnExplicitPause() {
+        val texture = android.graphics.SurfaceTexture(0)
+        val output = Surface(texture)
+        try {
+            player.setUp(first, autoPlay = true)
+            val owner = player.session
+            owner.setForeground(true)
+            assertFalse(engine.isPlaying())
+            owner.setSurface(output)
+            val item = engine.items.single()
+            engine.events.onFirstFrame(item)
+            assertTrue(engine.isPlaying())
+            assertEquals(GSYPlayState.Playing, player.snapshot.value.state)
+            assertTrue(player.stateFlow.value.isPlaying)
+            engine.position = 1820L
+            engine.events.onBuffering(item, true)
+            assertEquals(GSYPlayState.Buffering, player.snapshot.value.state)
+            engine.events.onBuffering(item, false)
+            assertEquals(1820L, player.snapshot.value.currentPosition)
+            owner.setSurface(null)
+            assertFalse(engine.isPlaying())
+            assertEquals(GSYPlayState.Paused, player.snapshot.value.state)
+            owner.setSurface(output)
+            assertEquals(GSYPlayState.Playing, player.snapshot.value.state)
+            player.pause()
+            owner.setForeground(false)
+            owner.setForeground(true)
+            assertFalse(engine.isPlaying())
+            assertFalse(player.snapshot.value.isPlaying)
+            player.resume()
+            assertTrue(engine.isPlaying())
+            assertEquals(GSYPlayState.Playing, player.snapshot.value.state)
+            assertSame(item, engine.items.single())
+            owner.setSurface(null)
+        } finally {
+            output.release()
+            texture.release()
+        }
+    }
+
     @Test fun codedFailureIsIdenticalInEventSnapshotAndCallbackThenClearsOnRetry() = runBlocking {
         val codes = arrayListOf<Pair<Int, Int>>()
         player.setOnError { what, extra -> codes += what to extra }
@@ -230,18 +270,21 @@ class ControllerSessionTest {
         val items = mutableListOf<PlaybackItem>()
         var position = 0L
         var closed = false
+        private var requested = false
+        private var output: Surface? = null
         override fun setListener(listener: PlaybackEngine.Listener) { events = listener }
         override fun select(item: PlaybackItem, index: Int, playWhenReady: Boolean) {
             check(!closed)
+            requested = playWhenReady
             items += item
             position = 0
             events.onReady(item)
         }
-        override fun stop() {}
+        override fun stop() { requested = false }
         override fun release() { closed = true }
         override fun setVolume(left: Float, right: Float) {}
-        override fun setSurface(surface: Surface?) {}
-        override fun setPlayWhenReady(value: Boolean) {}
+        override fun setSurface(surface: Surface?) { output = surface }
+        override fun setPlayWhenReady(value: Boolean) { requested = value }
         override fun setMuted(muted: Boolean) {}
         override fun setSpeed(speed: Float) {}
         override fun seekTo(positionMs: Long) {
@@ -250,6 +293,6 @@ class ControllerSessionTest {
         }
         override fun getCurrentPosition() = position
         override fun getDuration() = 30000L
-        override fun isPlaying() = false
+        override fun isPlaying() = !closed && requested && output?.isValid == true && items.isNotEmpty()
     }
 }

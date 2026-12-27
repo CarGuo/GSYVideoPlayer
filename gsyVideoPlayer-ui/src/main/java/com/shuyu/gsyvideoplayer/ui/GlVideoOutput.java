@@ -56,7 +56,11 @@ public final class GlVideoOutput implements VideoOutput {
         return new Window(context, callback);
     }
 
-    private static final class Input {
+    static final class Input {
+        // 17.0.0. The main thread and an in-flight GL draw can finish in either order.
+        private final java.util.concurrent.atomic.AtomicInteger owners =
+                new java.util.concurrent.atomic.AtomicInteger(1);
+        final int generation;
         final int texture;
         final SurfaceTexture decoder;
         final Surface surface;
@@ -64,13 +68,23 @@ public final class GlVideoOutput implements VideoOutput {
         final float[] matrix = new float[16];
         boolean sampled;
 
-        Input(int texture) {
+        Input(int texture, int generation) {
+            this.generation = generation;
             this.texture = texture;
             decoder = new SurfaceTexture(texture);
             surface = new Surface(decoder);
         }
 
+        boolean beginDraw() {
+            return owners.compareAndSet(1, 2);
+        }
+
+        void retire(Callback callback) {
+            callback.destroyed(surface, this::release);
+        }
+
         void release() {
+            if (owners.decrementAndGet() != 0) return;
             decoder.setOnFrameAvailableListener(null);
             surface.release();
             decoder.release();
@@ -108,9 +122,8 @@ public final class GlVideoOutput implements VideoOutput {
 
         @Override protected void onDetachedFromWindow() {
             windows.remove(this);
-            Input previous = retire();
+            retire();
             super.onDetachedFromWindow();
-            if (previous != null) previous.release();
         }
 
         @Override public void surfaceCreated(SurfaceHolder holder) {
@@ -120,29 +133,31 @@ public final class GlVideoOutput implements VideoOutput {
         }
 
         @Override public void surfaceDestroyed(SurfaceHolder holder) {
-            Input previous = retire();
+            retire();
             super.surfaceDestroyed(holder);
-            if (previous != null) previous.release();
         }
 
-        private Input retire() {
-            if (!visible) return null;
+        private void retire() {
             visible = false;
             generation++;
+            unbind();
+            // GLSurfaceView exits without draining queueEvent. EGL destroys its own
+            // context on detach. If it survives surface loss, delete the old names
+            // on the next onSurfaceChanged, with that same context current.
+        }
+
+        private void unbind() {
             Input previous = bound;
             bound = null;
-            if (previous != null) callback.destroyed(previous.surface);
-            // Detach the producer synchronously before returning the texture to GL.
-            queueEvent(() -> {
-                if (input != null) {
-                    GLES20.glDeleteTextures(1, new int[]{input.texture}, 0);
-                    input = null;
-                }
-                if (program != 0) GLES20.glDeleteProgram(program);
-                program = 0;
-                failed = false;
-            });
-            return previous;
+            if (previous != null) previous.retire(callback);
+        }
+
+        private void clearGl() {
+            if (input != null) GLES20.glDeleteTextures(1, new int[]{input.texture}, 0);
+            if (program != 0) GLES20.glDeleteProgram(program);
+            input = null;
+            program = 0;
+            failed = false;
         }
 
         @Override public void onSurfaceCreated(GL10 ignored, EGLConfig config) {
@@ -155,7 +170,8 @@ public final class GlVideoOutput implements VideoOutput {
 
         @Override public void onSurfaceChanged(GL10 ignored, int width, int height) {
             GLES20.glViewport(0, 0, width, height);
-            if (input != null || !visible || failed) return;
+            if (input != null && input.generation != generation || failed) clearGl();
+            if (input != null || !visible) return;
             final int owner = generation;
             try {
                 program = link();
@@ -171,7 +187,7 @@ public final class GlVideoOutput implements VideoOutput {
                 GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
                 GLES20.glTexParameteri(target, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
                 checkGl();
-                Input created = new Input(textures[0]);
+                Input created = new Input(textures[0], owner);
                 input = created;
                 created.decoder.setOnFrameAvailableListener(source -> {
                     if (bound == created) {
@@ -184,10 +200,7 @@ public final class GlVideoOutput implements VideoOutput {
                         created.release();
                         return;
                     }
-                    if (bound != null) {
-                        callback.destroyed(bound.surface);
-                        bound.release();
-                    }
+                    unbind();
                     bound = created;
                     callback.available(created.surface);
                 });
@@ -197,10 +210,11 @@ public final class GlVideoOutput implements VideoOutput {
         }
 
         private void report(RuntimeException error, int owner) {
+            clearGl();
             failed = true;
             main.post(() -> {
                 if (!visible || owner != generation) return;
-                if (bound != null) callback.destroyed(bound.surface);
+                unbind();
                 listener.onRenderingError(error);
             });
         }
@@ -208,8 +222,8 @@ public final class GlVideoOutput implements VideoOutput {
         @Override public void onDrawFrame(GL10 ignored) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
             Input frame = input;
-            if (!visible || failed || frame == null) return;
             int owner = generation;
+            if (!visible || failed || frame == null || owner != frame.generation || !frame.beginDraw()) return;
             try {
                 boolean fresh = frame.pending.getAndSet(false);
                 if (fresh) {
@@ -231,6 +245,8 @@ public final class GlVideoOutput implements VideoOutput {
                 renderedFilter = selected;
             } catch (RuntimeException error) {
                 report(error, owner);
+            } finally {
+                frame.release();
             }
         }
     }

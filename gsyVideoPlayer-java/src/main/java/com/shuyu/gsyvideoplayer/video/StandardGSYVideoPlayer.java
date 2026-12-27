@@ -1,6 +1,8 @@
 package com.shuyu.gsyvideoplayer.video;
 
+import android.app.Activity;
 import android.app.AlertDialog;
+import com.shuyu.gsyvideoplayer.utils.OrientationUtils;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -143,9 +145,108 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         return R.layout.video_layout_standard;
     }
 
+    @Override protected boolean useStandardSessionControls() { return true; }
+
+    // 17.0.0. The layout and its gesture policy belong to the View. The widget
+    // supplies a video output and reports state without acquiring the shared manager.
+    private int inlineOrientation;
+    void bindSessionWindow(Activity activity, ViewGroup root, View output) {
+        inlineOrientation = activity.getRequestedOrientation();
+        mIfCurrentIsFullscreen = true;
+        LayoutInflater.from(activity).inflate(getLayoutId(), root, true);
+        bindControlViews(root);
+        bindControlListeners();
+        mTextureViewContainer.addView(output, 0, new ViewGroup.LayoutParams(-1, -1));
+        if (mFullscreenButton != null) mFullscreenButton.setImageResource(getShrinkImageRes());
+        if (mBackButton != null) mBackButton.setVisibility(VISIBLE);
+        if (mNeedOrientationUtils) {
+            mOrientationUtils = new OrientationUtils(activity, this, getOrientationOption());
+            mOrientationUtils.setRotateWithSystem(mRotateWithSystem);
+            mOrientationUtils.setOnlyRotateLand(isOnlyRotateLand());
+            mOrientationUtils.setEnable(isRotateViewAuto());
+            if (!isVerticalFullByVideoSize() && (mLockLand || mAutoFullWithSize)
+                    && mOrientationUtils.getIsLand() == 0) mOrientationUtils.resolveByClick();
+        }
+        refreshSessionControls();
+    }
+
+    void unbindSessionWindow(Activity activity) {
+        if (mOrientationUtils != null) {
+            mOrientationUtils.setEnable(false);
+            mOrientationUtils.releaseListener();
+            mOrientationUtils = null;
+            if (!activity.isDestroyed() && activity.getRequestedOrientation() != inlineOrientation)
+                activity.setRequestedOrientation(inlineOrientation);
+        }
+        mIfCurrentIsFullscreen = mLockCurScreen = false;
+        mHadSeekTouch = mTouchingProgressBar = false;
+        bindControlViews(this);
+        refreshSessionControls();
+    }
+
+    private void refreshSessionControls() {
+        if (mTitleTextView != null) mTitleTextView.setText(mTitle);
+        if (mThumbImageViewLayout != null && mThumbImageView != null)
+            mThumbImageViewLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        if (mBottomProgressDrawable != null && mBottomProgressBar != null)
+            mBottomProgressBar.setVisibility(GONE);
+        if (mProgressBar != null) {
+            if (mBottomShowProgressDrawable != null) mProgressBar.setProgressDrawable(copyStyle(mBottomShowProgressDrawable));
+            if (mBottomShowProgressThumbDrawable != null) mProgressBar.setThumb(copyStyle(mBottomShowProgressThumbDrawable));
+        }
+        setStateAndUi(widget.getCurrentState());
+    }
+
+    private Drawable copyStyle(Drawable drawable) {
+        Drawable.ConstantState state = drawable.getConstantState();
+        return state == null ? drawable : state.newDrawable(getResources()).mutate();
+    }
+
+    void sessionState(int state) {
+        setStateAndUi(state);
+    }
+
+    void sessionPrepared() {
+        mCurrentState = CURRENT_STATE_PREPAREING;
+        mHadPrepared = true;
+        onPrepared();
+    }
+
+    void sessionProgress(int progress, int buffered, long position, long duration) {
+        if (mCurrentState == CURRENT_STATE_PLAYING || mCurrentState == CURRENT_STATE_PAUSE
+                || mCurrentState == CURRENT_STATE_PLAYING_BUFFERING_START)
+            setProgressAndTime(progress, buffered, position, duration, false);
+    }
+
+    boolean confirmSessionNetwork() {
+        if (!isShowNetConfirm()) return false;
+        showWifiDialog();
+        return true;
+    }
+
+    @Override public void onClick(View view) {
+        if (widget != null && useStandardSessionControls()) {
+            if (view == mFullscreenButton) {
+                if (!widget.backFromWindowFull()) startWindowFullscreen(getContext(), true, true);
+                return;
+            }
+            if (view == mBackButton && widget.isIfCurrentIsFullscreen()) {
+                if (mBackFromFullScreenListener != null) mBackFromFullScreenListener.onClick(view);
+                else widget.backFromWindowFull();
+                return;
+            }
+            if (view == mThumbImageViewLayout && mThumbPlay && mCurrentState == CURRENT_STATE_NORMAL) {
+                widget.startFromHost(true);
+                return;
+            }
+        }
+        super.onClick(view);
+    }
+
     @Override protected SessionWidget sessionWidget() {
         if (widget != null) return widget;
         SessionWidget output = super.sessionWidget();
+        if (useStandardSessionControls()) output.setStandardHost(this);
         output.setGSYVideoProgressListener(mGSYVideoProgressListener);
         output.setGSYStateUiListener(mGsyStateUiListener);
         if (mBottomShowProgressDrawable != null || mBottomShowProgressThumbDrawable != null) {
@@ -153,6 +254,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         }
         if (mBottomProgressDrawable != null) output.setBottomProgressBarDrawable(mBottomProgressDrawable);
         if (mThumbImageView != null) output.setThumbImageView(mThumbImageView);
+        if (useStandardSessionControls()) refreshSessionControls();
         return output;
     }
 
@@ -170,6 +272,8 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         if (widget == null) super.setThumbImageView(view);
         else {
             mThumbImageView = view;
+            if (mThumbImageViewLayout != null && useStandardSessionControls())
+                mThumbImageViewLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
             widget.setThumbImageView(view);
         }
     }
@@ -180,20 +284,20 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
     }
 
     @Override public TextView getTitleTextView() {
-        return widget == null ? super.getTitleTextView() : widget.getTitleTextView();
+        return widget == null || useStandardSessionControls() ? super.getTitleTextView() : widget.getTitleTextView();
     }
 
     @Override public View getStartButton() {
-        return widget == null ? super.getStartButton()
+        return widget == null || useStandardSessionControls() ? super.getStartButton()
             : widget.getPlayerView().findViewById(com.shuyu.gsyvideoplayer.ui.R.id.gsy_player_play);
     }
 
     @Override public ImageView getBackButton() {
-        return widget == null ? super.getBackButton() : widget.getBackButton();
+        return widget == null || useStandardSessionControls() ? super.getBackButton() : widget.getBackButton();
     }
 
     @Override public ImageView getFullscreenButton() {
-        return widget == null ? super.getFullscreenButton() : widget.getFullscreenButton();
+        return widget == null || useStandardSessionControls() ? super.getFullscreenButton() : widget.getFullscreenButton();
     }
 
     @Override public GSYVideoPlayer getFullWindowPlayer() {
@@ -931,7 +1035,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             if (widget == null && mProgressBar != null) mProgressBar.setThumb(thumb);
         }
         // 17.0.0. Drawable only keeps one callback. The active output owns invalidation.
-        if (widget != null) widget.setBottomShowProgressBarDrawable(drawable, thumb);
+        if (widget != null) {
+            widget.setBottomShowProgressBarDrawable(drawable, thumb);
+            if (useStandardSessionControls() && mProgressBar != null) {
+                if (drawable != null) mProgressBar.setProgressDrawable(copyStyle(drawable));
+                if (thumb != null) mProgressBar.setThumb(copyStyle(thumb));
+            }
+        }
     }
 
     /**

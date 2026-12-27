@@ -83,10 +83,19 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         decoder = new Handler(thread != null ? thread.getLooper() : owner);
     }
 
-    protected abstract Driver createDriver();
+    // 17.0.0. Capture per-request dependencies on main. The resolver and driver
+    // always share one attempt, even when a slow resolver finishes after a retry.
+    protected PlaybackSourceResolver resolverFor(PlaybackItem item) { return resolver; }
+    protected Driver createDriver(PlaybackSourceResolver owner) { return createDriver(); }
+    protected Driver createDriver() { throw new UnsupportedOperationException("No driver"); }
 
     /** Apply a decoder setting only to the selected attempt, never to a later retry. */
     protected interface DriverUpdate { void apply(Driver driver); }
+    protected final String selectedVideoDecoder() {
+        Attempt active = current;
+        return active == null ? "" : active.videoDecoder;
+    }
+
     @Override public final int getBufferedPercentage() {
         Attempt a = current;
         return a != null ? a.buffered : -1;
@@ -114,6 +123,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
             throws IOException;
         void surface(Surface surface);
         /** Some platform decoders restart at the previous sync frame after replacing a surface. */
+        default boolean bindWhilePreparing() { return false; }
         default boolean anchorVideoHandoff() { return false; }
         void volume(float left, float right);
         // 17.0.0. Drivers with a user-controlled mixer must retain the mute bit separately.
@@ -141,6 +151,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void ready();
         void ended();
         void firstFrame();
+        default void videoDecoder(String name) {}
         void audioReady();
         void buffering(boolean value);
         void buffered(int percent);
@@ -148,6 +159,8 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void aspectRatio(int num, int den);
         void videoSize(int width, int height);
         void seekComplete();
+        default void seekRejected(Throwable reason) {}
+        default boolean standby() { return false; }
         void positionChanged();
         void speedRejected(Throwable reason);
         void notSeekable();
@@ -196,11 +209,27 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
     }
 
     @Override public final void select(PlaybackItem item, int index, boolean playWhenReady) {
+        select(item, index, playWhenReady, false);
+    }
+
+    @Override public final void selectStandby(PlaybackItem item, int index) {
+        select(item, index, false, true);
+    }
+
+    private void select(PlaybackItem item, int index, boolean playWhenReady, boolean standby) {
         checkMain();
         if (released) return;
         if (item == null || index < 0) throw new IllegalArgumentException("Invalid selection");
         stop();
-        Attempt next = new Attempt(item, playWhenReady);
+        PlaybackSourceResolver owner;
+        try {
+            owner = resolverFor(item);
+            if (owner == null) throw new IllegalStateException("Missing source resolver");
+        } catch (RuntimeException | LinkageError failure) {
+            if (listener != null) listener.onError(item, failure, false);
+            return;
+        }
+        Attempt next = new Attempt(item, playWhenReady, owner, standby);
         current = next;
         next.resolution = SOURCES.submit(next::resolve);
     }
@@ -241,6 +270,23 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         // Main-looper decoders must stop writing to that queue before it is abandoned.
         if (decoder.getLooper() == Looper.myLooper()) a.run(a::bindOutput);
         else a.post(a::bindOutput);
+    }
+
+    @Override public final void whenOutputDetached(Surface previous, Runnable onDetached) {
+        checkMain();
+        if (released) {
+            whenReleased(ok -> onDetached.run());
+            return;
+        }
+        // Queue behind the detach or stop. A platform decoder can defer a surface
+        // change until prepared, so the queue barrier alone need not be sufficient.
+        Attempt attempt = current;
+        if (!decoder.post(() -> {
+            Output attached = attempt == null ? null : attempt.bound;
+            if (attached != null && previous != null && attached.surface == previous) {
+                attempt.detached.add(onDetached);
+            } else main.post(onDetached);
+        })) main.post(onDetached);
     }
 
     @Override public final void setPlayWhenReady(boolean value) {
@@ -321,7 +367,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
 
     @Override public final boolean isSeekable() {
         Attempt a = current;
-        return a != null && a.seekable && a.duration > 0;
+        return a != null && !a.item.live && a.seekable && a.duration > 0;
     }
 
     @Override public final List<Track> tracks() {
@@ -383,6 +429,9 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         volatile int buffered = -1, sarNum = 1, sarDen = 1;
         volatile long bytesPerSecond, transferMs;
         volatile boolean cacheHit;
+        volatile String videoDecoder = "";
+
+        @Override public void videoDecoder(String name) { videoDecoder = name == null ? "" : name; }
         volatile TrackList trackList;
         volatile Output bound;
         private PlaybackSourceResolver.Source source;
@@ -393,16 +442,35 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         private boolean restoringOutput;
         private final Runnable tick = () -> run(this::sample);
 
-        Attempt(PlaybackItem item, boolean requested) {
+        private final PlaybackSourceResolver owner;
+        private final boolean standby;
+        private final List<Runnable> detached = new ArrayList<>();
+        private final Runnable seekDeadline = () -> run(() -> {
+            if (!seeking) return;
+            // A decoder with unnumbered callbacks cannot identify a late acknowledgement.
+            // A timeout retires its outstanding seek until a new selection.
+            seekable = false;
+            rejectSeek(new java.util.concurrent.TimeoutException("Decoder seek timed out"));
+        });
+
+        Attempt(PlaybackItem item, boolean requested, PlaybackSourceResolver owner, boolean standby) {
+            this.owner = owner;
+            this.standby = standby;
             this.item = item;
             this.requested = requested;
         }
 
         @Override public boolean active() { return current == this; }
+        @Override public boolean standby() { return standby; }
+
+        private void notifyDetached() {
+            for (Runnable done : detached) main.post(done);
+            detached.clear();
+        }
 
         void resolve() {
             try {
-                PlaybackSourceResolver.Source result = resolver.resolve(app, item);
+                PlaybackSourceResolver.Source result = owner.resolve(app, item);
                 if (result == null) throw new FileNotFoundException("No playback source");
                 if (!active()) {
                     closeSource(result);
@@ -431,7 +499,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
                         try {
                             // JNI setup and Surface attachment can block. A stop queued
                             // behind either operation must not launch a stale source.
-                            driver = createDriver();
+                            driver = createDriver(owner);
                             if (active()) attach();
                             if (active()) driver.prepare(app, item, source, this);
                             else dispose();
@@ -479,7 +547,9 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
                 handoffPosition = driver.position();
             }
             driver.surface(s);
+            Output previous = bound;
             bound = snapshot;
+            if (previous != null && previous.surface != s) notifyDetached();
             if (s != null) {
                 long at = handoffPosition;
                 handoffPosition = -1;
@@ -493,7 +563,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
 
         void bindOutput() {
             // Platform MediaPlayer has undefined side effects while preparing.
-            if (prepared && bound != output) attach();
+            if (driver != null && bound != output && (prepared || driver.bindWhilePreparing())) attach();
         }
 
         void applyVolume() {
@@ -611,10 +681,19 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
 
         @Override public void ended() {
             post(() -> {
+                decoder.removeCallbacks(seekDeadline);
+                seeking = restoringOutput = false;
+                pendingSeek = -1;
                 requested = started = playing = false;
                 decoder.removeCallbacks(tick);
                 position = duration;
                 emit(l -> l.onEnded(item));
+            });
+        }
+
+        @Override public void seekRejected(Throwable reason) {
+            post(() -> {
+                if (seeking || pendingSeek >= 0) rejectSeek(reason);
             });
         }
 
@@ -630,8 +709,10 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
             long target = pendingSeek;
             pendingSeek = -1;
             try {
-                if (!seekable) throw new IllegalStateException("Source is not seekable");
+                if (!seekable || item.live || duration <= 0)
+                    throw new IllegalStateException("Source is not seekable");
                 seeking = true;
+                decoder.postDelayed(seekDeadline, 15_000L);
                 driver.seek(target);
             } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
                 rejectSeek(e);
@@ -639,6 +720,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         }
 
         void rejectSeek(Throwable reason) {
+            decoder.removeCallbacks(seekDeadline);
             seeking = false;
             if (restoringOutput) {
                 restoringOutput = false;
@@ -656,6 +738,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         @Override public void seekComplete() {
             post(() -> {
                 if (!seeking) return;
+                decoder.removeCallbacks(seekDeadline);
                 seeking = false;
                 sample();
                 boolean internal = restoringOutput;
@@ -704,6 +787,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void dispose() {
             if (disposed) return;
             disposed = true;
+            decoder.removeCallbacks(seekDeadline);
             decoder.removeCallbacks(tick);
             try {
                 if (driver != null) driver.release();
@@ -713,6 +797,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
             } finally {
                 driver = null;
                 bound = null;
+                notifyDetached();
                 if (source != null) {
                     closeSource(source);
                     source = null;

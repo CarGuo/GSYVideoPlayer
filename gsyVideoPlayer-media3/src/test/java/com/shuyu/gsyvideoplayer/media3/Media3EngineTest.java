@@ -64,6 +64,7 @@ public class Media3EngineTest {
     private final AtomicInteger longItemBytes = new AtomicInteger();
     private byte[] longVideo;
     private VideoRendererEventListener rendererEvents;
+    private SampleSink videoSink;
     private final CountDownLatch entered = new CountDownLatch(1);
     private final CountDownLatch resume = new CountDownLatch(1);
     private int frames;
@@ -104,7 +105,8 @@ public class Media3EngineTest {
                 }));
         engine = new Media3Engine(context, (h, v, a, t, m) -> {
             rendererEvents = v;
-            return new Renderer[]{new SampleSink(samples)};
+            videoSink = new SampleSink(samples);
+            return new Renderer[]{videoSink};
         }, ExoSourceManager.getLegacyInterceptor(), true);
         engine.setListener(new PlaybackEngine.Listener() {
             @Override public void onReady(PlaybackItem item) { ready.add(item); }
@@ -338,6 +340,34 @@ public class Media3EngineTest {
         rendererEvents.onVideoSizeChanged(new androidx.media3.common.VideoSize(100, 100, 2.0f));
         await(() -> sizes.contains("200x100"));
         assertTrue(sizes.contains("200x100"));
+        assertEquals(1, engine.getVideoSarNum());
+        assertEquals(1, engine.getVideoSarDen());
+        rendererEvents.onVideoDecoderInitialized("c2.android.avc.decoder", 100L, 8L);
+        await(() -> "c2.android.avc.decoder".equals(engine.getVideoDecoderName()));
+        engine.stop();
+        assertEquals("", engine.getVideoDecoderName());
+    }
+
+    @Test public void repeatedSeekToEndAcknowledgesTheRequestAndRestoresTerminalState() throws Exception {
+        PlaybackItem first = item("end");
+        com.shuyu.gsyvideoplayer.core.PlaybackController controller =
+            new com.shuyu.gsyvideoplayer.core.PlaybackController(engine);
+        controller.setSurfaceRequired(false);
+        controller.setForeground(true);
+        controller.setMediaItem(first);
+        await(() -> controller.state().ready);
+        videoSink.drain = true;
+        long duration = controller.getDuration();
+        assertTrue(duration > 0);
+        controller.seekTo(duration);
+        await(() -> controller.state().ended && !controller.state().seeking);
+        controller.seekTo(duration + 100);
+        await(() -> controller.state().ended && !controller.state().seeking);
+        assertNull(controller.state().seekError);
+        assertNull(controller.state().error);
+        assertEquals(1, controller.state().selection);
+        controller.close();
+        engine = null;
     }
 
     @Test public void tracksAndSeekBelongToOnlyOneSelection() throws Exception {
@@ -497,6 +527,7 @@ public class Media3EngineTest {
             new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_NORMAL);
         private final FormatHolder format = new FormatHolder();
         private boolean received;
+        volatile boolean drain;
 
         SampleSink(AtomicInteger samples) { this(samples, C.TRACK_TYPE_VIDEO); }
         SampleSink(AtomicInteger samples, int type) {
@@ -519,7 +550,7 @@ public class Media3EngineTest {
         @Override protected void onDisabled() { received = false; }
 
         @Override public void render(long positionUs, long elapsedRealtimeUs) {
-            if (received) return;
+            if (received && !drain) return;
             input.clear();
             int result = readSource(format, input, 0);
             if (result == C.RESULT_FORMAT_READ) result = readSource(format, input, 0);

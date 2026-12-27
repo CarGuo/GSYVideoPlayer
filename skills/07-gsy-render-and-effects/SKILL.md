@@ -1,7 +1,7 @@
 ---
 name: gsy-render-and-effects
-description: 三种渲染载体（TextureView / SurfaceView / GLSurfaceView）、显示比例（16:9/4:3/full/custom）、GL 滤镜与自定义 Shader。
-when_to_use: 想放竖屏视频、需要 GL 滤镜、要做全屏裁减/拉伸、SurfaceView 与动画冲突、想抓截图或 gif。
+description: 配置 17 输出、传统渲染载体和画面比例，验证 GL 重绘与窗口切换。
+when_to_use: 需要画面填充、调整宽高比、滤镜、截图，或排查全屏切换后的黑屏问题。
 inputs:
   - name: render_type
     description: TEXTURE / SURFACE / GLSURFACE
@@ -10,94 +10,45 @@ inputs:
     description: 显示比例枚举
     required: false
 outputs:
-  - 渲染载体 + 显示比例 + 滤镜均按需生效。
+  - 明确的渲染目标、尺寸策略和逐帧检查结果。
 references:
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/VideoOutput.java
+  - file: gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/GlVideoOutput.java
+  - file: app/src/main/java/com/example/gsyvideoplayer/session/effects/EffectsActivity.kt
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java
   - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/GSYRenderView.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/view/GSYVideoGLView.java
-  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/effect
-  - file: app/src/main/java/com/example/gsyvideoplayer/DetailFilterActivity.java
+  - file: gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GifCreateHelper.java
+  - file: doc/KEEP_LAST_FRAME.md
+  - file: doc/EFFECTS.md
 ---
 
-# gsy-render-and-effects
+# 视频输出、比例、滤镜与截图
 
-## 渲染类型 `GSYVideoType.setRenderType(int)`
+## 会话输出
 
-| 常量 | 值 | 说明 |
-|---|---|---|
-| `TEXTURE` | 0 | 默认，与动画/圆角/缩放兼容最好 |
-| `SURFACE` | 1 | 性能最好，但和 View 动画冲突 |
-| `GLSURFACE` | 2 | 必需，若要用 `setEffectFilter` |
+[PlayerView](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/PlayerView.java) 默认使用 [VideoOutput](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/VideoOutput.java) 的直接输出。使用 [GlVideoOutput](../../gsyVideoPlayer-ui/src/main/java/com/shuyu/gsyvideoplayer/ui/GlVideoOutput.java) 时把输出实例保存在当前页面，筛选错误后交给 UI。以下代码中的 `view` 是已绑定控制器的 `PlayerView`，`listener` 实现 `GlVideoOutput.ErrorListener`。
 
-见 [GSYVideoType#L39-L49](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java)。设置时机：`setUp` 之前，全局生效。
+```java
+GlVideoOutput output = new GlVideoOutput(listener);
+view.setVideoOutput(output);
+output.setFilter(GlVideoOutput.Filter.MONO);
+```
 
-## 显示比例 `GSYVideoType.setShowType(int)`
+可选 `ORIGINAL`、`MONO`、`WARM`、`NEGATIVE`、`PIXELATE` 和 `HIGH_CONTRAST`。用 `getRenderedFilter()` 和 `getRenderedFrames()` 核对实际绘制。暂停后连续换滤镜应更新同一画面，播放位置保持不变。参照 [EffectsActivity](../../app/src/main/java/com/example/gsyvideoplayer/session/effects/EffectsActivity.kt)。
 
-| 常量 | 值 | 说明 |
-|---|---|---|
-| `SCREEN_TYPE_DEFAULT` | 0 | 按视频原比例居中 |
-| `SCREEN_TYPE_16_9` | 1 | 强制 16:9 |
-| `SCREEN_TYPE_4_3` | 2 | 强制 4:3 |
-| `SCREEN_TYPE_18_9` | 6 | 全面屏 |
-| `SCREEN_TYPE_FULL` | 4 | 全屏裁减；`surface_container` 建议 `FrameLayout` |
-| `SCREEN_MATCH_FULL` | -4 | 全屏拉伸；`surface_container` 建议 `FrameLayout` |
-| `SCREEN_TYPE_CUSTOM` | -5 | 需先 `setScreenScaleRatio(float)` |
+## 标准控件
 
-见 [GSYVideoType#L10-L29](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java) 与 [GSYVideoType#L165-L167](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java)。
+| 设置 | 处理方式 |
+| --- | --- |
+| `GSYVideoType.setRenderType` | `TEXTURE` 适合普通变换，`SURFACE` 使用独立表面，`GLSURFACE` 对接自定义着色器。创建目标前配置 |
+| `GSYVideoType.setShowType` | `SCREEN_TYPE_DEFAULT`、`SCREEN_TYPE_16_9`、`SCREEN_TYPE_4_3`、`SCREEN_TYPE_18_9`、`SCREEN_TYPE_FULL` 或 `SCREEN_TYPE_CUSTOM` |
+| 自定义比例 | 先用 `setScreenScaleRatio` 设置有效宽高比，再选自定义模式。对当前控件调用 `changeTextureViewShowType()` |
+| 特效 | `setEffectFilter`、`setCustomGLRenderer`、`setMatrixGL` 作用于支持这些操作的目标。多步渲染检查上下文释放和重建 |
+| 截图 | `taskShotPic` 取画面，`taskShotPicWithView` 包含可合成的界面。保存使用 `saveFrame` 或 `saveFrameWithView`，检查异步结果 |
 
-## 硬解码开关
+[GSYVideoType](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java) 的静态配置跨实例共享。与 [GSYRenderView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/GSYRenderView.java) 配合时不要在外层再次固定原片比例。媒体解码偏好由内核决定，GL 仅处理输出。
 
-| 静态方法 | 说明 |
-|---|---|
-| `enableMediaCodec()` / `disableMediaCodec()` | IJK 硬解码总开关 [#L71-L79](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java) |
-| `enableMediaCodecTexture()` / `disableMediaCodecTexture()` | 硬解 + Texture 直渲染优化 [#L100-L108](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java) |
-| `enableSmartMediaCodec()` / `disableSmartMediaCodec()` | 硬解失败自动软解回退 [#L86-L94](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GSYVideoType.java) |
-| `isMediaCodec()` / `isMediaCodecTexture()` / `isSmartMediaCodec()` | 查询 |
+## 验收
 
-设置时机：**`setUp` 之前**，且**部分机型**需要在 `Application.onCreate` 就配好。
-
-## GL 滤镜
-
-需要满足两个条件：
-1. `GSYVideoType.setRenderType(GSYVideoType.GLSURFACE)`
-2. `builder.setEffectFilter(new XxxEffect())` 或 `player.setEffectFilter(...)`
-
-SDK 内置滤镜（在 `com.shuyu.gsyvideoplayer.render.effect.*`）：`AutoFixEffect`、`BarrelBlurEffect`、`BlackAndWhiteEffect`、`BrightnessEffect`、`ContrastEffect`、`CrossProcessEffect`、`DocumentaryEffect`、`DuotoneEffect`、`FillLightEffect`、`GammaEffect`、`GaussianBlurEffect`、`GrainEffect`、`GreyScaleEffect`、`HueEffect`、`InvertColorsEffect`、`LamoishEffect`、`NoEffect`、`OverlayEffect`、`PosterizeEffect`、`SampleBlurEffect`、`SaturationEffect`、`SepiaEffect`、`SharpnessEffect`、`TemperatureEffect`、`TintEffect`、`VignetteEffect`。目录：[render/effect](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/effect)。
-
-自定义 Shader：实现 [`GSYVideoGLView.ShaderInterface`](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/view/GSYVideoGLView.java)。Demo 里 4 个复杂样例：[GSYVideoGLViewCustomRender](../../app/src/main/java/com/example/gsyvideoplayer/effect/GSYVideoGLViewCustomRender.java) / 2 / 3 / 4，以及像素化 [PixelationEffect](../../app/src/main/java/com/example/gsyvideoplayer/effect/PixelationEffect.java)、BitmapOverlay [BitmapEffect](../../app/src/main/java/com/example/gsyvideoplayer/effect/BitmapEffect.java) / [BitmapIconEffect](../../app/src/main/java/com/example/gsyvideoplayer/effect/BitmapIconEffect.java)。
-
-## v14.0.0 多 pass 与新效果
-
-- `GSYVideoGLViewMultiPassRender` + `setMultiPassEffect` + `player.setCustomGLRenderer` 接入 `GaussianBlurMultiPassEffect` / `IterativeBlurPyramidEffect` / `BloomEffect`。这些不是单 pass `ShaderInterface` 滤镜，不能直接传给 `setEffectFilter`。
-- `LookupEffect(assetPath, intensity)` / `BeautyEffect(smoothLevel, whiteLevel)` / `GlitchEffect` / `CrtEffect` / `OldTvSignalEffect` 使用 `setEffectFilter`。LUT 必须由使用方放入自己的 assets；Demo 的三张图不在播放器 AAR 中。
-- `TextureShaderInterface` 在 GL 线程管理额外纹理；动态效果使用渲染器按秒绑定的 `uTime`。
-- 显示比例变化后，传统 View 调 `player.getCurrentPlayer().changeTextureViewShowType()`；Compose 调 `controller.changeTextureViewShowType()`。
-- 完整代码入口和实现文档见 [RECENT_FEATURES.md](../../doc/RECENT_FEATURES.md#v1400-gl-管线与新滤镜)。
-
-## 抓帧 / gif / 截图
-
-在 [GSYRenderView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/render/GSYRenderView.java)：
-
-| 方法 | 回调 | 说明 |
-|---|---|---|
-| `taskShotPic(GSYVideoShotListener)` | 返 Bitmap | 单帧截图 |
-| `saveFrame(File, GSYVideoShotSaveListener)` | 保存到磁盘 | 落盘截图 |
-| `GifCreateHelper.startGif(...)` + `GifCreateHelper` | 生成 gif | 见 [GifCreateHelper](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GifCreateHelper.java) |
-
-## Demo 对照
-
-- 滤镜集合：[DetailFilterActivity](../../app/src/main/java/com/example/gsyvideoplayer/DetailFilterActivity.java) + [DetailFilterComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/DetailFilterComposeActivity.kt)
-- 透明视频：[SampleTransparentVideo](../../app/src/main/java/com/example/gsyvideoplayer/video/SampleTransparentVideo.java) + [DetailTransparentActivity](../../app/src/main/java/com/example/gsyvideoplayer/DetailTransparentActivity.java)
-- 自定义 Render：[CustomRenderVideoPlayer](../../app/src/main/java/com/example/gsyvideoplayer/video/CustomRenderVideoPlayer.java)
-
-## 常见坑
-
-- `SurfaceView` 在 `RecyclerView` 里滑动会撕裂 / 覆盖 → 列表用 `TEXTURE`。
-- GL 效果的性能取决于分辨率、pass 数和设备；先评估 pass/金字塔层数与实际帧率，不能通过静默换成 TextureView 宣称效果已生效。
-- 竖屏视频强制 `SCREEN_TYPE_FULL` 会大幅裁减；建议 `SCREEN_TYPE_DEFAULT` + `setAutoFullWithSize(true)`。
-
-
-## 16.0.0 渲染与截图说明
-
-- `GifCreateHelper.createGif` 不再删除调用方传入的源图，且写入采用原子临时文件；录屏 GIF 限制 60s / 64 MiB。
-- `FrameCapture` 对截图施加内存上限与并发保护；`StandardGSYVideoPlayer` 提供 `taskShotPicWithView` / `saveFrameWithView`。
+用横屏、竖屏和带旋转元数据的样片切换比例，核对裁切和拉伸。切换窗口时先移交目标，禁止旧目标的销毁回调清掉新 Surface。截图、[GIF 导出](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/utils/GifCreateHelper.java) 都应限制分辨率与频率，受保护画面遵循内容权限。等待新首帧显示占位的策略见 [画面保留](../../doc/KEEP_LAST_FRAME.md) 和 [特效指南](../../doc/EFFECTS.md)。

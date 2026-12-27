@@ -79,8 +79,10 @@ public final class ProxyPlaybackSourceResolver implements PlaybackSourceResolver
     @Override public Source resolve(Context app, PlaybackItem item) throws IOException {
         Uri uri = Uri.parse(item.url);
         if (!item.cache || !supportsCaching(item, uri)) {
-            if (item.offlineOnly && !(!item.live && progressive(item, uri) && (item.url.startsWith("/") ||
-                "file".equals(uri.getScheme()) || "android.resource".equals(uri.getScheme())))) {
+            // 17.0.0. Packaged resources often end in an integer ID, not a file extension.
+            // Keep the playlist and manifest checks even for a packaged URL.
+            boolean local = item.url.startsWith("/") || "file".equals(uri.getScheme()) || packaged(uri);
+            if (item.offlineOnly && (!local || item.live || !progressive(item, uri))) {
                 throw new FileNotFoundException("No offline representation for this source");
             }
             return new Source(item.url, item.headers, null);
@@ -107,6 +109,10 @@ public final class ProxyPlaybackSourceResolver implements PlaybackSourceResolver
         }
     }
 
+    private static boolean packaged(Uri uri) {
+        return "assets".equals(uri.getScheme()) || "android.resource".equals(uri.getScheme());
+    }
+
     private static boolean progressive(PlaybackItem item, Uri uri) {
         String path = uri.getLastPathSegment();
         if (path != null) {
@@ -126,7 +132,7 @@ public final class ProxyPlaybackSourceResolver implements PlaybackSourceResolver
             case "mp4": case "m4v": case "m4a": case "mp3": case "mov": case "mkv":
             case "webm": case "ogg": case "opus": case "wav": case "flac": case "aac":
             case "3gp": case "ts": case "flv": case "avi": return true;
-            case "": return type.startsWith("audio/") || type.startsWith("video/");
+            case "": return packaged(uri) || type.startsWith("audio/") || type.startsWith("video/");
             default: return false;
         }
     }

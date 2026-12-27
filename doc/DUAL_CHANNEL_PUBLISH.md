@@ -11,20 +11,22 @@
 
 ## 本地核对
 
-以下命令生成本地产物及 POM，不上传远端；两组分别执行：
+分两次生成 [20 个模块](DEPENDENCIES.md#artifacts)的本地产物、POM 和 Gradle 元数据，以下命令不上传远端。
 
 ```sh
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=github
-./gradlew publishToMavenLocal verifyCastDependencyIsolation -PPUBLISH_TARGET=mavenCentral
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=github \
+    generateMetadataFileForReleasePublication generatePomFileForReleasePublication verifyCastDependencyIsolation
+./gradlew -Pandroid.builder.sdkDownload=false -PPUBLISH_TARGET=mavenCentral \
+    generateMetadataFileForMavenCentralPublication generatePomFileForMavenCentralPublication verifyCastDependencyIsolation
 ```
 
 Maven Central 签名使用 `GPG_PRIVATE_KEY`（base64 ASCII-armored 私钥）和 `GPG_PASSPHRASE` 两个环境变量；凭据配置见 [完整指南](MAVEN_CENTRAL_PUBLISH.md)。检查所有模块版本一致，内部坐标使用对应 group，默认 java/整包没有 jUPnP/Jetty，只有可选 cast 包含这些依赖。
 
 ## 发布验证与签名
 
-标签发布与 Central 工作流先调用同一提交的 CI。执行 [tests/verify-release.sh](../tests/verify-release.sh) 只生成本地包和元数据，隔离目录为 `build/verification-maven17`。正式上传仍要单独授权。
+标签发布与 Central 工作流先调用同一提交的 CI。`verifyCastDependencyIsolation` 检查 core、整包和 cast 的 POM。[tests/verify-release.sh](../tests/verify-release.sh) 还会运行单元测试、Lint、双渠道元数据校验和混淆消费端构建。本地发布目录为 `build/verification-maven17`，详见 [R8 验证](R8_ANALYZER_REPORT.md)。
 
-Demo 本地 Release 默认输出 app-release-unsigned.apk。需要签名时从安全环境注入 GSY_SIGNING_FILE、GSY_STORE_PASSWORD、GSY_KEY_ALIAS、GSY_KEY_PASSWORD。标签构建沿用现有签名文件位置，另外三个值必须在仓库的受控 Secrets 中提供。缺少配置时签名步骤会失败，不能把未签名 APK 当作正式版本。不要将密码、证书或测试私钥写入源码。库的 Maven 签名与 APK 签名分别管理。
+Demo 本地 Release 默认输出 app-release-unsigned.apk。需要签名时从安全环境注入 GSY_SIGNING_FILE、GSY_STORE_PASSWORD、GSY_KEY_ALIAS、GSY_KEY_PASSWORD。标签构建默认读取 `release.jks`，如已设置 `GSY_SIGNING_KEY_BASE64` 则使用临时目录下解码的签名文件。仓库 Secrets 还需配置 `GSY_STORE_PASSWORD`、`GSY_KEY_ALIAS` 和 `GSY_KEY_PASSWORD`。缺少配置时签名步骤会失败，不能把未签名 APK 当作正式版本。不要将密码、证书或测试私钥写入源码。库的 Maven 签名与 APK 签名分别管理。
 
 ## 实际上传任务
 
@@ -44,7 +46,7 @@ Maven Central 使用 Portal User Token 及 GPG 环境变量：
 
 ## tag 与工作流
 
-[release.yml](../.github/workflows/release.yml) 在 `v*` tag 上构建 Release APK、创建 GitHub Release 并发布 GitHub Packages；[publish-maven-central.yml](../.github/workflows/publish-maven-central.yml) 同时发布 Maven Central。两者使用 JDK 21，独立运行；普通 master 文档提交只触发 CI。
+[release.yml](../.github/workflows/release.yml) 在 `v*` tag 上构建 Release APK、创建 GitHub Release 并发布 GitHub Packages；[publish-maven-central.yml](../.github/workflows/publish-maven-central.yml) 同时发布 Maven Central。两者使用 JDK 21，独立运行。普通分支推送不触发发布。仅修改 Markdown 等忽略路径时，[CI](../.github/workflows/ci.yml) 也会跳过。
 
 为新版本先修改 `PROJ_VERSION`、核对对应提交，再创建与版本一致的 annotated tag：
 
@@ -55,18 +57,18 @@ git tag -a "$release_tag" -m "$release_tag"
 git push origin "$release_tag"
 ```
 
-当前手动 workflow 的 `version` 输入不会自动改写 `PROJ_VERSION`；发布前必须核对所选 ref 的属性，不能把输入值当作最终产物版本。
+手动触发 Central 工作流时，`version` 必须与所选 ref 的 `PROJ_VERSION` 一致。版本不匹配时工作流会失败。
 
 ## 使用方
 
-以下 Maven Central 代码使用已发布的 16.0.0，仅供核对仓库渠道。接入 17 源码使用[模块依赖](DEPENDENCIES.md)。
+下例为 17.0.0 发布后的 Maven Central 写法。确认公开仓库可下载后再升级，完整组合见[模块依赖](DEPENDENCIES.md)。
 
 ```groovy
 repositories { mavenCentral() }
 dependencies {
-    implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
+    implementation 'io.github.carguo:gsyvideoplayer:17.0.0'
     // 可选投屏：API 26
-    implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
+    implementation 'io.github.carguo:gsyvideoplayer-cast:17.0.0'
 }
 ```
 

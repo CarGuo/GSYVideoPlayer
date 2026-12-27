@@ -6,6 +6,9 @@ The table maps risks to runnable checks. Unit tests, device scripts and hands-on
 
 | Risk | Runnable checks | Required observations |
 | --- | --- | --- |
+| Existing Java callers | [Builder](../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/BuilderContractTest.java) · [Window handoff](../gsyVideoPlayer-java/src/test/java/com/shuyu/gsyvideoplayer/LegacyWindowHandoffTest.java) · [View tests](JAVA_TEST_PLAYBOOK.md#en) | Keep existing setup, callbacks and pause intent across window changes |
+| Compose | [Controller](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/ControllerSessionTest.kt) · [Output ownership](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/render/view/OutputOwnershipTest.kt) · [Device tests](COMPOSE_TEST_PLAYBOOK.md#en) | Recomposition must not restart playback. Old output disposal must leave the active picture intact |
+| IJK startup | [Native priming](../tests/verify-ijk-priming.py) · [Test signals](VIDEO_URLS.md#en) | Verify continued progress after a SoundTouch change, seek and audio track switch |
 | Selection and lifecycle | [PlaybackController](../gsyVideoPlayer-core/src/test/java/com/shuyu/gsyvideoplayer/core/PlaybackControllerTest.java) · [NativePlaybackEngine](../gsyVideoPlayer-core/src/test/java/com/shuyu/gsyvideoplayer/core/engine/NativePlaybackEngineTest.java) | Stale events cannot restart a retired or timed-out selection |
 | Feed and resource limits | [FeedEngineFactory](../gsyVideoPlayer-core/src/test/java/com/shuyu/gsyvideoplayer/core/FeedEngineFactoryTest.java) · [FeedPolicy](../app/src/test/java/com/example/gsyvideoplayer/compose/host/FeedPolicyTest.kt) | Only one candidate is retained and disabling preload releases it. Reversal shows the selected page |
 | Outputs, ads and comments | [PlayerView](../gsyVideoPlayer-ui/src/test/java/com/shuyu/gsyvideoplayer/ui/PlayerViewTest.java) · [AdSchedule](../gsyVideoPlayer-ui/src/test/java/com/shuyu/gsyvideoplayer/ui/AdScheduleTest.java) | Safe window handoff, content restoration on ad failure, paused and sought comments |
@@ -14,6 +17,8 @@ The table maps risks to runnable checks. Unit tests, device scripts and hands-on
 | Streaming and offline | [PlaybackCacheRouting](../gsyVideoPlayer-media3/src/test/java/com/shuyu/gsyvideoplayer/media3/PlaybackCacheRoutingTest.java) · [CacheIntegrity](../gsyVideoPlayer-media3/src/test/java/com/shuyu/gsyvideoplayer/media3/CacheIntegrityTest.java) | No upstream request for missing offline data. Failures cannot certify a download |
 | Casting | [CastRoute](../gsyVideoPlayer-cast/src/test/java/com/shuyu/gsyvideoplayer/cast/CastRouteTest.java) · [JupnpDlnaSession](../gsyVideoPlayer-cast/src/test/java/com/shuyu/gsyvideoplayer/cast/dlna/JupnpDlnaSessionTest.java) · [JupnpDiscovery](../gsyVideoPlayer-cast/src/test/java/com/shuyu/gsyvideoplayer/cast/dlna/JupnpDiscoveryTest.java) | Safe return and observable failures. Check the actual audio owner separately |
 | Lists and windows | [LibraryPolicy](../app/src/test/java/com/example/gsyvideoplayer/session/library/LibraryPolicyTest.kt) | Keep the correct item while changing episode or layout |
+| List navigation, toolkit and Compose widgets | [Autoplay rules](../app/src/test/java/com/example/gsyvideoplayer/session/ListDetailActivityTest.kt) · [Demo checks](../tests/verify-showcase.py) | Same selection across detail and PiP, real output from both Compose entry points, captions, filter pixels and distinct exported frames |
+| Media3 audio output | [Playback Lab](../tests/r8-consumer/run-audio.py) | Nonzero PCM with 1 s and 0.5 s pulse spacing, mute, gain changes and advancing AudioTrack heads |
 
 ## Device evidence
 

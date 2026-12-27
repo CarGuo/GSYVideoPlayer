@@ -65,7 +65,10 @@ public final class SystemPlaybackEngine extends NativePlaybackEngine {
                 return true;
             });
             player.setOnErrorListener((p, what, extra) -> {
-                events.error(new IOException("MediaPlayer error " + what + " (" + extra + ")"));
+                // 17.0.0. A rejected operation is not a terminal decoder error.
+                IOException failure = new IOException("MediaPlayer error " + what + " (" + extra + ")");
+                if (what == 38 || what == -38) events.seekRejected(failure);
+                else events.error(failure);
                 return true;
             });
             player.setDataSource(app, Uri.parse(source.url), source.headers);

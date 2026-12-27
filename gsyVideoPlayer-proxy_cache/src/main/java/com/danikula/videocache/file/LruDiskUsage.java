@@ -36,7 +36,8 @@ public abstract class LruDiskUsage implements DiskUsage {
         Files.setLastModifiedNow(file);
         List<File> files = new ArrayList<>();
         for (File candidate : Files.getLruListFiles(file.getParentFile())) {
-            if (filter.accept(candidate)) files.add(candidate);
+            // 17.0.0. A validator is part of the partial entry, not an independent LRU item.
+            if (!FileCache.isValidator(candidate) && filter.accept(candidate)) files.add(candidate);
         }
         trim(files);
     }
