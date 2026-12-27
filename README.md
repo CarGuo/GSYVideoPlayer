@@ -1,6 +1,6 @@
-![](./img/home_logo.png)
+[![GSYVideoPlayer](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/logo.webp)](./img/home_logo.png)
 
-**[中文文档](README_CN.md)** · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
+**[中文文档](README_CN.md)** · [Demos](#player-gallery) · [Architecture](#player-architecture) · [Original demos](#original-demos) · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
 
 ## Supports [IJKPlayer](https://github.com/CarGuo/ijkplayer), [Media3(EXOPlayer2)](https://github.com/androidx/media), MediaPlayer, AliPlayer, implementing a multi-functional video player. (Please read the following instructions carefully, most questions can be answered below).
 
@@ -436,60 +436,77 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
  Version Update Instructions        | **[--- Version Update Instructions - Entrance](doc/UPDATE_VERSION_EN.md)**
  compileSdk too high | --- **[#3514](https://github.com/CarGuo/GSYVideoPlayer/issues/3514)**
 
-### Playback architecture in v16
+<a id="player-architecture"></a>
 
-![How Views and Compose connect to the manager, playback engine, cache and video output](./img/StructureChart2.jpg)
+### Architecture and structure
 
-<details>
-<summary>Explore fullscreen transitions, modules, playback engines and caches</summary>
+[Layers and extension points](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [Jump to demos](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
 
-**Fullscreen transition**　Binding a new fullscreen Surface to the running player changes `outputId` while preserving `sessionId` and `attemptId`.
+#### Project structure and build
 
-![Sequence of calls from inline playback to fullscreen](./img/StructureChart3.jpg)
+[![Demo app, aggregate library, optional modules and build outputs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/project.svg)](./img/readme/project.svg)
 
-**Module dependencies**　Follow the arrows to see what the aggregate and optional modules include.
+#### Playback architecture
 
-![Direct dependencies among the 15 Maven Central modules](./img/p1.png)
+[![How Views and Compose connect to the manager, playback backend, cache and video output](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
 
-**Playback engines**　`PlayerFactory` connects four backends through `IPlayerManager`.
+#### View hierarchy
 
-![IJK, Media3, platform MediaPlayer and AliPlayer](./img/p2.png)
+[![From FrameLayout to the standard player, compact player and Compose host](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/views.svg)](./img/readme/views.svg)
 
-**Caching**　The proxy, Media3 streaming cache and offline downloads use separate directories.
+#### Module dependencies
 
-![Cache implementations, data sources and directories](./img/p4.png)
+[![Dependencies of the aggregate library, optional modules and individual ABIs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p1.svg)](./img/readme/p1.svg)
 
-</details>
+#### Playback engines
 
-[Layers and extension points](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
+[![PlayerFactory, IPlayerManager and four playback engines](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p2.svg)](./img/readme/p2.svg)
+
+#### Cache structure
+
+[![Proxy cache, Media3 streaming cache and offline downloads](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p4.svg)](./img/readme/p4.svg)
+
+#### Fullscreen transition
+
+In this example, the fullscreen view binds a new Surface. The `sessionId` and `attemptId` remain the same and `outputId` advances.
+
+[![Handoff from the inline view to a new fullscreen Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
 
 <a id="player-gallery"></a>
 
 ## IV. Running Effect
 
-These recordings use v16.0.0 controls on an Android device. The demo page uses a re-encoded project clip, local comments and thumbnails.
+Recorded on an Android device with v16.0.0 controls, a re-encoded project sample clip, local comments and thumbnails. Select a preview to open the GIF or full screenshot.
 
-### Mirroring, rotation and aspect ratio
+### 1. Mirroring, rotation and aspect ratio
 
-![Changing the mirror mode, rotation and aspect ratio during playback](./img/11.gif)
+[![Mirror, rotate and change the aspect ratio during playback](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/v16-11.webp)](./img/11.gif)
 
-### Lists and windows
+### 2. List playback, fullscreen and floating windows
 
-| Switch videos | Enter and exit fullscreen | Return from a floating window |
-| :---: | :---: | :---: |
-| <img src="./img/22.gif" alt="Switch videos" width="236"> | <img src="./img/33.gif" alt="Enter and exit fullscreen" width="236"> | <img src="./img/44.gif" alt="Return from a floating window" width="236"> |
+[Switch videos](./img/22.gif) · [Toggle fullscreen](./img/33.gif) · [Use a floating window](./img/44.gif)
 
-### Comments and video effects
+<p>
+<a href="./img/22.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/v16-22.webp" alt="Scroll the list and play the next video" width="242"></a>
+<a href="./img/33.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-33.webp" alt="Enter fullscreen and return to the list" width="242"></a>
+<a href="./img/44.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-44.webp" alt="Use a floating window while scrolling and return to the list" width="242"></a>
+</p>
 
-| Scrolling comments | Switch GL filters |
-| :---: | :---: |
-| <img src="./img/55.gif" alt="Scrolling comments" width="372"> | <img src="./img/09.gif" alt="Switch GL filters" width="372"> |
+### 3. Scrolling comments
 
-<img src="./img/99.png" alt="Portrait video with blurred side panels" width="600">
+[![Scrolling comments](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-55.webp)](./img/55.gif)
 
-### Seek previews
+### 4. GL filters
 
-![WebVTT thumbnails follow the seek position](./img/07.gif)
+[![Switch between the original image, grayscale, sepia and duotone](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-09.webp)](./img/09.gif)
+
+### 5. Blurred background
+
+<a href="./img/99.png"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/v16-99.webp" alt="Portrait video with blurred side panels" width="480"></a>
+
+### 6. Seek previews
+
+[![Preview WebVTT thumbnails while seeking](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-07.webp)](./img/07.gif)
 
 The demo now uses a WebVTT thumbnail track for seek preview instead of extracting many frames from the original video on the client. The VTT can point to separate images or sprite coordinates:
 
@@ -500,7 +517,31 @@ WEBVTT
 160p-00001.jpg#xywh=0,0,284,160
 ```
 
-Library APIs include `GSYVideoPreviewVttParser`, `GSYVideoPreviewProvider`, and `GSYVideoPreviewFrame`. The app layer loads the frame image and crops the sprite area if needed. See `PreViewGSYVideoPlayer#setPreviewVttUrl(String previewVttUrl)`.
+Library APIs include `GSYVideoPreviewVttParser`, `GSYVideoPreviewProvider`, and `GSYVideoPreviewFrame`. The app layer loads the frame image and crops the sprite area if needed. See `setPreviewVttUrl(String)` in [PreViewGSYVideoPlayer](./app/src/main/java/com/example/gsyvideoplayer/video/PreViewGSYVideoPlayer.java#L204).
+
+<a id="original-demos"></a>
+
+### Original demos
+
+These recordings show the original demo UI and animations. Select a preview for the original recording or screenshot.
+
+**Mirroring · Floating player · List to detail · Rotation · Scrolling comments**
+
+<p>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/11.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-11.webp" alt="Original player and mirroring" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/22.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-22.webp" alt="Original list and floating player" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/33.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-33.webp" alt="Original list-to-detail transition" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/44.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-44.webp" alt="Original screen rotation" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/55.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-55.webp" alt="Original scrolling comments" width="144"></a>
+</p>
+
+**GL effects · Blurred background · Seek preview**
+
+<p>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/09.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-09.webp" alt="Original GL effects" width="242"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/99.png"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-99.webp" alt="Original blurred background" width="242"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/07.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-07.webp" alt="Original seek preview" width="242"></a>
+</p>
 
 ## V. Recent Versions
 

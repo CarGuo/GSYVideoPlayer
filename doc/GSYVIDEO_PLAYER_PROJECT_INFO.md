@@ -4,20 +4,20 @@
 
 ### 从控件到画面输出
 
-![View 和 Compose 共用的播放管理、内核与画面输出](../img/StructureChart2.jpg)
+[![View 和 Compose 共用的播放管理、内核与画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](../img/readme/StructureChart2.svg)
 
 1. **接收操作**　View 页面可直接使用 `StandardGSYVideoPlayer`。自绘 Compose 控制层通过 `GSYPlayerController` 操作 `GSYComposeHostPlayer`。两条路径都复用 `GSYVideoView` 的播放逻辑。
 2. **管理会话**　控件通过 `GSYVideoViewBridge` 请求播放。默认管理器 `GSYVideoManager` 继承 `GSYVideoBaseManager`，并通过 `GSYMediaPlayerListener` 将事件交给当前控件。
 3. **选择内核和缓存**　`IPlayerManager` 负责操作内核，`ICacheManager` 负责缓存接入。IJK、系统 MediaPlayer、Media3 和阿里云播放器的配置方式见[内核与缓存](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback)。
 4. **绑定画面**　`GSYTextureRenderView` 通过 `GSYRenderView` 管理 TextureView、SurfaceView 或 GL 渲染。输出 Surface 经管理器传给内核。
 
-[模块依赖](../img/p1.png) · [播放内核](../img/p2.png) · [缓存路径](../img/p4.png)
+[项目结构](../img/readme/project.svg) · [控件继承](../img/readme/views.svg) · [模块依赖](../img/p1.png) · [播放内核](../img/p2.png) · [缓存路径](../img/p4.png)
 
 ### 切换全屏时哪些状态会变
 
 下图展示全屏控件接管同一次播放并绑定新 Surface 的过程。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。仅移动原有渲染控件时，不能单凭窗口变化判断是否产生了新输出。
 
-![全屏控件接管回调并绑定新 Surface](../img/StructureChart3.jpg)
+[![全屏控件接管回调并绑定新 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](../img/readme/StructureChart3.svg)
 
 ### 近期能力对应的层级
 

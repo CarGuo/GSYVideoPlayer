@@ -1,7 +1,7 @@
 
-**[Click to see the English version](README.md)** · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki) · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN)
+**[English](README.md)** · [运行效果](#player-gallery) · [架构图](#player-architecture) · [原版演示](#original-demos) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki) · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN)
 
-![](./img/home_logo.png)
+[![GSYVideoPlayer](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/logo.webp)](./img/home_logo.png)
 
 ## 支持 [IJKPlayer](https://github.com/CarGuo/ijkplayer)、 [Media3(EXOPlayer2)](https://github.com/androidx/media)、MediaPlayer、AliPlayer，实现了多功能的视频播放器。 (请仔细阅读下方各项说明，大多数问题可在下方找到解答)。
 
@@ -437,60 +437,77 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
  版本更新说明        | **[--- 版本更新说明 - 入口](doc/UPDATE_VERSION.md)**
  compileSdk 太高 | --- **[#3514](https://github.com/CarGuo/GSYVideoPlayer/issues/3514)**
 
-### v16 播放架构
+<a id="player-architecture"></a>
 
-![View 和 Compose 如何连接播放管理器、内核、缓存和画面输出](./img/StructureChart2.jpg)
+### 架构图与结构图
 
-<details>
-<summary>展开查看全屏切换、模块依赖、内核与缓存</summary>
+[分层说明与扩展点](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md) · [直接看运行效果](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
 
-**全屏切换**　同一次播放绑定新的全屏 Surface 时，`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。
+#### 项目结构与构建
 
-![从页面内播放切换到全屏的时序](./img/StructureChart3.jpg)
+[![Demo、整包、可选模块和构建产物](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/project.svg)](./img/readme/project.svg)
 
-**模块依赖**　按箭头查看整包和各可选模块引入的依赖。
+#### 播放架构
 
-![Maven Central 上 15 个模块的直接依赖](./img/p1.png)
+[![View 和 Compose 如何连接播放管理器、内核、缓存和画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
 
-**播放内核**　`PlayerFactory` 通过 `IPlayerManager` 接入四种内核。
+#### 控件继承关系
 
-![IJK、Media3、系统 MediaPlayer 与阿里云播放器](./img/p2.png)
+[![从 FrameLayout 到标准播放器、简版播放器和 Compose 宿主](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/views.svg)](./img/readme/views.svg)
 
-**缓存**　代理缓存、Media3 播放缓存和离线下载使用各自的目录。
+#### 模块依赖
 
-![缓存实现、数据来源与目录](./img/p4.png)
+[![整包、可选模块和独立 ABI 的依赖关系](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p1.svg)](./img/readme/p1.svg)
 
-</details>
+#### 播放内核
 
-[分层说明与扩展点](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
+[![PlayerFactory、IPlayerManager 和四种播放内核](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p2.svg)](./img/readme/p2.svg)
+
+#### 缓存结构
+
+[![代理缓存、Media3 播放缓存与离线下载](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p4.svg)](./img/readme/p4.svg)
+
+#### 全屏切换时序
+
+示例中，全屏控件绑定新的 Surface。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。
+
+[![同一次播放从页面内切换到新的全屏 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
 
 <a id="player-gallery"></a>
 
 ## 四、运行效果
 
-以下画面在 Android 真机上录制。演示页使用 v16.0.0 控件、转码后的项目样片、本地弹幕和缩略图。
+以下动图使用 v16.0.0 控件在 Android 真机上录制。演示页使用转码后的项目样片、本地弹幕和缩略图。点击可查看 GIF 或原图。
 
-### 镜像、旋转与画面比例
+### 1. 镜像、旋转与画面比例
 
-![播放中切换镜像、旋转角度和画面比例](./img/11.gif)
+[![播放中切换镜像、旋转和显示比例](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/v16-11.webp)](./img/11.gif)
 
-### 列表与窗口切换
+### 2. 列表切换、全屏与小窗
 
-| 切换列表视频 | 进入全屏再返回 | 小窗播放再回到列表 |
-| :---: | :---: | :---: |
-| <img src="./img/22.gif" alt="切换列表视频" width="236"> | <img src="./img/33.gif" alt="进入全屏再返回" width="236"> | <img src="./img/44.gif" alt="小窗播放再回到列表" width="236"> |
+[列表切换](./img/22.gif) · [全屏切换](./img/33.gif) · [小窗播放](./img/44.gif)
 
-### 弹幕与画面效果
+<p>
+<a href="./img/22.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/v16-22.webp" alt="滚动列表并切换视频" width="242"></a>
+<a href="./img/33.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-33.webp" alt="进入全屏再回到原列表" width="242"></a>
+<a href="./img/44.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-44.webp" alt="滚动时切入小窗并返回原位置" width="242"></a>
+</p>
 
-| 滚动弹幕 | 切换 GL 滤镜 |
-| :---: | :---: |
-| <img src="./img/55.gif" alt="滚动弹幕" width="372"> | <img src="./img/09.gif" alt="切换 GL 滤镜" width="372"> |
+### 3. 弹幕
 
-<img src="./img/99.png" alt="竖屏视频居中，两侧填充模糊背景" width="600">
+[![滚动弹幕](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-55.webp)](./img/55.gif)
 
-### 拖动进度条预览
+### 4. GL 滤镜
 
-![拖动进度条时显示对应的 WebVTT 缩略图](./img/07.gif)
+[![在原色、黑白、棕褐色和双色滤镜之间切换](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-09.webp)](./img/09.gif)
+
+### 5. 模糊背景填充
+
+<a href="./img/99.png"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/v16-99.webp" alt="竖屏视频居中，两侧填充模糊背景" width="480"></a>
+
+### 6. 拖动进度条预览
+
+[![拖动进度条查看对应时间的缩略图](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@0c52877d6df1e77fca0eb32f8d65213d390cf7ee/img/readme/v16-07.webp)](./img/07.gif)
 
 当前 demo 使用 WebVTT 缩略图轨道实现预览，不再对原视频做客户端批量抽帧。VTT 可以指向独立图片，也可以指向雪碧图坐标，例如：
 
@@ -501,7 +518,31 @@ WEBVTT
 160p-00001.jpg#xywh=0,0,284,160
 ```
 
-库层提供了 `GSYVideoPreviewVttParser`、`GSYVideoPreviewProvider`、`GSYVideoPreviewFrame`，业务层只需要把 VTT 解析成 provider，再按拖动进度取出对应图片和裁剪区域。demo 可参考 `PreViewGSYVideoPlayer#setPreviewVttUrl(String previewVttUrl)`。
+库层提供了 `GSYVideoPreviewVttParser`、`GSYVideoPreviewProvider`、`GSYVideoPreviewFrame`，业务层只需要把 VTT 解析成 provider，再按拖动进度取出对应图片和裁剪区域。可参考 [PreViewGSYVideoPlayer](./app/src/main/java/com/example/gsyvideoplayer/video/PreViewGSYVideoPlayer.java#L204) 的 `setPreviewVttUrl(String)` 方法。
+
+<a id="original-demos"></a>
+
+### 原版演示
+
+保留早期 Demo 的界面与动画。点击预览可查看原始录屏或截图。
+
+**镜像播放 · 列表小窗 · 列表转详情 · 横竖屏切换 · 弹幕**
+
+<p>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/11.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-11.webp" alt="原版播放与镜像" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/22.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-22.webp" alt="原版列表与小窗播放" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/33.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-33.webp" alt="原版列表转详情动画" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/44.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-44.webp" alt="原版横竖屏切换" width="144"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/55.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-55.webp" alt="原版弹幕" width="144"></a>
+</p>
+
+**GL 特效 · 模糊背景 · 进度预览**
+
+<p>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/09.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-09.webp" alt="原版 GL 特效" width="242"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/99.png"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-99.webp" alt="原版模糊背景" width="242"></a>
+<a href="https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/img/07.gif"><img src="https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/original-07.webp" alt="原版进度预览" width="242"></a>
+</p>
 
 ## 五、近期版本
 

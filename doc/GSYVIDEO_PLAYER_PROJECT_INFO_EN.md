@@ -4,20 +4,20 @@
 
 ### From controls to video output
 
-![Playback manager, engines and video output shared by Views and Compose](../img/StructureChart2.jpg)
+[![Playback manager, engines and video output shared by Views and Compose](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](../img/readme/StructureChart2.svg)
 
 1. **Handle input.** A View screen can use `StandardGSYVideoPlayer` directly. Custom Compose controls use `GSYPlayerController` to operate `GSYComposeHostPlayer`. Both paths reuse the playback logic in `GSYVideoView`.
 2. **Manage the session.** The view requests playback through `GSYVideoViewBridge`. The default manager, `GSYVideoManager`, extends `GSYVideoBaseManager` and delivers events to the active view through `GSYMediaPlayerListener`.
 3. **Select an engine and cache.** `IPlayerManager` controls the backend. `ICacheManager` integrates the cache. See [Engines and caching](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback-EN) for IJK, platform MediaPlayer, Media3 and AliPlayer.
 4. **Bind the output.** `GSYTextureRenderView` uses `GSYRenderView` to manage a TextureView, SurfaceView or GL renderer. The manager passes the output Surface to the backend.
 
-[Module dependencies](../img/p1.png) · [Playback engines](../img/p2.png) · [Cache directories](../img/p4.png)
+[Project structure](../img/readme/project.svg) · [View hierarchy](../img/readme/views.svg) · [Module dependencies](../img/p1.png) · [Playback engines](../img/p2.png) · [Cache directories](../img/p4.png)
 
 ### What changes in fullscreen
 
 In this example, the fullscreen view takes over the running player and binds a new Surface. The `sessionId` and `attemptId` remain the same and `outputId` advances. Moving an existing render view between windows can reuse the same output.
 
-![The fullscreen view takes over callbacks and binds a new Surface](../img/StructureChart3.jpg)
+[![The fullscreen view takes over callbacks and binds a new Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](../img/readme/StructureChart3.svg)
 
 ### Recent Features By Layer
 
