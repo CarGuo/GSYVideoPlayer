@@ -443,35 +443,47 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 
 [分层说明与扩展点](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md) · [直接看运行效果](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
 
-#### 项目结构与构建
+#### v16 改了什么
 
-[![Demo、整包、可选模块和构建产物](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/project.svg)](./img/readme/project.svg)
+v15 通过播放器实例和代次过滤旧回调。v16 把每次接受的 `prepare()` 作为一次播放会话，分别跟踪解码重试、画面输出、定位和重播。
+
+[![视频 A 切全屏、回退到软解后保持同一会话，换到视频 B 才创建新会话](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session-zh.svg)](./img/readme/session-zh.svg)
+
+切到全屏时，视频 A 可以接着播。开启 IJK 智能硬解回退后，遇到支持回退的错误，A 可以改用软解。切到视频 B 后，A 迟到的完成回调不会结束 B。
 
 #### 播放架构
 
-[![View 和 Compose 如何连接播放管理器、内核、缓存和画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
+[![View 和 Compose 如何连接播放管理器、内核、缓存和画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2-zh.svg)](./img/readme/StructureChart2-zh.svg)
 
-#### 控件继承关系
-
-[![从 FrameLayout 到标准播放器、简版播放器和 Compose 宿主](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/views.svg)](./img/readme/views.svg)
-
-#### 模块依赖
-
-[![整包、可选模块和独立 ABI 的依赖关系](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p1.svg)](./img/readme/p1.svg)
+View、Compose 和四种播放内核沿用原来的接入方式。`cacheWithPlay` 用于边播边存，竖滑示例仍在选中下一页时才准备该视频。
 
 #### 播放内核
 
-[![PlayerFactory、IPlayerManager 和四种播放内核](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p2.svg)](./img/readme/p2.svg)
+[![PlayerFactory、IPlayerManager 和四种播放内核](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p2-zh.svg)](./img/readme/p2-zh.svg)
 
 #### 缓存结构
 
-[![代理缓存、Media3 播放缓存与离线下载](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p4.svg)](./img/readme/p4.svg)
+[![代理缓存、Media3 播放缓存与离线下载](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p4-zh.svg)](./img/readme/p4-zh.svg)
+
+v16.0.0 使用 Media3 播放 HLS 直播时，建议关闭该源的播放缓存，避免重复读取旧的直播清单。
 
 #### 全屏切换时序
 
 示例中，全屏控件绑定新的 Surface。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。
 
-[![同一次播放从页面内切换到新的全屏 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
+[![同一次播放从页面内切换到新的全屏 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3-zh.svg)](./img/readme/StructureChart3-zh.svg)
+
+#### 控件继承关系
+
+[![从 FrameLayout 到标准播放器、简版播放器和 Compose 宿主](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/views-zh.svg)](./img/readme/views-zh.svg)
+
+#### 项目结构与构建
+
+[![Demo、整包、可选模块和构建产物](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/project-zh.svg)](./img/readme/project-zh.svg)
+
+#### 模块依赖
+
+[![整包、可选模块和独立 ABI 的依赖关系](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p1-zh.svg)](./img/readme/p1-zh.svg)
 
 <a id="player-gallery"></a>
 

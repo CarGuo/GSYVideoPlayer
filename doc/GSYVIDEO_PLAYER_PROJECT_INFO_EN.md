@@ -2,22 +2,44 @@
 
 [简体中文](GSYVIDEO_PLAYER_PROJECT_INFO.md) · [English Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN)
 
+### What changed in v16
+
+v15 filtered stale callbacks by player and generation. In v16, each accepted `prepare()` starts a session that tracks decoder retries, video output, seeks and replays separately.
+
+[![Fullscreen and IJK fallback keep the session for A. Selecting B starts a new one.](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session.svg)](../img/readme/session.svg)
+
+| Action | Manager behavior |
+| --- | --- |
+| Enter fullscreen | A new Surface advances `outputId` while `sessionId` and `attemptId` stay the same. Moving the existing render view may preserve the output |
+| Smart IJK fallback | An eligible retry switches to software decoding and advances `attemptId` in the same session |
+| Seek to 10, 20 and 30 seconds | Each request advances `seekId`. If the first seek is pending, only the 30-second target stays queued |
+| Replay on the same engine after completion | `playRound` advances so a late event from the previous round cannot end the replay |
+| Prepare another video | Start a new session. The manager selects the engine and cache factories before queuing the request |
+
+Views, Compose and the four playback engines keep their existing entry points. `cacheWithPlay` caches the current stream. The vertical pager examples still prepare a video when its page is selected.
+
 ### From controls to video output
 
-[![Playback manager, engines and video output shared by Views and Compose](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](../img/readme/StructureChart2.svg)
+[![Playback manager, engines and video output shared by Views and Compose](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2.svg)](../img/readme/StructureChart2.svg)
 
 1. **Handle input.** A View screen can use `StandardGSYVideoPlayer` directly. Custom Compose controls use `GSYPlayerController` to operate `GSYComposeHostPlayer`. Both paths reuse the playback logic in `GSYVideoView`.
 2. **Manage the session.** The view requests playback through `GSYVideoViewBridge`. The default manager, `GSYVideoManager`, extends `GSYVideoBaseManager` and delivers events to the active view through `GSYMediaPlayerListener`.
 3. **Select an engine and cache.** `IPlayerManager` controls the backend. `ICacheManager` integrates the cache. See [Engines and caching](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback-EN) for IJK, platform MediaPlayer, Media3 and AliPlayer.
 4. **Bind the output.** `GSYTextureRenderView` uses `GSYRenderView` to manage a TextureView, SurfaceView or GL renderer. The manager passes the output Surface to the backend.
 
-[Project structure](../img/readme/project.svg) · [View hierarchy](../img/readme/views.svg) · [Module dependencies](../img/p1.png) · [Playback engines](../img/p2.png) · [Cache directories](../img/p4.png)
+[Project structure](../img/readme/project.svg) · [View hierarchy](../img/readme/views.svg) · [Module dependencies](../img/readme/p1.svg) · [Playback engines](../img/readme/p2.svg) · [Cache directories](../img/readme/p4.svg)
+
+### Manager and backend interfaces
+
+`GSYVideoBaseManager` owns the `PlaybackSession` and runs player commands on the backend’s thread. Use `PlaybackSnapshot` to read state. `IPlayerManager.getMediaPlayer()` still returns `IMediaPlayer`. The Media3 integration adapts its events through `IjkExo2MediaPlayer`.
+
+[![View, listener, session, engine and cache interfaces](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/classes.svg)](../img/readme/classes.svg)
 
 ### What changes in fullscreen
 
 In this example, the fullscreen view takes over the running player and binds a new Surface. The `sessionId` and `attemptId` remain the same and `outputId` advances. Moving an existing render view between windows can reuse the same output.
 
-[![The fullscreen view takes over callbacks and binds a new Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](../img/readme/StructureChart3.svg)
+[![The fullscreen view takes over callbacks and binds a new Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3.svg)](../img/readme/StructureChart3.svg)
 
 ### Recent Features By Layer
 

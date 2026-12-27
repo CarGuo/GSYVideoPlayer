@@ -442,35 +442,47 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 
 [Layers and extension points](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [Jump to demos](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
 
-#### Project structure and build
+#### What changed in v16
 
-[![Demo app, aggregate library, optional modules and build outputs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/project.svg)](./img/readme/project.svg)
+v15 filtered stale callbacks by player and generation. In v16, each accepted `prepare()` starts a session that tracks decoder retries, video output, seeks and replays separately.
+
+[![Fullscreen and IJK fallback keep the session for A. Selecting B starts a new one.](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session.svg)](./img/readme/session.svg)
+
+Video A keeps playing in fullscreen. With smart IJK fallback enabled, an eligible hardware error can switch A to software decoding. After you select B, a late completion from A cannot end B.
 
 #### Playback architecture
 
-[![How Views and Compose connect to the manager, playback backend, cache and video output](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
+[![How Views and Compose connect to the manager, playback backend, cache and video output](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
 
-#### View hierarchy
-
-[![From FrameLayout to the standard player, compact player and Compose host](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/views.svg)](./img/readme/views.svg)
-
-#### Module dependencies
-
-[![Dependencies of the aggregate library, optional modules and individual ABIs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p1.svg)](./img/readme/p1.svg)
+Views, Compose and the four playback engines keep their existing entry points. `cacheWithPlay` caches the current stream. The vertical pager examples still prepare a video when its page is selected.
 
 #### Playback engines
 
-[![PlayerFactory, IPlayerManager and four playback engines](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p2.svg)](./img/readme/p2.svg)
+[![PlayerFactory, IPlayerManager and four playback engines](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p2.svg)](./img/readme/p2.svg)
 
 #### Cache structure
 
-[![Proxy cache, Media3 streaming cache and offline downloads](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/p4.svg)](./img/readme/p4.svg)
+[![Proxy cache, Media3 streaming cache and offline downloads](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p4.svg)](./img/readme/p4.svg)
+
+For live HLS with Media3 in v16.0.0, disable playback caching for that source to avoid reusing an outdated playlist.
 
 #### Fullscreen transition
 
 In this example, the fullscreen view binds a new Surface. The `sessionId` and `attemptId` remain the same and `outputId` advances.
 
-[![Handoff from the inline view to a new fullscreen Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
+[![Handoff from the inline view to a new fullscreen Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
+
+#### View hierarchy
+
+[![From FrameLayout to the standard player, compact player and Compose host](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/views.svg)](./img/readme/views.svg)
+
+#### Project structure and build
+
+[![Demo app, aggregate library, optional modules and build outputs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/project.svg)](./img/readme/project.svg)
+
+#### Module dependencies
+
+[![Dependencies of the aggregate library, optional modules and individual ABIs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p1.svg)](./img/readme/p1.svg)
 
 <a id="player-gallery"></a>
 

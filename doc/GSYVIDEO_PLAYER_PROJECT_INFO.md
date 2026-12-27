@@ -2,22 +2,44 @@
 
 [English](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
 
+### v16 改了什么
+
+v15 通过播放器实例和代次过滤旧回调。v16 把每次接受的 `prepare()` 作为一次播放会话，分别跟踪解码重试、画面输出、定位和重播。
+
+[![视频 A 切全屏、回退到软解后保持同一会话，换到视频 B 才创建新会话](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session-zh.svg)](../img/readme/session-zh.svg)
+
+| 操作 | 管理器如何处理 |
+| --- | --- |
+| 页面控件切到全屏 | 新绑定一个 Surface 时更新 `outputId`，保留 `sessionId` 和 `attemptId`。移动原渲染控件时可能保留输出 |
+| IJK 智能硬解回退 | 符合条件时在同一会话内换用软解，增加 `attemptId` |
+| 连续拖动到 10、20、30 秒 | 每次请求更新 `seekId`。首次定位未返回时，后两个请求只保留 30 秒 |
+| 同一内核播完后重播 | 增加 `playRound`，上轮回调不能结束本轮 |
+| 换视频并重新准备 | 建立新会话。内核和缓存工厂在请求入队前确定 |
+
+View、Compose 和四种播放内核沿用原来的接入方式。`cacheWithPlay` 用于边播边存，竖滑示例仍在选中下一页时才准备该视频。
+
 ### 从控件到画面输出
 
-[![View 和 Compose 共用的播放管理、内核与画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart2.svg)](../img/readme/StructureChart2.svg)
+[![View 和 Compose 共用的播放管理、内核与画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2-zh.svg)](../img/readme/StructureChart2-zh.svg)
 
 1. **接收操作**　View 页面可直接使用 `StandardGSYVideoPlayer`。自绘 Compose 控制层通过 `GSYPlayerController` 操作 `GSYComposeHostPlayer`。两条路径都复用 `GSYVideoView` 的播放逻辑。
 2. **管理会话**　控件通过 `GSYVideoViewBridge` 请求播放。默认管理器 `GSYVideoManager` 继承 `GSYVideoBaseManager`，并通过 `GSYMediaPlayerListener` 将事件交给当前控件。
 3. **选择内核和缓存**　`IPlayerManager` 负责操作内核，`ICacheManager` 负责缓存接入。IJK、系统 MediaPlayer、Media3 和阿里云播放器的配置方式见[内核与缓存](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback)。
 4. **绑定画面**　`GSYTextureRenderView` 通过 `GSYRenderView` 管理 TextureView、SurfaceView 或 GL 渲染。输出 Surface 经管理器传给内核。
 
-[项目结构](../img/readme/project.svg) · [控件继承](../img/readme/views.svg) · [模块依赖](../img/p1.png) · [播放内核](../img/p2.png) · [缓存路径](../img/p4.png)
+[项目结构](../img/readme/project-zh.svg) · [控件继承](../img/readme/views-zh.svg) · [模块依赖](../img/readme/p1-zh.svg) · [播放内核](../img/readme/p2-zh.svg) · [缓存路径](../img/readme/p4-zh.svg)
+
+### 管理器和内核如何连接
+
+`GSYVideoBaseManager` 持有 `PlaybackSession`，接收命令并在内核所属线程操作播放器。`PlaybackSnapshot` 用于读取状态。内核仍通过 `IPlayerManager.getMediaPlayer()` 返回 `IMediaPlayer`，Media3 通过 `IjkExo2MediaPlayer` 适配这套回调。
+
+[![控件、监听器、会话、内核与缓存接口之间的连接](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/classes-zh.svg)](../img/readme/classes-zh.svg)
 
 ### 切换全屏时哪些状态会变
 
 下图展示全屏控件接管同一次播放并绑定新 Surface 的过程。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。仅移动原有渲染控件时，不能单凭窗口变化判断是否产生了新输出。
 
-[![全屏控件接管回调并绑定新 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@f57edbbcead70d3c62a51e6ef48a9368a4bba272/img/readme/StructureChart3.svg)](../img/readme/StructureChart3.svg)
+[![全屏控件接管回调并绑定新 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3-zh.svg)](../img/readme/StructureChart3-zh.svg)
 
 ### 近期能力对应的层级
 
