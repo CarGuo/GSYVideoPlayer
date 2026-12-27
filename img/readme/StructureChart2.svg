@@ -1,165 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="379" viewBox="0 0 840 379" role="img" aria-labelledby="t d">
-<title id="t">Who handles playback?</title><desc id="d">Controls send commands to the manager. The backend reads media and renders to the active output.</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<g transform="translate(94 145) scale(0.82)">
-<rect x="-48" y="-89" width="96" height="178" rx="13" fill="#17191b" stroke="none" stroke-width="1"/>
-<rect x="-44" y="-85" width="88" height="170" rx="10" fill="#fff" stroke="none" stroke-width="1"/>
-<rect x="-12" y="-81" width="24" height="4" rx="2" fill="#17191b" stroke="none" stroke-width="1"/>
-<path d="M-36 -64H-7M-36 -57H19" stroke="#b2bdb9" stroke-width="3.1" fill="none"/>
-<g transform="translate(-44 -43) scale(0.55)">
-<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
-<circle cx="113" cy="22" r="13" fill="#ed955c"/>
-<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
-<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
-<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
-<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
-<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
-<g transform="translate(6 64) scale(0.5)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(13 64) scale(1.05)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(23 64) scale(0.675)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(34 64) scale(0.45)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(136 64) scale(0.625)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(148 64) scale(0.875)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(155 64) scale(0.375)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H62.36" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="62.36" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
-</g>
-<circle cx="-30" cy="22" r="6" fill="#9CC0BE"/>
-<path d="M-18 19H32" stroke="#223333" stroke-width="3.3" fill="none"/>
-<path d="M-18 26H12M-36 43H36M-36 51H24M-36 59H29" stroke="#bfcac7" stroke-width="3" fill="none"/>
-<path d="M-14 80H14" stroke="#223333" stroke-width="2" fill="none"/>
-</g>
-<g transform="translate(345 145) scale(1)">
-<rect x="-34" y="-54" width="82" height="100" fill="#bfd9d0" stroke="#183D3C" stroke-width="2"/>
-<rect x="-46" y="-44" width="82" height="100" fill="#fffef8" stroke="#223333" stroke-width="2"/>
-<path d="M-33 -27H2" stroke="#223333" stroke-width="5" fill="none"/>
-<path d="M-33 -6H20M-33 21H20" stroke="#9CC0BE" stroke-width="2" fill="none"/>
-<circle cx="-12" cy="-6" r="5.5" fill="#D66235"/>
-<circle cx="8" cy="21" r="5.5" fill="#28584e"/>
-<rect x="-33" y="36" width="5" height="8" fill="#183D3C" stroke="#183D3C" stroke-width="1.3"/>
-<rect x="-24" y="36" width="5" height="8" fill="#183D3C" stroke="#183D3C" stroke-width="1.3"/>
-<path d="M-8 40H19" stroke="#53585c" stroke-width="2" fill="none"/>
-</g>
-<g transform="translate(628 145) scale(1)">
-<path d="M-25 -46v10M-25 36v10M-46 -25h10M36 -25h10" stroke="#28584e" stroke-width="2.7" fill="none"/>
-<path d="M-15 -46v10M-15 36v10M-46 -15h10M36 -15h10" stroke="#28584e" stroke-width="2.7" fill="none"/>
-<path d="M-5 -46v10M-5 36v10M-46 -5h10M36 -5h10" stroke="#28584e" stroke-width="2.7" fill="none"/>
-<path d="M5 -46v10M5 36v10M-46 5h10M36 5h10" stroke="#28584e" stroke-width="2.7" fill="none"/>
-<path d="M15 -46v10M15 36v10M-46 15h10M36 15h10" stroke="#28584e" stroke-width="2.7" fill="none"/>
-<path d="M25 -46v10M25 36v10M-46 25h10M36 25h10" stroke="#28584e" stroke-width="2.7" fill="none"/>
-<rect x="-36" y="-36" width="72" height="72" rx="3" fill="#183D3C" stroke="none" stroke-width="1"/>
-<rect x="-27" y="-27" width="54" height="54" rx="1" fill="#e4f0e9" stroke="none" stroke-width="1"/>
-<path d="M-9 -15V15L17 0Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<circle cx="-30" cy="-30" r="2" fill="#9CC0BE"/>
-</g>
-<path d="M152 145L276 145" stroke="#183D3C" stroke-width="1.5" fill="none"/>
-<path d="M276 145m-8 -4 8 4-8 4" stroke="#183D3C" stroke-width="1.5" fill="none"/>
-<path d="M411 145L563 145" stroke="#183D3C" stroke-width="1.5" fill="none"/>
-<path d="M563 145m-8 -4 8 4-8 4" stroke="#183D3C" stroke-width="1.5" fill="none"/>
-<text x="214" y="131" font-size="16" fill="#53585c" text-anchor="middle">Request</text>
-<text x="488" y="131" font-size="16" fill="#53585c" text-anchor="middle">Commands</text>
-<path d="M685 145H785V262" stroke="#183D3C" stroke-width="1.6" fill="none"/>
-<path d="M785 262m-4 -8 4 8 4-8" stroke="#183D3C" stroke-width="1.5" fill="none"/>
-<text x="755" y="132" font-size="17" font-weight="600" text-anchor="middle">Output</text>
-<g transform="translate(349 319) scale(0.9)">
-<g transform="translate(0 21) scale(1)">
-<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#abd2c7" stroke="#223333" stroke-width="2"/>
-<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
-<circle cx="26" cy="10" r="2.6" fill="#223333"/>
-</g>
-<g transform="translate(0 0) scale(1)">
-<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#7aa89f" stroke="#223333" stroke-width="2"/>
-<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
-<circle cx="26" cy="10" r="2.6" fill="#223333"/>
-</g>
-<g transform="translate(0 -21) scale(1)">
-<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#abd2c7" stroke="#223333" stroke-width="2"/>
-<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
-<circle cx="26" cy="10" r="2.6" fill="#223333"/>
-</g>
-</g>
-<path d="M402 318H628V202" stroke="#183D3C" stroke-width="1.6" fill="none"/>
-<path d="M628 202m-4 8 4-8 4 8" stroke="#183D3C" stroke-width="1.5" fill="none"/>
-<text x="515" y="306" font-size="16" fill="#53585c" text-anchor="middle">Reusable media data</text>
-<g transform="translate(757 318) scale(1)">
-<rect x="-63" y="-39" width="126" height="75" rx="3" fill="#17191b" stroke="none" stroke-width="1"/>
-<g transform="translate(-59 -35) scale(0.738)">
-<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
-<circle cx="113" cy="22" r="13" fill="#ed955c"/>
-<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
-<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
-<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
-<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
-<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
-<g transform="translate(6 64) scale(0.5)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(13 64) scale(1.05)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(23 64) scale(0.675)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(34 64) scale(0.45)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(136 64) scale(0.625)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(148 64) scale(0.875)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(155 64) scale(0.375)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H64.88" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="64.88" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
-</g>
-<path d="M0 35V42M-25 44H25" stroke="#17191b" stroke-width="4" fill="none"/>
-</g>
-<text x="94" y="36" font-size="20" font-weight="700" text-anchor="middle">Controls</text>
-<text x="345" y="36" font-size="20" font-weight="700" text-anchor="middle">Playback session</text>
-<text x="628" y="36" font-size="20" font-weight="700" text-anchor="middle">Playback engine</text>
-<text x="94" y="255" font-size="16" fill="#53585c" text-anchor="middle">View / Compose</text>
-<text x="344" y="230" font-size="16" fill="#53585c" text-anchor="middle">GSYVideoBaseManager</text>
-<text x="344" y="253" font-size="16" font-weight="650" fill="#b33a21" text-anchor="middle">PlaybackSession</text>
-<text x="525" y="230" font-size="16" fill="#53585c" text-anchor="middle">IJK / Media3</text>
-<text x="525" y="253" font-size="16" fill="#53585c" text-anchor="middle">System / AliPlayer</text>
-<text x="22" y="317" font-size="20" font-weight="700">Media cache</text>
-<text x="22" y="345" font-size="16" fill="#53585c">Proxy or Media3 cache</text>
-<path d="M233 319L291 319" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<path d="M291 319m-8 -4 8 4-8 4" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<text x="740" y="225" font-size="16" fill="#53585c" text-anchor="middle">Surface</text>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1080" height="882" viewBox="0 0 1080 882" role="img" aria-labelledby="title details">
+<title id="title">Playback layers</title><desc id="details">PlaybackController uses either a Media3 feed with preloading or a manager adapter for four backends. The original View API still uses the manager.</desc>
+<rect width="1080" height="882" fill="#f2f1f0"/>
+<g font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif" fill="#292929" text-anchor="middle">
+<rect x="20" y="28" width="680" height="320" fill="none" stroke="#a2a2a2" stroke-width="1.15" stroke-dasharray="7 5"/>
+<text x="42" y="34" font-size="19" font-weight="bold" text-anchor="start" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">Playback control</text>
+<rect x="725" y="28" width="335" height="320" fill="none" stroke="#a2a2a2" stroke-width="1.15" stroke-dasharray="7 5"/>
+<text x="747" y="34" font-size="19" font-weight="bold" text-anchor="start" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">Player view and rendering</text>
+<rect x="20" y="409" width="338" height="450" fill="none" stroke="#a2a2a2" stroke-width="1.15" stroke-dasharray="7 5"/>
+<text x="67" y="415" font-size="19" font-weight="bold" text-anchor="start" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">Media3 playback</text>
+<rect x="379" y="409" width="681" height="127" fill="none" stroke="#a2a2a2" stroke-width="1.15" stroke-dasharray="7 5"/>
+<text x="401" y="415" font-size="19" font-weight="bold" text-anchor="start" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">Session</text>
+<rect x="379" y="581" width="331" height="278" fill="none" stroke="#a2a2a2" stroke-width="1.15" stroke-dasharray="7 5"/>
+<text x="401" y="587" font-size="19" font-weight="bold" text-anchor="start" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">Player adapters</text>
+<rect x="731" y="581" width="329" height="278" fill="none" stroke="#a2a2a2" stroke-width="1.15" stroke-dasharray="7 5"/>
+<text x="753" y="587" font-size="19" font-weight="bold" text-anchor="start" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">Local cache</text>
+<rect x="46" y="58" width="284" height="58" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="188" y="81" font-size="21" font-weight="bold">Java / Compose</text>
+<text x="188" y="107" font-size="17">Host and Surface</text>
+<rect x="397" y="58" width="279" height="58" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="536.5" y="81" font-size="21" font-weight="bold">PlaybackController</text>
+<text x="536.5" y="107" font-size="17">Queue and play requests</text>
+<path d="M330 87 L397 87" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(397 87) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="46" y="163" width="284" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="188" y="187" font-size="21" font-weight="bold">PreloadingEngine</text>
+<text x="188" y="213" font-size="17">Optional VOD preloading</text>
+<rect x="397" y="163" width="279" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="536.5" y="187" font-size="21" font-weight="bold">PlaybackEngine</text>
+<text x="536.5" y="213" font-size="17">Playback and callbacks</text>
+<path d="M330 193 L383 193" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M0 0 L-14 -7 L-14 7 Z" transform="translate(397 193) rotate(0)" fill="white" stroke="#858585" stroke-width="1.5"/>
+<path d="M536 116 L536 163" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(536 163) rotate(90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="46" y="269" width="284" height="55" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="188" y="303.5" font-size="21" font-weight="bold">Media3FeedBackend</text>
+<rect x="397" y="269" width="279" height="55" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="536.5" y="303.5" font-size="20" font-weight="bold">ManagerPlaybackEngine</text>
+<path d="M188 269 L188 237" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M0 0 L-14 -7 L-14 7 Z" transform="translate(188 223) rotate(-90)" fill="white" stroke="#858585" stroke-width="1.5"/>
+<path d="M536 269 L536 237" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M0 0 L-14 -7 L-14 7 Z" transform="translate(536 223) rotate(-90)" fill="white" stroke="#858585" stroke-width="1.5"/>
+<rect x="750" y="56" width="285" height="112" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="892.5" y="86" font-size="21" font-weight="bold">IGSYRenderView</text>
+<path d="M750 99 L1035 99" fill="none" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="892.5" y="125" font-size="18">TextureView · SurfaceView</text>
+<text x="892.5" y="151" font-size="18">GLSurfaceView</text>
+<rect x="750" y="202" width="285" height="43" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="892.5" y="230.5" font-size="21" font-weight="bold">GSYRenderView</text>
+<rect x="750" y="280" width="285" height="44" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="892.5" y="309" font-size="21" font-weight="bold">GSYVideoView</text>
+<path d="M892 202 L892 168" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(892 168) rotate(-90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<path d="M892 280 L892 245" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(892 245) rotate(-90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="402" y="447" width="275" height="61" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="539.5" y="471.5" font-size="20" font-weight="bold">GSYVideoBaseManager</text>
+<text x="539.5" y="497.5" font-size="17">Active player and output</text>
+<rect x="765" y="447" width="271" height="61" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="900.5" y="471.5" font-size="20" font-weight="bold">PlaybackSession</text>
+<text x="900.5" y="497.5" font-size="17">One per prepare()</text>
+<path d="M536 324 L536 447" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(536 447) rotate(90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<path d="M892 324 L892 377 L641 377 L641 447" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(641 447) rotate(90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="766" y="368" font-size="17" stroke="#f2f1f0" stroke-width="7" paint-order="stroke" stroke-linejoin="round">GSYVideoViewBridge</text>
+<path d="M677 478 L765 478" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(765 478) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="721" y="468" font-size="17">owns</text>
+<path d="M72 324 L72 376 L43 376 L43 676.5" fill="none" stroke="#858585" stroke-width="1.4"/>
+<rect x="67" y="449" width="272" height="63" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="203" y="473.5" font-size="19" font-weight="bold">DefaultPreloadManager</text>
+<text x="203" y="500.5" font-size="17">Next item</text>
+<path d="M43 480.5 L67 480.5" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(67 480.5) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="67" y="547" width="272" height="63" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="203" y="571.5" font-size="19" font-weight="bold">ExoPlayer</text>
+<text x="203" y="598.5" font-size="17">Current item</text>
+<path d="M43 578.5 L67 578.5" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(67 578.5) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="67" y="645" width="272" height="63" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="203" y="669.5" font-size="19" font-weight="bold">ExoSourceManager</text>
+<text x="203" y="696.5" font-size="17">MediaSource creation</text>
+<path d="M43 676.5 L67 676.5" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(67 676.5) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="67" y="743" width="272" height="63" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="203" y="767.5" font-size="19" font-weight="bold">Media3DataSourceRouter</text>
+<text x="203" y="794.5" font-size="17">Manifest, segment or file</text>
+<path d="M203 708 L203 743" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(203 743) rotate(90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<path d="M559 508 L559 610" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(559 610) rotate(90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<path d="M606 508 L606 553 L889 553 L889 610" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(889 610) rotate(90)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<rect x="402" y="610" width="285" height="48" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="544.5" y="641" font-size="21" font-weight="bold">IPlayerManager</text>
+<rect x="754" y="610" width="283" height="48" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="895.5" y="641" font-size="21" font-weight="bold">ICacheManager</text>
+<path d="M425 818 L425 672" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M0 0 L-14 -7 L-14 7 Z" transform="translate(425 658) rotate(-90)" fill="white" stroke="#858585" stroke-width="1.5"/>
+<rect x="452" y="681" width="236" height="34" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="570" y="704" font-size="18" font-weight="bold">IjkPlayerManager</text>
+<path d="M452 698 L425 698" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="452" y="721" width="236" height="34" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="570" y="744" font-size="18" font-weight="bold">Exo2PlayerManager</text>
+<path d="M452 738 L425 738" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="452" y="761" width="236" height="34" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="570" y="784" font-size="18" font-weight="bold">SystemPlayerManager</text>
+<path d="M452 778 L425 778" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="452" y="801" width="236" height="34" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="570" y="824" font-size="18" font-weight="bold">AliPlayerManager</text>
+<path d="M452 818 L425 818" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M777 802 L777 672" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M0 0 L-14 -7 L-14 7 Z" transform="translate(777 658) rotate(-90)" fill="white" stroke="#858585" stroke-width="1.5"/>
+<rect x="800" y="684" width="241" height="64" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="920.5" y="709" font-size="18" font-weight="bold">ProxyCacheManager</text>
+<text x="920.5" y="736" font-size="17">HTTP / HTTPS proxy</text>
+<path d="M800 716 L777 716" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<rect x="800" y="768" width="241" height="64" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="920.5" y="793" font-size="18" font-weight="bold">ExoPlayerCacheManager</text>
+<text x="920.5" y="820" font-size="17">Media3 media sources</text>
+<path d="M800 800 L777 800" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+</g></svg>

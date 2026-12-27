@@ -72,6 +72,8 @@ There are currently three hosting methods:
 
 **v16.0.0** introduces playback sessions, request-scoped caches, Compose output handoff and bundled R8 rules. Review the [IJK callback, headers and Google Cast migration guide](doc/UPDATE_VERSION_EN.md#v1600-2026-12-27) and [native manifest](doc/IJK_FFMPEG6_NATIVE.md) before upgrading.
 
+**Building from the current source?** See the [short video feed guide](doc/SHORT_VIDEO_EN.md) for the queue controller and Media3 preloading added after v16.0.0.
+
 ### ABI and dependency selection in v16.0.0
 
 The `gsyvideoplayer` aggregate already includes Java, Exo2 and `ex_so`. For modular IJK setup, choose `ex_so` or the required standalone ABI modules; do not include two native sets for the same ABI.
@@ -337,26 +339,19 @@ allprojects {
 
 #### Global switching support in code (for more, please refer to the documentation and demo below)
 
-```
+The View and Compose Host use these defaults when preparing playback. This example selects Media3. Enable `setCacheWithPlay(true)` for each item you want to cache. See the [integration guide](doc/USE_EN.md) for per-manager settings and live HLS.
 
-//EXOPlayer kernel, supports more formats
+```java
+// Media3 VOD. Set an optional playback cache limit before opening any cache. Default 512 MiB.
+// ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);
 PlayerFactory.setPlayManager(Exo2PlayerManager.class);
-//System kernel mode
-PlayerFactory.setPlayManager(SystemPlayerManager.class);
-//ijk kernel, default mode
-PlayerFactory.setPlayManager(IjkPlayerManager.class);
-//aliplay kernel (optional)
-PlayerFactory.setPlayManager(AliPlayerManager.class);
-
-
-//exo cache mode, supports m3u8, only supports exo
-//Set before Exo cache is created. Default is 512 MB.
-ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);
 CacheFactory.setCacheManager(ExoPlayerCacheManager.class);
-//Proxy cache mode, supports all modes, does not support m3u8, etc., default
-CacheFactory.setCacheManager(ProxyCacheManager.class);
 
-
+// To replace the two lines above, choose one player below and the default HTTP(S) proxy for progressive files.
+// PlayerFactory.setPlayManager(IjkPlayerManager.class); // Default
+// PlayerFactory.setPlayManager(SystemPlayerManager.class);
+// PlayerFactory.setPlayManager(AliPlayerManager.class); // Optional module
+// CacheFactory.setCacheManager(ProxyCacheManager.class);
 
 // Choose one aspect ratio. Use a FrameLayout for surface_container when cropping or stretching.
 GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_DEFAULT);
@@ -385,7 +380,7 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
     @Override
     public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
                                       boolean isLooping, File cacheDir) {
-        // Return a custom MediaSource or null to use the default.
+        // A custom MediaSource handles its own caching. Return null for built-in routing.
         return null;
     }
 
@@ -428,7 +423,7 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 ---------------|----------------------------------------------------------------------------------------------------------------------------------------------------
  **Usage Instructions**      | ***[--- Simple usage, quick start documentation](doc/USE_EN.md)***
  **Recommended Reading**      | ***[--- Basic audio and video knowledge that mobile developers must know 1](https://juejin.cn/post/7057132141875822622), [--- Basic audio and video knowledge that mobile developers must know 2](https://mp.weixin.qq.com/s/HjSdmAsHuvixCH_EWdvk3Q)***
- **Project Analysis Description**    | ***[--- Project analysis description, including project architecture and analysis](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)***
+ **Playback architecture** | [Architecture and extension points](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md)
  **API documentation** | [Wiki home](https://github.com/CarGuo/GSYVideoPlayer/wiki/Home-EN) · [First playback](https://github.com/CarGuo/GSYVideoPlayer/wiki/Start-EN) · [Upgrade from v15](https://github.com/CarGuo/GSYVideoPlayer/wiki/Migration-EN) · [Examples](https://github.com/CarGuo/GSYVideoPlayer/wiki/Examples-EN)
  **FAQ Entrance**    | ***[--- FAQ - Entrance (most of the problems you encounter are solved here) ](doc/QUESTION_EN.md)***
  Encoding Format          | **[--- IJK so file configuration format description](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/DECODERS_EN.md)**
@@ -438,51 +433,61 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 
 <a id="player-architecture"></a>
 
-### Architecture and structure
+### Playback architecture and module structure
 
-[Layers and extension points](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [Jump to demos](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
+[Architecture guide](doc/GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [Short video feeds](doc/SHORT_VIDEO_EN.md) · [Demos](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
 
-#### What changed in v16
+**Development source after v16.0.0.** The published `16.0.0` artifacts include playback sessions. The queue controller, native Media3 feed backend and cache routing changes below are available when building the current source.
 
-v15 filtered stale callbacks by player and generation. In v16, each accepted `prepare()` starts a session that tracks decoder retries, video output, seeks and replays separately.
+#### Two ways to control playback
 
-[![Fullscreen and IJK fallback keep the session for A. Selecting B starts a new one.](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session.svg)](./img/readme/session.svg)
+Existing View and Compose screens keep their player controls and manager. A feed can instead give `PlaybackController` a queue of `PlaybackItem` objects and one `PlaybackEngine`. The controller coordinates selection, foreground state, audio focus and video output.
 
-Video A keeps playing in fullscreen. With smart IJK fallback enabled, an eligible hardware error can switch A to software decoding. After you select B, a late completion from A cannot end B.
+[![PlaybackController can use the existing player managers or the native Media3 feed backend. Existing views retain the manager path.](./img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
 
-#### Playback architecture
+#### Engine adapters and native Media3 playback
 
-[![How Views and Compose connect to the manager, playback backend, cache and video output](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2.svg)](./img/readme/StructureChart2.svg)
+`ManagerPlaybackEngine` owns a separate manager for IJK, platform MediaPlayer, Exo2 or AliPlayer. `Media3FeedBackend` implements `PreloadingEngine` and uses ExoPlayer directly. Use `supportsPreload()` to check the selected engine.
 
-Views, Compose and the four playback engines keep their existing entry points. `cacheWithPlay` caches the current stream. The vertical pager examples still prepare a video when its page is selected.
+[![PlaybackEngine connects to four IPlayerManager implementations through ManagerPlaybackEngine. Media3FeedBackend implements PreloadingEngine directly.](./img/readme/p2.svg)](./img/readme/p2.svg)
 
-#### Playback engines
+#### From the first frame of A to playback of B
 
-[![PlayerFactory, IPlayerManager and four playback engines](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p2.svg)](./img/readme/p2.svg)
+For video on demand, enable preloading with `setPreloadDurationMs()`. Once A is ready and has rendered a frame, Media3 can prepare one adjacent item. Selecting that same item lets the player reuse its media source. Keep preloading off for live streams.
 
-#### Cache structure
+[![After A renders its first frame, Media3 preloads B. Selecting B passes its media source to the same ExoPlayer.](./img/readme/session.svg)](./img/readme/session.svg)
 
-[![Proxy cache, Media3 streaming cache and offline downloads](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p4.svg)](./img/readme/p4.svg)
+#### Playback cache and offline downloads
 
-For live HLS with Media3 in v16.0.0, disable playback caching for that source to avoid reusing an outdated playlist.
+`cacheWithPlay` caches the current stream. During online HLS playback, the built-in Media3 route fetches playlists and keys from the upstream source and can cache media segments. An incomplete download cannot override the playback cache.
 
-#### Fullscreen transition
+[![The HTTP proxy has its own store. Media3 routes online playlists and keys upstream, caches media separately and reads complete downloads offline.](./img/readme/p4.svg)](./img/readme/p4.svg)
 
-In this example, the fullscreen view binds a new Surface. The `sessionId` and `attemptId` remain the same and `outputId` advances.
+**For apps using the published v16.0.0 SDK**, disable Media3 playback caching for live HLS sources to avoid reading a stale playlist.
 
-[![Handoff from the inline view to a new fullscreen Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
+#### View callbacks and playback sessions
 
-#### View hierarchy
+Each accepted `prepare()` on the manager starts a `PlaybackSession`. `PlaybackSnapshot` distinguishes decoder retries, output changes, seeks and replays. The current source uses `LegacyPlayerBinding` to initialize the existing player plug-ins and connect their callbacks.
 
-[![From FrameLayout to the standard player, compact player and Compose host](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/views.svg)](./img/readme/views.svg)
+[![GSYVideoView sends commands through GSYVideoViewBridge. GSYVideoBaseManager owns the session and returns events to the current listener.](./img/readme/classes.svg)](./img/readme/classes.svg)
 
-#### Project structure and build
+#### Fullscreen output handoff
 
-[![Demo app, aggregate library, optional modules and build outputs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/project.svg)](./img/readme/project.svg)
+In this example the fullscreen view binds a new Surface. `sessionId` and `attemptId` stay the same while `outputId` advances.
 
-#### Module dependencies
+[![The fullscreen view takes over callbacks and binds a new Surface while retaining the player and playback session.](./img/readme/StructureChart3.svg)](./img/readme/StructureChart3.svg)
 
-[![Dependencies of the aggregate library, optional modules and individual ABIs](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p1.svg)](./img/readme/p1.svg)
+#### View hierarchy and Compose host
+
+[![The View hierarchy starts at FrameLayout. NormalGSYVideoPlayer and GSYComposeHostPlayer both extend StandardGSYVideoPlayer.](./img/readme/views.svg)](./img/readme/views.svg)
+
+#### Gradle projects and release artifacts
+
+[![The demo app builds an APK. Java provides the manager adapter and Exo2 provides the native Media3 backend.](./img/readme/project.svg)](./img/readme/project.svg)
+
+#### Maven dependencies and ABI choices
+
+[![The aggregate library depends on Java, Exo2 and the native bundle. Java and Exo2 share the base playback interfaces.](./img/readme/p1.svg)](./img/readme/p1.svg)
 
 <a id="player-gallery"></a>
 

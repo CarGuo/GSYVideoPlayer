@@ -6,6 +6,7 @@
 
 | 能力 | Demo 入口 | 主要类 | 说明 |
 | --- | --- | --- | --- |
+| [相邻项预加载](SHORT_VIDEO.md) | `竖滑短视频 · 预加载` | `PlaybackController`、`Media3FeedBackend` | v16.0.0 之后的开发中源码。当前视频显示首帧后可预加载一条相邻点播视频，切换时复用媒体源。 |
 | WebVTT 进度条预览 | `打开VIDEO` | `PreViewGSYVideoPlayer` | 通过 WebVTT 缩略图轨道展示预览图，支持独立图片和 sprite 坐标裁剪。 |
 | 通用外挂字幕 | `自定义EXO支持字幕`、`通用字幕非EXO` | `GSYSubtitleController`、`GSYSubtitleView` | SRT/WebVTT 由播放器 UI 层统一解析和渲染，可跨 IJK、System、Media3 使用。 |
 | 完成后保留最后一帧 | `完成保留最后一帧` | `KeepLastFrameVideo` | Demo 级实现，通过 flag 控制自然播放完成时保留当前渲染画面或回到默认封面态。 |

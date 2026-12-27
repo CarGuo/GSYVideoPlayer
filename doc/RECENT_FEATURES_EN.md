@@ -6,6 +6,7 @@ This document summarizes recent demo and playback changes so maintainers can qui
 
 | Feature | Demo entry | Main classes | Notes |
 | --- | --- | --- | --- |
+| [Adjacent item preloading](SHORT_VIDEO_EN.md) | `Short videos · Preload` | `PlaybackController`, `Media3FeedBackend` | Development source after v16.0.0. Preload one adjacent VOD item after the first frame and reuse its media source when selected. |
 | WebVTT seek preview | `Open VIDEO` | `PreViewGSYVideoPlayer` | Uses a WebVTT thumbnail track, supporting standalone images and sprite crop coordinates. |
 | Unified external subtitles | `Custom EXO subtitles`, `Common subtitles non-EXO` | `GSYSubtitleController`, `GSYSubtitleView` | SRT/WebVTT are parsed and rendered by the UI layer and can work across IJK, System, and Media3. |
 | Keep last frame on completion | `Keep last frame` | `KeepLastFrameVideo` | Demo-level flag to keep the current render frame after natural playback completion. |

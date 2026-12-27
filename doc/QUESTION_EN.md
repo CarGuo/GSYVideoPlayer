@@ -81,7 +81,12 @@ https://github.com/Bilibili/ijkplayer/pull/1875
 
 #### 5. HLS cache
 
-Disable the progressive HTTP proxy for HLS. Use Media3 with ExoPlayerCacheManager for segmented caching. A cached playlist does not prove all segments are available offline.
+The progressive HTTP proxy does not handle HLS. To cache VOD segments with the existing controls, pair `Exo2PlayerManager` with `ExoPlayerCacheManager`.
+
+- **Released 16.0.0** may reuse a stale playlist. Set `setCacheWithPlay(false)` for live HLS.
+- **Development source after 16.0.0** fetches playlists and AES keys from the network for online playback through the built-in Media3 source. Only media and initialization segments enter the playback cache. Complete downloads can play separately. Partial downloads never supply bytes to the online stream. See the [cache diagram](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md#where-media3-reads-the-bytes).
+
+A cached playlist alone cannot establish offline readiness. Call `CacheHelper.inspect(context, dir, headers, contentId, url)` on a worker thread with the original download directory, headers, content ID and URL to check the downloaded bytes. Verify DRM licenses separately.
 
 #### 6. Why does the video pop back when dragging, because of the key frame problem of ijk's FFMPEG.
 You can try the following settings
@@ -143,7 +148,9 @@ For urls such as http://xxxxxxx.Chinese.mp4, if a http 400 error occurs, please 
 For example, http://tool.oschina.net/encode?type=4 is converted here.
 
 
-#### 14. rtsp playback failure problem
+#### 14. Why does IJK play an RTSP stream while Media3 shows no first frame?
+
+If the log contains `missing sprop parameter`, inspect the SDP returned by the RTSP server for `DESCRIBE`. For H.264, include SPS and PPS from the stream in the video track's `a=fmtp` line using `sprop-parameter-sets`. If the parameters appear only in video packets, Media3 can fail before requesting playback. Configure the origin or relay to include them in SDP. Switching to TCP or extending the timeout cannot supply missing parameters. See [Media3 RTSP format requirements](https://developer.android.com/media/media3/exoplayer/rtsp).
 
 https://github.com/CarGuo/GSYVideoPlayer/issues/232
 

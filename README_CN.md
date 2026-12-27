@@ -73,6 +73,8 @@
 
 **v16.0.0** 引入播放会话、请求级缓存隔离和 Compose 输出移交，AAR 内置 R8 规则。升级前请核对 [IJK 初始化回调、请求头和 Google Cast 的迁移方式](doc/UPDATE_VERSION.md#v1600-2026-12-27)及[原生库清单](doc/IJK_FFMPEG6_NATIVE.md)。
 
+**使用当前源码构建时**，可参考[短视频列表接入](doc/SHORT_VIDEO.md)，了解 v16.0.0 之后新增的队列控制器和 Media3 预加载。
+
 ### v16.0.0 的 ABI 与依赖选择
 
 `gsyvideoplayer` 整包已包含 Java、Exo2 和 `ex_so`。分模块接入 IJK 时，选择 `ex_so` 或所需的独立 ABI 模块；同一 ABI 不要同时引入两套 so。
@@ -338,26 +340,19 @@ allprojects {
 
 #### 代码中的全局切换支持（更多请参看下方文档和demo）
 
-```
+传统 View 和 Compose Host 在准备播放时读取默认内核和缓存配置。下面选用 Media3。需要边播边存时，再为对应媒体开启 `setCacheWithPlay(true)`。单独设置某个管理器和 HLS 直播的注意事项见[接入指南](doc/USE.md)。
 
-//EXOPlayer内核，支持格式更多
+```java
+// Media3 点播。若要调整播放缓存上限，在首次打开缓存前设置，默认 512 MiB。
+// ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);
 PlayerFactory.setPlayManager(Exo2PlayerManager.class);
-//系统内核模式
-PlayerFactory.setPlayManager(SystemPlayerManager.class);
-//ijk内核，默认模式
-PlayerFactory.setPlayManager(IjkPlayerManager.class);
-//aliplay 内核（可选）
-PlayerFactory.setPlayManager(AliPlayerManager.class);
-
-
-//exo缓存模式，支持m3u8，只支持exo
-//需要在 Exo 缓存创建前设置，默认 512 MB
-ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);
 CacheFactory.setCacheManager(ExoPlayerCacheManager.class);
-//代理缓存模式，支持所有模式，不支持m3u8等，默认
-CacheFactory.setCacheManager(ProxyCacheManager.class);
 
-
+// 改用下列任一内核时，替换上面两行。默认代理缓存适用于 HTTP(S) 渐进式文件。
+// PlayerFactory.setPlayManager(IjkPlayerManager.class); // 默认
+// PlayerFactory.setPlayManager(SystemPlayerManager.class);
+// PlayerFactory.setPlayManager(AliPlayerManager.class); // 可选模块
+// CacheFactory.setCacheManager(ProxyCacheManager.class);
 
 // 显示比例任选一种。全屏裁剪或拉伸时，建议用 FrameLayout 作为 surface_container。
 GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_DEFAULT);
@@ -386,7 +381,7 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
     @Override
     public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
                                       boolean isLooping, File cacheDir) {
-        // 返回自定义 MediaSource，返回 null 时使用默认实现。
+        // 返回自定义 MediaSource 时需自行处理缓存。返回 null 使用内置路由。
         return null;
     }
 
@@ -429,7 +424,7 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 ---------------|----------------------------------------------------------------------------------------------------------------------------------------------------
  **使用说明**      | ***[--- 简单使用，快速上手文档](doc/USE.md)***
  **建议阅读**      | ***[--- 移动开发者必知的音视频基础知识1](https://juejin.cn/post/7057132141875822622)、[--- 移动开发者必知的音视频基础知识2](https://mp.weixin.qq.com/s/HjSdmAsHuvixCH_EWdvk3Q)***
- **项目解析说明**    | ***[--- 项目解析说明、包含项目架构和解析](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md)***
+ **播放架构** | [架构与扩展点](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md)
  **接口文档** | [Wiki 首页](https://github.com/CarGuo/GSYVideoPlayer/wiki) · [首次播放](https://github.com/CarGuo/GSYVideoPlayer/wiki/Start) · [从 v15 升级](https://github.com/CarGuo/GSYVideoPlayer/wiki/Migration) · [示例与源码](https://github.com/CarGuo/GSYVideoPlayer/wiki/Examples)
  **问题集锦入口**    | ***[--- 问题集锦 - 入口（大部分你遇到的问题都在这里解决） ](doc/QUESTION.md)***
  编码格式          | **[--- IJK so文件配置格式说明](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/DECODERS.md)**
@@ -439,51 +434,61 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 
 <a id="player-architecture"></a>
 
-### 架构图与结构图
+### 播放架构与模块结构
 
-[分层说明与扩展点](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md) · [直接看运行效果](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
+[架构详解](doc/GSYVIDEO_PLAYER_PROJECT_INFO.md) · [短视频列表接入](doc/SHORT_VIDEO.md) · [运行效果](#player-gallery) · [Code Wiki](https://codewiki.google/github.com/carguo/gsyvideoplayer)
 
-#### v16 改了什么
+**以下是 v16.0.0 之后仍在开发的源码。** 已发布的 `16.0.0` 支持播放会话。下文的队列控制器、Media3 原生短视频引擎和缓存分流改动需要使用当前源码构建。
 
-v15 通过播放器实例和代次过滤旧回调。v16 把每次接受的 `prepare()` 作为一次播放会话，分别跟踪解码重试、画面输出、定位和重播。
+#### 两种播放入口
 
-[![视频 A 切全屏、回退到软解后保持同一会话，换到视频 B 才创建新会话](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session-zh.svg)](./img/readme/session-zh.svg)
+现有 View 和 Compose 页面继续使用原来的控件和管理器。短视频页面可以把 `PlaybackItem` 列表和一个 `PlaybackEngine` 交给 `PlaybackController`，由它协调当前播放项、前后台状态、音频焦点和画面输出。
 
-切到全屏时，视频 A 可以接着播。开启 IJK 智能硬解回退后，遇到支持回退的错误，A 可以改用软解。切到视频 B 后，A 迟到的完成回调不会结束 B。
+[![PlaybackController 可接入原有播放管理器或 Media3 原生短视频引擎，现有控件仍走管理器路径](./img/readme/StructureChart2-zh.svg)](./img/readme/StructureChart2-zh.svg)
 
-#### 播放架构
+#### 复用原有内核或直接接入 Media3
 
-[![View 和 Compose 如何连接播放管理器、内核、缓存和画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2-zh.svg)](./img/readme/StructureChart2-zh.svg)
+`ManagerPlaybackEngine` 持有独立管理器，可接入 IJK、系统 MediaPlayer、Exo2 或阿里云播放器。`Media3FeedBackend` 直接使用 ExoPlayer，并实现 `PreloadingEngine`。调用 `supportsPreload()` 可判断当前引擎是否支持预加载。
 
-View、Compose 和四种播放内核沿用原来的接入方式。`cacheWithPlay` 用于边播边存，竖滑示例仍在选中下一页时才准备该视频。
+[![ManagerPlaybackEngine 适配四种 IPlayerManager 实现，Media3FeedBackend 直接实现 PreloadingEngine](./img/readme/p2-zh.svg)](./img/readme/p2-zh.svg)
 
-#### 播放内核
+#### 从 A 显示首帧到 B 开始播放
 
-[![PlayerFactory、IPlayerManager 和四种播放内核](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p2-zh.svg)](./img/readme/p2-zh.svg)
+点播列表通过 `setPreloadDurationMs()` 开启预加载。视频 A 就绪并显示首帧后，Media3 可以预加载一条相邻视频。滑到同一个候选项 B 时，播放器可以复用已准备的媒体源。直播请保持预加载关闭。
 
-#### 缓存结构
+[![A 显示首帧后，Media3 预加载 B，选中 B 时同一个 ExoPlayer 接管候选媒体源](./img/readme/session-zh.svg)](./img/readme/session-zh.svg)
 
-[![代理缓存、Media3 播放缓存与离线下载](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p4-zh.svg)](./img/readme/p4-zh.svg)
+#### 播放缓存与离线下载
 
-v16.0.0 使用 Media3 播放 HLS 直播时，建议关闭该源的播放缓存，避免重复读取旧的直播清单。
+`cacheWithPlay` 用于边播边存。内置 Media3 数据源在线播放 HLS 时，清单和密钥直接回源，媒体分片可以进入播放缓存。未完成的下载不会覆盖播放缓存中的数据。
 
-#### 全屏切换时序
+[![HTTP 代理独立存储，Media3 在线清单和密钥直接回源，媒体分片走播放缓存，完整下载可离线读取](./img/readme/p4-zh.svg)](./img/readme/p4-zh.svg)
 
-示例中，全屏控件绑定新的 Surface。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。
+**已发布的 v16.0.0** 仍可能读到过期清单。使用该版本的 Media3 播放 HLS 直播时，建议关闭该源的播放缓存。
 
-[![同一次播放从页面内切换到新的全屏 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3-zh.svg)](./img/readme/StructureChart3-zh.svg)
+#### 控件回调与播放会话
 
-#### 控件继承关系
+管理器每接受一次 `prepare()`，就创建一个 `PlaybackSession`。通过 `PlaybackSnapshot` 可区分解码重试、画面输出变化、定位与重播。当前源码由 `LegacyPlayerBinding` 初始化原有播放器插件并绑定回调。
 
-[![从 FrameLayout 到标准播放器、简版播放器和 Compose 宿主](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/views-zh.svg)](./img/readme/views-zh.svg)
+[![GSYVideoView 经桥接接口发出命令，GSYVideoBaseManager 持有播放会话并向当前监听器分发事件](./img/readme/classes-zh.svg)](./img/readme/classes-zh.svg)
 
-#### 项目结构与构建
+#### 全屏切换与画面移交
 
-[![Demo、整包、可选模块和构建产物](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/project-zh.svg)](./img/readme/project-zh.svg)
+图中全屏控件绑定新的 Surface，`sessionId` 与 `attemptId` 保持不变，`outputId` 更新。
 
-#### 模块依赖
+[![全屏控件接管回调并绑定新 Surface，沿用原播放器和播放会话](./img/readme/StructureChart3-zh.svg)](./img/readme/StructureChart3-zh.svg)
 
-[![整包、可选模块和独立 ABI 的依赖关系](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/p1-zh.svg)](./img/readme/p1-zh.svg)
+#### 控件继承与 Compose 宿主
+
+[![从 FrameLayout 到标准控件，NormalGSYVideoPlayer 与 GSYComposeHostPlayer 均继承 StandardGSYVideoPlayer](./img/readme/views-zh.svg)](./img/readme/views-zh.svg)
+
+#### Gradle 工程与发布产物
+
+[![演示工程生成 APK，Java 模块提供管理器适配器，Exo2 模块提供 Media3 原生引擎](./img/readme/project-zh.svg)](./img/readme/project-zh.svg)
+
+#### Maven 模块依赖与 ABI 选择
+
+[![整包依赖 Java、Exo2 和原生库，Java 与 Exo2 共享基础模块的播放接口](./img/readme/p1-zh.svg)](./img/readme/p1-zh.svg)
 
 <a id="player-gallery"></a>
 

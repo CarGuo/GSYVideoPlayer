@@ -1,188 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="347" viewBox="0 0 840 347" role="img" aria-labelledby="t d">
-<title id="t">When does the session change?</title><desc id="d">Fullscreen and IJK fallback keep the current session. Selecting the next video starts a new session.</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<g transform="translate(94 113) scale(1)">
-<rect x="-48" y="-89" width="96" height="178" rx="13" fill="#17191b" stroke="none" stroke-width="1"/>
-<rect x="-44" y="-85" width="88" height="170" rx="10" fill="#fff" stroke="none" stroke-width="1"/>
-<rect x="-12" y="-81" width="24" height="4" rx="2" fill="#17191b" stroke="none" stroke-width="1"/>
-<path d="M-36 -64H-7M-36 -57H19" stroke="#b2bdb9" stroke-width="3.1" fill="none"/>
-<g transform="translate(-44 -43) scale(0.55)">
-<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
-<circle cx="113" cy="22" r="13" fill="#ed955c"/>
-<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
-<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
-<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
-<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
-<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
-<g transform="translate(6 64) scale(0.5)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(13 64) scale(1.05)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(23 64) scale(0.675)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(34 64) scale(0.45)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(136 64) scale(0.625)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(148 64) scale(0.875)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(155 64) scale(0.375)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H37.16" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="37.16" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
-</g>
-<circle cx="-30" cy="22" r="6" fill="#9CC0BE"/>
-<path d="M-18 19H32" stroke="#223333" stroke-width="3.3" fill="none"/>
-<path d="M-18 26H12M-36 43H36M-36 51H24M-36 59H29" stroke="#bfcac7" stroke-width="3" fill="none"/>
-<path d="M-14 80H14" stroke="#223333" stroke-width="2" fill="none"/>
-</g>
-<g transform="translate(305 113) scale(1)">
-<rect x="-88" y="-54" width="176" height="108" rx="12" fill="#17191b" stroke="none" stroke-width="1"/>
-<g transform="translate(-80 -45) scale(1)">
-<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
-<circle cx="113" cy="22" r="13" fill="#ed955c"/>
-<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
-<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
-<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
-<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
-<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
-<g transform="translate(6 64) scale(0.5)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(13 64) scale(1.05)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(23 64) scale(0.675)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(34 64) scale(0.45)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(136 64) scale(0.625)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(148 64) scale(0.875)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(155 64) scale(0.375)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H59.84" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="59.84" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
-</g>
-</g>
-<g transform="translate(521 113) scale(1)">
-<rect x="-88" y="-54" width="176" height="108" rx="12" fill="#17191b" stroke="none" stroke-width="1"/>
-<g transform="translate(-80 -45) scale(1)">
-<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
-<circle cx="113" cy="22" r="13" fill="#ed955c"/>
-<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
-<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
-<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
-<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
-<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
-<g transform="translate(6 64) scale(0.5)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(13 64) scale(1.05)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(23 64) scale(0.675)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(34 64) scale(0.45)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(136 64) scale(0.625)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(148 64) scale(0.875)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<g transform="translate(155 64) scale(0.375)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-</g>
-<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H90.08" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="90.08" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
-</g>
-</g>
-<g transform="translate(743 113) scale(1)">
-<rect x="-48" y="-89" width="96" height="178" rx="13" fill="#17191b" stroke="none" stroke-width="1"/>
-<rect x="-44" y="-85" width="88" height="170" rx="10" fill="#fff" stroke="none" stroke-width="1"/>
-<rect x="-12" y="-81" width="24" height="4" rx="2" fill="#17191b" stroke="none" stroke-width="1"/>
-<path d="M-36 -64H-7M-36 -57H19" stroke="#b2bdb9" stroke-width="3.1" fill="none"/>
-<g transform="translate(-44 -43) scale(0.55)">
-<rect x="0" y="0" width="160" height="90" fill="#fae6bc" stroke="none" stroke-width="1.3"/>
-<circle cx="57" cy="33" r="20" fill="#f27b43"/>
-<path d="M0 43L19 39 32 44 58 48 78 46 86 48 111 40 116 42 133 34 160 36V90H0Z" fill="#e9a359" stroke="none" stroke-width="1"/>
-<path d="M0 50H160V90H0Z" fill="#54959c" stroke="none" stroke-width="1"/>
-<path d="M8 57H54M78 58H93M66 65H104M36 61H68M18 67H38M98 53H145" stroke="#cee3d3" stroke-width="1" fill="none"/>
-<path d="M110 23V54H88Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M113 29V54H126Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M86 56H130L123 62H94Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M0 63L8 66 17 62 24 68 29 68 38 76 58 79 77 90H0Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M82 19q3 -1 5 2q2 -4 6 -3M69 12q3 -1 5 2q2 -4 6 -3" stroke="#223333" stroke-width="1.2" fill="none"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H20.78" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="20.78" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
-</g>
-<circle cx="-30" cy="22" r="6" fill="#9CC0BE"/>
-<path d="M-18 19H32" stroke="#223333" stroke-width="3.3" fill="none"/>
-<path d="M-18 26H12M-36 43H36M-36 51H24M-36 59H29" stroke="#bfcac7" stroke-width="3" fill="none"/>
-<path d="M-14 80H14" stroke="#223333" stroke-width="2" fill="none"/>
-</g>
-<path d="M158 113L199 113" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<path d="M199 113m-8 -4 8 4-8 4" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<path d="M403 113L424 113" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<path d="M424 113m-8 -4 8 4-8 4" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<path d="M628 113L679 113" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<path d="M679 113m-8 -4 8 4-8 4" stroke="#53585c" stroke-width="1.5" fill="none"/>
-<text x="94" y="237" font-size="20" font-weight="700" text-anchor="middle">Start playback</text>
-<text x="94" y="265" font-size="16.5" fill="#53585c" text-anchor="middle">Create a session</text>
-<text x="305" y="237" font-size="20" font-weight="700" text-anchor="middle">Go fullscreen</text>
-<text x="305" y="265" font-size="16.5" fill="#53585c" text-anchor="middle">Keep playing</text>
-<text x="521" y="237" font-size="20" font-weight="700" text-anchor="middle">IJK fallback</text>
-<text x="521" y="265" font-size="16.5" fill="#53585c" text-anchor="middle">Switch to software</text>
-<text x="743" y="237" font-size="20" font-weight="700" text-anchor="middle">Next video</text>
-<text x="743" y="265" font-size="16.5" fill="#53585c" text-anchor="middle">Ignore stale events</text>
-<path d="M32 283V296H613V283" stroke="#28584e" stroke-width="2" fill="none"/>
-<path d="M675 283V296H811V283" stroke="#b33a21" stroke-width="2" fill="none"/>
-<text x="322" y="329" font-size="18" font-weight="650" fill="#183D3C" text-anchor="middle">Video A  ·  same session</text>
-<text x="743" y="329" font-size="18" font-weight="650" fill="#b33a21" text-anchor="middle">B  ·  new session</text>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1080" height="942" viewBox="0 0 1080 942" role="img" aria-labelledby="title details">
+<title id="title">Play A and preload B</title><desc id="details">After A starts rendering, the host can preload adjacent VOD item B. On selection the same player takes over B’s prepared source.</desc>
+<rect width="1080" height="942" fill="#f2f1f0"/>
+<g font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif" fill="#292929" text-anchor="middle">
+<rect x="20" y="20" width="120" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="80" y="56" font-size="19" font-weight="bold">Video feed</text>
+<path d="M80 80 L80 922" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="154.5" y="20" width="227" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="268" y="56" font-size="19" font-weight="bold">PlaybackController</text>
+<path d="M268 80 L268 922" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="391.5" y="20" width="237" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="510" y="56" font-size="19" font-weight="bold">Media3FeedBackend</text>
+<path d="M510 80 L510 922" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="642.5" y="20" width="261" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="773" y="56" font-size="19" font-weight="bold">DefaultPreloadManager</text>
+<path d="M773 80 L773 226" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M773 250 L773 269" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M773 293 L773 656" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M773 680 L773 785" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M773 809 L773 828" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M773 852 L773 922" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="918" y="20" width="142" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="989" y="56" font-size="19" font-weight="bold">ExoPlayer</text>
+<path d="M989 80 L989 922" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M80 124 L268 124" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 124) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="174" y="115" font-size="18">Enable preload</text>
+<path d="M80 167 L268 167" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 167) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="174" y="158" font-size="18">select(0)  ·  A</text>
+<path d="M268 210 L510 210" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 210) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="201" font-size="18">select(A, 0, true)</text>
+<path d="M510 253 L989 253" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(989 253) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="749.5" y="244" font-size="18">setMediaSource(A)  ·  prepare()</text>
+<path d="M989 296 L510 296" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 296) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="749.5" y="287" font-size="18">A ready, first frame rendered</text>
+<path d="M510 339 L268 339" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 339) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="330" font-size="18">onReady(A)</text>
+<path d="M510 382 L268 382" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 382) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="373" font-size="18">onFirstFrame(A)</text>
+<path d="M268 425 L510 425" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 425) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="416" font-size="18">preload(B, 1, ms)</text>
+<path d="M510 468 L773 468" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(773 468) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="641.5" y="459" font-size="18">add(B, 1)  ·  invalidate()</text>
+<path d="M773 511 L510 511" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 511) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="641.5" y="502" font-size="18">onCompleted(B)</text>
+<path d="M510 554 L268 554" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 554) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="545" font-size="18">onPreloaded(B)</text>
+<path d="M80 597 L268 597" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 597) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="174" y="588" font-size="18">Swipe to B  ·  select(1)</text>
+<path d="M268 640 L510 640" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 640) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="631" font-size="18">select(B, 1, true)</text>
+<path d="M510 683 L989 683" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(989 683) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="749.5" y="674" font-size="18">stop()  ·  clearMediaItems()</text>
+<path d="M510 726 L773 726" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(773 726) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="641.5" y="717" font-size="18">getMediaSource(B)</text>
+<path d="M773 769 L510 769" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 769) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="641.5" y="760" font-size="18">PreloadMediaSource</text>
+<path d="M510 812 L989 812" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(989 812) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="749.5" y="803" font-size="18">setMediaSource(B)  ·  prepare()</text>
+<path d="M989 855 L510 855" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(510 855) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="749.5" y="846" font-size="18">B renders its first frame</text>
+<path d="M510 898 L268 898" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(268 898) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="389" y="889" font-size="18">onFirstFrame(B)</text>
+</g></svg>

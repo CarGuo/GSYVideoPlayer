@@ -6,12 +6,16 @@
 >
 > 当前改造与回归证据见[开发记录](DEVELOPMENT.md)。
 
-新增模块：`gsyVideoPlayer-compose`，提供两种使用方式：
+`gsyVideoPlayer-compose` 提供两种界面接入方式。
 
 | 模式 | 适用场景 | 使用入口 |
 |---|---|---|
 | **Wrapper（AndroidView 包装）** | 已用 GSY，想快速塞进 Compose 屏；保留全屏、手势、缓存、字幕、滤镜等全部能力 | `GSYVideoPlayerView(setUp = { builder.build(it) })` |
 | **Native（Compose 原生控件层）** | 想完全用 Compose 重绘控制 UI，但仍复用 GSY 多内核与渲染管线 | `GSYComposePlayer + GSYPlayerController` |
+
+这两种方式都复用 Java 播放链路。Native 模式中的 `GSYPlayerController` 控制 `GSYComposeHostPlayer`。`setStartAfterPrepared(false)` 控制当前视频准备好后是否起播，`cacheWithPlay` 控制边播边存，两者都不会提前加载下一条视频。
+
+[竖滑短视频示例](SHORT_VIDEO.md)使用 **v16.0.0 之后的开发中源码**。它在 `gsyVideoPlayer-base` 的 `PlaybackController` 中管理多条视频，由 `gsyVideoPlayer-exo_player2` 的 `Media3FeedBackend` 提供相邻项预加载。仅引入 `gsyvideoplayer-compose:16.0.0` 无法使用这组队列 API。
 
 模块基于 [gsyVideoPlayer-java](../gsyVideoPlayer-java)，复用已有多内核和渲染层。v14.0.0 同步传统 View 与 Compose 的缓冲和显示比例 API；IJK 使用方还需选择 `ex_so` 或独立 ABI 原生模块，详见 [DEPENDENCIES.md](DEPENDENCIES.md)。
 
@@ -166,7 +170,6 @@ controller.pause()
 controller.resume()
 controller.seekTo(5_000L)
 controller.setSpeed(1.5f, soundTouch = true)
-controller.release()
 
 // 全屏（R2 起新增，由 GSY 内核接管，等价于 Java 版 startWindowFullscreen / backFromFull）
 controller.enterFullscreen(activity, hideActionBar = true, hideStatusBar = true)
@@ -197,6 +200,9 @@ controller.withHost { player ->
 val snap: State<GSYPlayerSnapshot> = controller.snapshot
 // snap.value -> GSYPlayerSnapshot(state, currentPosition, duration,
 //                                 bufferPercent, isPlaying, videoWidth, videoHeight)
+
+// 需要主动结束当前媒体时调用。挂载期间仍可重新 setUp。
+// controller.release()
 ```
 
 `GSYPlayState` 状态机与原生 `GSYVideoView.CURRENT_STATE_*` 一一对应：
@@ -266,7 +272,7 @@ val snap: GSYPlayerSnapshot by controller.snapshot
 
 ### Native 模式
 
-`rememberGSYPlayerController` 会在离开 Composition 时自动 `release`。
+`rememberGSYPlayerController` 默认跟随宿主暂停和恢复。离开创建控制器的 Composition 时，框架调用 `dispose()` 永久销毁控制器。
 
 **全屏（推荐路径，自 R2 起）**——由 GSY 内核接管，与 Java 版 `startWindowFullscreen` 走同一管线（反射克隆 host 接管渲染、自动旋转、自动隐藏系统栏）：
 
@@ -332,7 +338,7 @@ App 模块下入口 `Compose Demo`（[ComposeDemoListActivity.kt](../app/src/mai
 | # | 名称 | 入口 | 说明 |
 |---|---|---|---|
 | 9 | Native 滤镜 | [DetailFilterComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/DetailFilterComposeActivity.kt) | 通过 `withHost` 注入 `setEffectFilter`，循环切换 6 种 GLSL 滤镜 |
-| 10 | Native 缓存 / 下载 | [CacheDownloadComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/CacheDownloadComposeActivity.kt) | `ProxyCacheManager` 代理 + `isCacheReady` 状态 + 清缓存 |
+| 10 | Native 缓存 / 下载 | [CacheDownloadComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/CacheDownloadComposeActivity.kt) | 切换 IJK + `ProxyCacheManager` 与 Exo2 + `ExoPlayerCacheManager`，查看 `isCacheReady` 并清理播放缓存。离线下载校验见 [HLS 缓存说明](QUESTION.md#5hls-缓存) |
 | 11 | Native 字幕 | [SubtitleComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SubtitleComposeActivity.kt) | 3 字幕源切换 + 字号 / 开关，IJK 内核 |
 | 12 | Native Seamless 切换（D8） | [SwitchSeamlessComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) | 列表与详情互斥显示画面，复用同一个 controller，不重复调用 `setUp` |
 | 13 | Native 前贴片广告 | [AdInListComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/AdInListComposeActivity.kt) | 单 controller AD → AutoComplete → 切正片，演示 events 边沿事件链 |
@@ -344,7 +350,7 @@ App 模块下入口 `Compose Demo`（[ComposeDemoListActivity.kt](../app/src/mai
 
 | # | 名称 | 入口 | 说明 |
 |---|---|---|---|
-| 17 | 竖屏短视频 (VerticalPager) | [VerticalShortVideoComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | `VerticalPager` + 单 controller 跨页 `setUp`，循环播放 |
+| 17 | 竖滑短视频 · 预加载 | [VerticalShortVideoComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | [开发中源码](SHORT_VIDEO.md)使用单个 PlaybackController，支持内核切换、预加载与自动连播 |
 | 18 | 悬浮窗（画中画） | [FloatingWindowComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/FloatingWindowComposeActivity.kt) | `SYSTEM_ALERT_WINDOW` 拉起 `FloatPlayerView`，跨 Activity 常驻 |
 | 19 | 多类型列表 | [MoreTypeComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/MoreTypeComposeActivity.kt) | LazyColumn 多 type cell（Normal/Ad/Cover/Unknown） |
 | 20 | 图文混排（视频 + WebView） | [WebDetailComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/WebDetailComposeActivity.kt) | 上方 Compose 播放器 + 下方 `AndroidView` WebView 双栈共存 |
@@ -459,7 +465,7 @@ gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/
 | Compose 原生订阅 events / state（流式驱动 UI） | ❌ 内部仍是命令式 callback | ✅ 推荐：`controller.events`（SharedFlow） + `controller.snapshot`（Compose `State<GSYPlayerSnapshot>`，`val s by controller.snapshot`） / `controller.stateFlow`（StateFlow） |
 | 完全自定义控件层（手势、按钮、字幕、画中画…） | ⚠️ 需要继承 `StandardGSYVideoPlayer` 重写 | ✅ 推荐：`GSYPlayerSurface` + 自绘 |
 | 播完接力下一段 | Wrapper 可使用 SwitchUtil | 不同媒体仍需准备新源。旧片自然结束不会取消保护期内等待的下一条请求。 |
-| 需要在不打断播放的前提下，跨 Activity / Fragment 复用同一个播放实例 | ⚠️ 需要手写 `release` 兜底 | ✅ controller `rememberSaveable` 化是后续 backlog |
+| 列表与详情共享同一播放实例 | 由宿主管理 View 的挂载与释放 | 在两处 UI 的共同父级保留一个控制器，两个画面互斥挂载。`remember` 无法跨 Activity 重建保留播放器 |
 
 **简化决策：**
 - **新业务、需要 Compose 原生 UI 流式驱动** → Native
@@ -563,7 +569,7 @@ player.setSubtitleEnabled(true)
 - `GSYPlayerSnapshot` 包含 `state`、`isPlaying`、`currentPosition`、`duration`、`bufferPercent`、`videoWidth`、`videoHeight`、`videoSarNum`、`videoSarDen`、`netSpeed`、`netSpeedText`、`isCacheReady`、`speed`、`isLocked`、`errorWhat`、`errorExtra`。
 - `detachHost()` 仅卸载回调并暂停内联播放，保留 `host` 供 `dispose()` 统一释放；全屏/小窗态销毁会同步释放克隆窗口并移除黑底遮罩。
 - 在每次 `setUp` 前设置 `controller.setHeaders(headers)`，只供下一次配置使用。延迟期间再次切源只保留最后一次，`release()` 取消待执行请求。重用 Builder 时可变的业务扩展字段需由子类在 `snapshotForPlayback()` 中自行复制。
-- `setUp(url)` 和 `setUp(builder)` 都保留控制器设置的循环、预加载、扩展名、暂停封面和音频失焦策略。Builder 明确设置的字段会覆盖对应的旧值，显式传入 `false` 或 `null` 也生效。无后缀的 HLS、DASH 地址可先调用 `controller.setOverrideExtension("m3u8")` 或 `controller.setOverrideExtension("mpd")`。
+- `setUp(url)` 和 `setUp(builder)` 都保留控制器设置的循环、准备后是否起播、扩展名、暂停封面和音频失焦策略。Builder 明确设置的字段会覆盖对应的旧值，显式传入 `false` 或 `null` 也生效。无后缀的 HLS、DASH 地址可先调用 `controller.setOverrideExtension("m3u8")` 或 `controller.setOverrideExtension("mpd")`。
 - `controller.setSeekOnStart(positionMs)` 只作用于一次起播。当前请求排队、准备或预加载暂停时，位置属于该请求，切源后失效。尚未配置媒体或已经起播时，位置留给下一次 `setUp`。传入 `0` 可取消起播定位。播放中立即跳转请用 `seekTo`。
 - 后台待播带有原请求身份。通过 `withHost` 直接释放、重置或换源会取消原待播。切换宿主时仅由当前输出持有播放回调。
 

@@ -1,48 +1,87 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="505" viewBox="0 0 840 505" role="img" aria-labelledby="t d">
-<title id="t">Fullscreen sequence</title><desc id="d">A fullscreen view takes over the listener and sets a new surface on the running player.</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<text x="87" y="31" font-size="16.5" font-weight="600" text-anchor="middle">Inline view</text>
-<path d="M27 46H147" stroke="#17191b" stroke-width="1.6" fill="none"/>
-<path d="M87 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
-<text x="325" y="31" font-size="17" font-weight="600" text-anchor="middle">GSYVideoManager</text>
-<path d="M241 46H409" stroke="#17191b" stroke-width="1.6" fill="none"/>
-<path d="M325 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
-<text x="554" y="31" font-size="16.5" font-weight="600" text-anchor="middle">Player backend</text>
-<path d="M494 46H614" stroke="#17191b" stroke-width="1.6" fill="none"/>
-<path d="M554 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
-<text x="757" y="31" font-size="16.5" font-weight="600" text-anchor="middle">Fullscreen view</text>
-<path d="M697 46H817" stroke="#17191b" stroke-width="1.6" fill="none"/>
-<path d="M757 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
-<path d="M87 87L325 87" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M325 87m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="206" y="78" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">prepare(…)</text>
-<path d="M325 130L554 130" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M554 130m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="439.5" y="121" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">prepareAsync()</text>
-<path d="M554 173L325 173" stroke="#17191b" stroke-width="1.5" fill="none" stroke-dasharray="5 4"/>
-<path d="M325 173m8 -4-8 4 8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="439.5" y="164" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">onPrepared()</text>
-<path d="M325 216L87 216" stroke="#17191b" stroke-width="1.5" fill="none" stroke-dasharray="5 4"/>
-<path d="M87 216m8 -4-8 4 8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="206" y="207" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">onPrepared()</text>
-<path d="M87 259L325 259" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M325 259m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="206" y="250" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">start()</text>
-<path d="M325 302L554 302" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M554 302m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="439.5" y="293" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">start()</text>
-<path d="M87 353L325 353" stroke="#ad321e" stroke-width="1.5" fill="none"/>
-<path d="M325 353m-8 -4 8 4-8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
-<text x="206" y="344" font-size="15.5" fill="#ad321e" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">setListener(fullscreen)</text>
-<path d="M757 396L325 396" stroke="#ad321e" stroke-width="1.5" fill="none"/>
-<path d="M325 396m8 -4-8 4 8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
-<text x="665" y="387" font-size="15.5" fill="#ad321e" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">setDisplay(surface)</text>
-<path d="M325 439L554 439" stroke="#ad321e" stroke-width="1.5" fill="none"/>
-<path d="M554 439m-8 -4 8 4-8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
-<text x="439.5" y="430" font-size="15.5" fill="#ad321e" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">showDisplay(…)</text>
-<path d="M20 452H820" stroke="#17191b" stroke-width="1" fill="none"/>
-<text x="23" y="484" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">sessionId = S    attemptId = A</text>
-<text x="818" y="484" font-size="16" font-weight="700" fill="#ad321e" text-anchor="end" font-family="Menlo, Consolas, Liberation Mono, monospace">outputId = n → n + 1</text>
-</g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1080" height="1025" viewBox="0 0 1080 1025" role="img" aria-labelledby="title details">
+<title id="title">Open fullscreen with a new Surface</title><desc id="details">The inline player hands off to a new fullscreen surface. The listener and output change while the session and player remain the same.</desc>
+<rect width="1080" height="1025" fill="#f2f1f0"/>
+<g font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif" fill="#292929" text-anchor="middle">
+<rect x="20" y="20" width="172" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="106" y="56" font-size="19" font-weight="bold">Inline view</text>
+<path d="M106 80 L106 1005" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="272" y="20" width="236" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="390" y="56" font-size="19" font-weight="bold">GSYVideoManager</text>
+<path d="M390 80 L390 527" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M390 551 L390 699" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M390 723 L390 1005" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="553.5" y="20" width="263" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="685" y="43" font-size="19" font-weight="bold">Playback engine</text>
+<text x="685" y="70" font-size="17">IPlayerManager / IMediaPlayer</text>
+<path d="M685 80 L685 527" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M685 551 L685 699" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M685 723 L685 828" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M685 852 L685 957" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M685 981 L685 1005" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<rect x="874" y="20" width="186" height="60" fill="white" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="967" y="56" font-size="19" font-weight="bold">Fullscreen view</text>
+<path d="M967 80 L967 1005" fill="none" stroke="#989898" stroke-width="1.25" stroke-dasharray="5 4"/>
+<path d="M106 124 L390 124" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 124) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="115" font-size="18">setListener(inline)</text>
+<path d="M106 167 L390 167" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 167) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="158" font-size="18">prepare(A)</text>
+<path d="M390 210 L685 210" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 210) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="201" font-size="18">initVideoPlayer(…)</text>
+<path d="M390 253 L685 253" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 253) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="244" font-size="18">IMediaPlayer.prepareAsync()</text>
+<path d="M685 296 L390 296" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 296) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="287" font-size="18">onPrepared()</text>
+<path d="M390 339 L106 339" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(106 339) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="330" font-size="18">onPrepared()</text>
+<path d="M106 382 L390 382" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 382) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="373" font-size="18">start()</text>
+<path d="M390 425 L685 425" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 425) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="416" font-size="18">start()</text>
+<path d="M106 468 L390 468" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 468) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="459" font-size="18">setDisplay(surface1)</text>
+<path d="M390 511 L685 511" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 511) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="502" font-size="18">showDisplay(surface1)</text>
+<path d="M106 554 L967 554" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(967 554) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="536.5" y="545" font-size="18">Create fullscreen view  ·  cloneParams(…)</text>
+<path d="M106 597 L390 597" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 597) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="588" font-size="18">releaseSurface(surface1)</text>
+<path d="M390 640 L685 640" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 640) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="631" font-size="18">showDisplay(null)</text>
+<path d="M390 683 L685 683" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 683) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="674" font-size="18">releaseSurface()</text>
+<path d="M106 726 L967 726" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(967 726) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="536.5" y="717" font-size="18">transferPlaybackTo(fullscreen)</text>
+<path d="M106 769 L390 769" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 769) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="760" font-size="18">setLastListener(inline)</text>
+<path d="M106 812 L390 812" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 812) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="248" y="803" font-size="18">setListener(fullscreen)</text>
+<path d="M967 855 L390 855" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 855) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="678.5" y="846" font-size="18">setDisplay(surface2)</text>
+<path d="M390 898 L685 898" fill="none" stroke="#858585" stroke-width="1.4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(685 898) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="889" font-size="18">showDisplay(surface2)</text>
+<path d="M685 941 L390 941" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(390 941) rotate(180)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="537.5" y="932" font-size="18">onInfo(…)</text>
+<path d="M390 984 L967 984" fill="none" stroke="#858585" stroke-width="1.4" stroke-dasharray="5 4"/>
+<path d="M-10 -5 L0 0 L-10 5" transform="translate(967 984) rotate(0)" fill="none" stroke="#858585" stroke-width="1.5"/>
+<text x="678.5" y="975" font-size="18">onInfo(…)</text>
+</g></svg>

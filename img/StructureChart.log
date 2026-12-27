@@ -1,43 +1,48 @@
-GSYVideoPlayer 16.0.0
-=====================
+GSYVideoPlayer development source after v16.0.0
+===============================================
 
-Runtime architecture (readme/classes.svg)
--------------------------------------------
-Android Views                     Jetpack Compose
-GSYVideoOptionBuilder             GSYPlayerController
-StandardGSYVideoPlayer            GSYComposeHostPlayer
-                 \                 /
-                  v               v
-                    GSYVideoView extends GSYTextureRenderView
-                      |       ^                             |
-   GSYVideoViewBridge |       | GSYMediaPlayerListener      |
-                      v       |                             v
-                    GSYVideoManager <---- Surface ---- GSYRenderView
-                  extends GSYVideoBaseManager          IGSYRenderView
-                      |       |                        GSYTextureView
-       IPlayerManager <       > ICacheManager          GSYSurfaceView
-       IMediaPlayer                                    GSYVideoGLView
+The published v16.0.0 SDK includes the manager session model. The queue
+controller, native Media3 feed engine and cache router below are in the
+development source. Use the SVGs from the same revision as the source.
 
-Session and output handoff (StructureChart3.jpg)
-------------------------------------------------
-A prepare request creates a PlaybackSession. Rebinding a new fullscreen
-Surface preserves sessionId and attemptId and advances outputId.
-GSYVideoManager routes callbacks to the current listener.
+Playback paths
+--------------
+Views and the Compose host use GSYVideoView and GSYVideoViewBridge.
+GSYVideoBaseManager owns the PlaybackSession. LegacyPlayerBinding wires
+IPlayerManager to IMediaPlayer callbacks. GSYMediaPlayerListener delivers
+events to the active view. GSYRenderView supplies the output Surface.
 
-Related diagrams
-----------------
-readme/session.svg       Fullscreen, IJK fallback and source changes in v16
-readme/StructureChart2.svg  Controls, session, backend, cache and output
-readme/classes.svg       Manager, listener, render and adapter interfaces
-readme/views.svg         Android view hierarchy and Compose host
-readme/project.svg       Demo dependencies and Gradle outputs
+PlaybackController takes a queue of PlaybackItem objects and one engine.
+  PlaybackEngine
+    ManagerPlaybackEngine -> GSYVideoBaseManager -> IPlayerManager
+    PreloadingEngine
+      Media3FeedBackend -> DefaultPreloadManager and ExoPlayer
 
-The English SVGs have matching -zh.svg files. StructureChart2.jpg,
-StructureChart3.jpg, p1.png, p2.png and p4.png keep the old image paths.
+The Media3 feed backend can preload one adjacent VOD item. When the host
+selects the candidate, the same ExoPlayer can use its prepared MediaSource.
+The feed and Exo2 adapter share ExoSourceManager and Media3DataSourceRouter.
+Online HLS playlists and keys bypass the playback cache. A complete download
+can be selected independently of the streaming store.
 
-p1.png            Direct GSY dependencies in the publication POMs
-p2.png            PlayerFactory, IPlayerManager and player implementations
-p4.png            CacheFactory, proxy routing and Media3 cache directories
+Diagram index
+-------------
+Each English file has a Chinese counterpart ending in -zh.svg.
+
+readme/StructureChart2.svg  Playback entry points and engine boundaries
+readme/p2.svg               Manager adapter and native Media3 backend
+readme/session.svg          Preloading B while A plays, then selecting B
+readme/p4.svg               Proxy, streaming cache and retained downloads
+readme/classes.svg          Manager session, view callbacks and plug-in binding
+readme/StructureChart3.svg  Fullscreen handoff to a new Surface
+readme/views.svg            Android view hierarchy and Compose host
+readme/project.svg          Demo dependencies and Gradle outputs
+readme/p1.svg               Maven dependencies and native ABI alternatives
+
+StructureChart2.jpg, StructureChart3.jpg, p1.png, p2.png and p4.png retain
+the previous file paths. Keep them in sync with their matching SVGs.
+
+Native components
+-----------------
 code/code01.jpg   IJK protocols
 code/code02.jpg   Demuxers
 code/code03.jpg   Bitstream parsers
@@ -51,7 +56,10 @@ Version checks
 --------------
 For v16, keep session identity separate from the engine attempt, output,
 seek and playback round. An accepted prepare starts a new session.
-The timeline shows an eligible IJK fallback and an output change.
+When a fullscreen view binds a new Surface, outputId advances while
+sessionId and attemptId stay the same. Moving the original render view
+can preserve the output. An eligible IJK retry advances attemptId.
+For the feed timeline, check PlaybackController and Media3FeedBackend.
 When updating the published modules, check the direct dependencies in their
 Maven Central POMs. For fullscreen transitions, check GSYBaseVideoPlayer,
 GSYVideoBaseManager and PlaybackSession with a newly bound Surface.

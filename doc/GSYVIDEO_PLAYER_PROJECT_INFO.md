@@ -1,12 +1,59 @@
-## GSYVideoPlayer 16.0.0 播放架构
+## GSYVideoPlayer 播放架构
 
-[English](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
+[English](GSYVIDEO_PLAYER_PROJECT_INFO_EN.md) · [短视频列表接入](SHORT_VIDEO.md) · [中文 Wiki](https://github.com/CarGuo/GSYVideoPlayer/wiki)
 
-### v16 改了什么
+本文图解对应 **v16.0.0 之后仍在开发的源码**。已发布的 `16.0.0` 支持播放会话。使用新的队列 API、Media3 原生短视频引擎和缓存分流逻辑时，需要构建当前源码。
 
-v15 通过播放器实例和代次过滤旧回调。v16 把每次接受的 `prepare()` 作为一次播放会话，分别跟踪解码重试、画面输出、定位和重播。
+### 选择播放入口
 
-[![视频 A 切全屏、回退到软解后保持同一会话，换到视频 B 才创建新会话](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/session-zh.svg)](../img/readme/session-zh.svg)
+现有页面可以继续使用 `StandardGSYVideoPlayer` 或 Compose 宿主。需要自行管理列表和画面输出的页面，可以直接使用 `PlaybackController`。控制器把选中的播放项、Surface 和播放意图交给引擎。
+
+[![PlaybackController 可接入原有播放管理器或 Media3 原生短视频引擎，现有控件仍走管理器路径](../img/readme/StructureChart2-zh.svg)](../img/readme/StructureChart2-zh.svg)
+
+### 同一套队列接口，两种引擎实现
+
+[PlaybackController](../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/core/PlaybackController.java) 和 [PlaybackEngine](../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/core/PlaybackEngine.java) 位于基础模块。宿主创建控制器时传入 `PlaybackItem` 列表并选择引擎。
+
+| 引擎 | 对象归属与能力 |
+| --- | --- |
+| [ManagerPlaybackEngine](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/ManagerPlaybackEngine.java) | 持有独立的 `GSYVideoBaseManager`，通过 `IPlayerManager` 接入 IJK、系统 MediaPlayer、Exo2 或阿里云播放器，无需修改全局工厂。 |
+| [Media3FeedBackend](../gsyVideoPlayer-exo_player2/src/main/java/tv/danmaku/ijk/media/exo2/Media3FeedBackend.java) | 实现 [PreloadingEngine](../gsyVideoPlayer-base/src/main/java/com/shuyu/gsyvideoplayer/core/PreloadingEngine.java)。一个 ExoPlayer 播放当前视频，`DefaultPreloadManager` 可预加载一条相邻的点播视频。 |
+
+[![ManagerPlaybackEngine 适配四种 IPlayerManager 实现，Media3FeedBackend 直接实现 PreloadingEngine](../img/readme/p2-zh.svg)](../img/readme/p2-zh.svg)
+
+### 滑动停稳后复用候选媒体源
+
+预加载默认关闭。点播列表可先检查 `supportsPreload()`，再通过 `setPreloadDurationMs()` 设置大于零的目标时长。当前视频就绪、具备播放条件且已显示首帧后，控制器才请求预加载。当前项缓冲时会取消候选项。滑动过程中可以调用 `anticipate()` 调整预判方向。
+
+[![A 显示首帧后，Media3 预加载 B，选中 B 时同一个 ExoPlayer 接管候选媒体源](../img/readme/session-zh.svg)](../img/readme/session-zh.svg)
+
+选中同一个候选 `PlaybackItem` 实例时，`Media3FeedBackend` 可以复用已注册的媒体源。新实例会触发新请求，切换账号、地址或请求头时应更换播放项。直播请关闭预加载。页面生命周期和网络策略见[短视频列表接入](SHORT_VIDEO.md)。
+
+### Media3 从哪里读取数据
+
+原有 Exo2 接入方式与新的短视频引擎都通过 [ExoSourceManager](../gsyVideoPlayer-exo_player2/src/main/java/tv/danmaku/ijk/media/exo2/ExoSourceManager.java) 创建媒体源。内置的 [Media3DataSourceRouter](../gsyVideoPlayer-exo_player2/src/main/java/tv/danmaku/ijk/media/exo2/Media3DataSourceRouter.java) 为当前播放项选择数据来源。
+
+[![HTTP 代理独立存储，Media3 在线清单和密钥直接回源，媒体分片走播放缓存，完整下载可离线读取](../img/readme/p4-zh.svg)](../img/readme/p4-zh.svg)
+
+- **在线播放**　直播清单和 HLS 密钥直接回源。媒体分片和渐进式文件的字节区间可以进入 `exo-v2` 播放缓存。普通 HTTP 代理单独使用 `gsy-proxy-v2` 目录。
+- **主动下载**　`gsy-download-v2` 按请求头隔离下载内容。播放器可以直接读取完整离线副本。残缺下载不会覆盖在线播放数据的前半段。HLS 还会检查选中轨道的清单是否结束，以及分片、初始化区间与所需密钥是否齐全。
+- **预加载**　`cacheWithPlay` 用于边播边存。短视频控制器会单独请求候选项。`CacheHelper.preCacheVideo()` 只预取单个 URI 的字节区间。
+
+使用**已发布的 v16.0.0** 通过 Media3 播放 HLS 直播时，建议关闭该源的播放缓存，避免重复读取过期清单。
+
+### 原有 View 和 Compose 控件
+
+1. View 页面使用 `StandardGSYVideoPlayer`。自绘 Compose 控制层通过 `GSYPlayerController` 操作 `GSYComposeHostPlayer`。两条路径都复用 `GSYVideoView`。
+2. 控件通过 `GSYVideoViewBridge` 请求播放。`GSYVideoManager` 继承 `GSYVideoBaseManager`，通过 `GSYMediaPlayerListener` 将事件交给当前控件。
+3. `GSYTextureRenderView` 通过 `GSYRenderView` 管理 TextureView、SurfaceView 或 GL 渲染，管理器将 Surface 交给播放内核。
+
+[![从 FrameLayout 到标准控件，NormalGSYVideoPlayer 与 GSYComposeHostPlayer 均继承 StandardGSYVideoPlayer](../img/readme/views-zh.svg)](../img/readme/views-zh.svg)
+
+### 播放会话与插件回调
+
+v15 通过播放器实例和代次过滤旧回调。从 v16.0.0 开始，`GSYVideoBaseManager` 每接受一次 `prepare()`，就创建一个 `PlaybackSession`。可通过 `PlaybackSnapshot` 读取当前会话及各项操作的标识。开发中源码由 [LegacyPlayerBinding](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/LegacyPlayerBinding.java) 初始化 `IPlayerManager` 并绑定 `IMediaPlayer` 回调。原有 Exo2 适配器通过 `IjkExo2MediaPlayer` 接入。配置方法见[内核与缓存](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback)。
+
+[![GSYVideoView 经桥接接口发出命令，GSYVideoBaseManager 持有播放会话并向当前监听器分发事件](../img/readme/classes-zh.svg)](../img/readme/classes-zh.svg)
 
 | 操作 | 管理器如何处理 |
 | --- | --- |
@@ -16,34 +63,23 @@ v15 通过播放器实例和代次过滤旧回调。v16 把每次接受的 `prep
 | 同一内核播完后重播 | 增加 `playRound`，上轮回调不能结束本轮 |
 | 换视频并重新准备 | 建立新会话。内核和缓存工厂在请求入队前确定 |
 
-View、Compose 和四种播放内核沿用原来的接入方式。`cacheWithPlay` 用于边播边存，竖滑示例仍在选中下一页时才准备该视频。
+### 全屏窗口如何接管画面
 
-### 从控件到画面输出
+图中全屏控件接管回调并绑定新的 Surface。仅移动原有渲染控件时，可以保留同一个画面输出。
 
-[![View 和 Compose 共用的播放管理、内核与画面输出](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart2-zh.svg)](../img/readme/StructureChart2-zh.svg)
+[![全屏控件接管回调并绑定新 Surface，沿用原播放器和播放会话](../img/readme/StructureChart3-zh.svg)](../img/readme/StructureChart3-zh.svg)
 
-1. **接收操作**　View 页面可直接使用 `StandardGSYVideoPlayer`。自绘 Compose 控制层通过 `GSYPlayerController` 操作 `GSYComposeHostPlayer`。两条路径都复用 `GSYVideoView` 的播放逻辑。
-2. **管理会话**　控件通过 `GSYVideoViewBridge` 请求播放。默认管理器 `GSYVideoManager` 继承 `GSYVideoBaseManager`，并通过 `GSYMediaPlayerListener` 将事件交给当前控件。
-3. **选择内核和缓存**　`IPlayerManager` 负责操作内核，`ICacheManager` 负责缓存接入。IJK、系统 MediaPlayer、Media3 和阿里云播放器的配置方式见[内核与缓存](https://github.com/CarGuo/GSYVideoPlayer/wiki/Playback)。
-4. **绑定画面**　`GSYTextureRenderView` 通过 `GSYRenderView` 管理 TextureView、SurfaceView 或 GL 渲染。输出 Surface 经管理器传给内核。
+### Gradle 工程与发布产物
 
-[项目结构](../img/readme/project-zh.svg) · [控件继承](../img/readme/views-zh.svg) · [模块依赖](../img/readme/p1-zh.svg) · [播放内核](../img/readme/p2-zh.svg) · [缓存路径](../img/readme/p4-zh.svg)
+演示应用直接依赖整包及三个可选模块。`ManagerPlaybackEngine` 位于 Java 模块，`Media3FeedBackend` 位于 Exo2 模块。
 
-### 管理器和内核如何连接
+[![演示工程生成 APK，Java 模块提供管理器适配器，Exo2 模块提供 Media3 原生引擎](../img/readme/project-zh.svg)](../img/readme/project-zh.svg)
 
-`GSYVideoBaseManager` 持有 `PlaybackSession`，接收命令并在内核所属线程操作播放器。`PlaybackSnapshot` 用于读取状态。内核仍通过 `IPlayerManager.getMediaPlayer()` 返回 `IMediaPlayer`，Media3 通过 `IjkExo2MediaPlayer` 适配这套回调。
+下图的实线箭头指向 Maven 模块直接依赖的包。按需集成时，可用虚线标出的独立 ABI 包替代 `gsyvideoplayer-ex_so`。
 
-[![控件、监听器、会话、内核与缓存接口之间的连接](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/classes-zh.svg)](../img/readme/classes-zh.svg)
+[![整包依赖 Java、Exo2 和原生库，Java 与 Exo2 共享基础模块的播放接口](../img/readme/p1-zh.svg)](../img/readme/p1-zh.svg)
 
-### 切换全屏时哪些状态会变
-
-下图展示全屏控件接管同一次播放并绑定新 Surface 的过程。`sessionId` 和 `attemptId` 保持不变，`outputId` 更新。仅移动原有渲染控件时，不能单凭窗口变化判断是否产生了新输出。
-
-[![全屏控件接管回调并绑定新 Surface](https://cdn.jsdelivr.net/gh/CarGuo/GSYVideoPlayer@461485134258ad456a4c80e2fa07b2227cde4055/img/readme/StructureChart3-zh.svg)](../img/readme/StructureChart3-zh.svg)
-
-### 近期能力对应的层级
-
-近期新增和调整的播放能力，可以按下面方式理解：
+### 播放能力与对应层级
 
 | 能力 | 所在层级 | 说明 |
 | --- | --- | --- |

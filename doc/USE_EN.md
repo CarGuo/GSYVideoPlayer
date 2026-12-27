@@ -441,22 +441,24 @@ public void onConfigurationChanged(Configuration newConfig) {
 
 ### More Usage
 
-(The following settings are global)
+#### Switching the player and cache
 
-#### Switching Player Core
+The View and Compose Host use the default factories when preparing playback. With the Media3 configuration below, call `setCacheWithPlay(true)` on `GSYVideoOptionBuilder` to cache an individual item. The default proxy does not handle HLS or DASH. **Disable caching for live HLS on 16.0.0.** See the [HLS cache FAQ](QUESTION_EN.md#5-hls-cache).
+
 ```java
-PlayerFactory.setPlayManager(Exo2PlayerManager.class); // EXO mode
-PlayerFactory.setPlayManager(SystemPlayerManager.class); // System mode
-PlayerFactory.setPlayManager(IjkPlayerManager.class); // ijk mode
-PlayerFactory.setPlayManager(AliPlayerManager.class); // aliplay core mode
+// Media3 VOD. Set an optional playback cache limit before opening any cache. Default 512 MiB.
+// ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);
+PlayerFactory.setPlayManager(Exo2PlayerManager.class);
+CacheFactory.setCacheManager(ExoPlayerCacheManager.class);
+
+// To replace the two lines above, choose one player below and the default HTTP(S) proxy for progressive files.
+// PlayerFactory.setPlayManager(IjkPlayerManager.class); // Default
+// PlayerFactory.setPlayManager(SystemPlayerManager.class);
+// PlayerFactory.setPlayManager(AliPlayerManager.class); // Optional module
+// CacheFactory.setCacheManager(ProxyCacheManager.class);
 ```
 
-#### Code structure adjustment, `CacheFactory` is more convenient for customization, defaults to `ProxyCacheManager`.
-```java
-//ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L); // exo cache size, set before Exo cache is created, default is 512 MB
-//CacheFactory.setCacheManager(ExoPlayerCacheManager.class); // exo cache mode, supports m3u8, only for exo
-//CacheFactory.setCacheManager(ProxyCacheManager.class); // proxy cache mode, supports all modes, does not support m3u8, etc.
-```
+To configure one manager instead, call `GSYVideoManager.instance().setPlaybackFactories(Exo2PlayerManager.class, ExoPlayerCacheManager.class)`. This applies the next time that manager prepares a player. Pass `null, null` to restore global defaults. The [short video queue](SHORT_VIDEO_EN.md) in the development source takes an explicit engine at construction.
 
 #### Added `ExoMediaSourceInterceptListener` to facilitate the use of custom `MediaSource` in Exo mode.
 ```java
@@ -464,7 +466,7 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
     @Override
     public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
                                       boolean isLooping, File cacheDir) {
-        // Return a custom MediaSource or null to use the default.
+        // A custom MediaSource handles its own caching. Return null for built-in routing.
         return null;
     }
 

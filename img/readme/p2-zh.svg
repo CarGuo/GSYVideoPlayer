@@ -1,28 +1,168 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="840" height="307" viewBox="0 0 840 307" role="img" aria-labelledby="t d">
-<title id="t">四种播放内核</title><desc id="d">PlayerFactory 创建 IPlayerManager 实现，内核通过 IMediaPlayer 接入。</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<text x="24" y="36" font-size="20" font-weight="650">统一的操作入口</text>
-<text x="817" y="36" font-size="17" font-weight="600" fill="#28584e" text-anchor="end" font-family="Menlo, Consolas, Liberation Mono, monospace">PlayerFactory  →  IPlayerManager</text>
-<path d="M24 62H816" stroke="#223333" stroke-width="1.4" fill="none"/>
-<text x="24" y="99" font-size="16.5" font-weight="500" fill="#53585c">播放内核</text>
-<text x="278" y="99" font-size="16.5" font-weight="500" fill="#53585c">管理器</text>
-<text x="563" y="99" font-size="16.5" font-weight="500" fill="#53585c">兼容接口 IMediaPlayer</text>
-<path d="M20 114H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="24" y="144" font-size="17.5" font-weight="600">IJK（默认）</text>
-<text x="278" y="144" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkPlayerManager</text>
-<text x="563" y="144" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkMediaPlayer</text>
-<path d="M20 161H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="24" y="191" font-size="17.5" font-weight="600">Media3 / ExoPlayer</text>
-<text x="278" y="191" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">Exo2PlayerManager</text>
-<text x="563" y="191" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkExo2MediaPlayer</text>
-<path d="M20 208H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="24" y="238" font-size="17.5" font-weight="600">系统 MediaPlayer</text>
-<text x="278" y="238" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">SystemPlayerManager</text>
-<text x="563" y="238" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">SystemPlayer</text>
-<path d="M20 255H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="24" y="285" font-size="17.5" font-weight="600">AliPlayer</text>
-<text x="278" y="285" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">AliPlayerManager</text>
-<text x="563" y="285" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">AliMediaPlayer</text>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1080" height="1002" viewBox="0 0 1080 1002" role="img" aria-labelledby="title desc">
+<title id="title">播放内核与预加载接口</title>
+<desc id="desc">PlaybackController 可接管理器适配器或支持预加载的 Media3 原生引擎。适配器复用四种 IPlayerManager 实现。</desc>
+<rect width="100%" height="100%" fill="#f2f1f0"/>
+<g fill="#292929" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif">
+<g>
+<rect x="22" y="28" width="292" height="131" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="168" y="57" font-size="21" font-weight="700" text-anchor="middle">PlaybackController</text>
+<path d="M22 70h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="37" y="96" font-size="18">+ select(index)</text>
+<text x="37" y="120" font-size="18">+ anticipate(index)</text>
+<text x="37" y="144" font-size="18">+ supportsPreload()</text>
+</g>
+<g>
+<rect x="364" y="20" width="352" height="151" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="43" font-size="17" text-anchor="middle">«interface»</text>
+<text x="540" y="69" font-size="21" font-weight="700" text-anchor="middle">PlaybackEngine</text>
+<path d="M364 82h352" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="379" y="108" font-size="18">+ select(item, index, play)</text>
+<text x="379" y="132" font-size="18">+ setSurface(surface)</text>
+<text x="379" y="156" font-size="18">+ release()</text>
+</g>
+<g>
+<rect x="766" y="28" width="292" height="137" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="912" y="51" font-size="17" text-anchor="middle">«interface»</text>
+<text x="912" y="77" font-size="21" font-weight="700" text-anchor="middle">PreloadingEngine</text>
+<path d="M766 90h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="912" y="113" font-size="17" text-anchor="middle">可选的点播预加载</text>
+<path d="M766 124h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="781" y="150" font-size="18">+ preload(item, index, ms)</text>
+</g>
+<path d="M314 88L364 88" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M354 93L364 88L354 83" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M766 88L716 88" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M730 81L716 88L730 95Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="22" y="218" width="292" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="168" y="247" font-size="21" font-weight="700" text-anchor="middle">PlaybackItem</text>
+<path d="M22 260h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="168" y="283" font-size="17" text-anchor="middle">地址、请求头、缓存设置</text>
+</g>
+<g>
+<rect x="364" y="216" width="352" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="245" font-size="21" font-weight="700" text-anchor="middle">ManagerPlaybackEngine</text>
+<path d="M364 258h352" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="281" font-size="17" text-anchor="middle">Java 适配现有播放管理器</text>
+<path d="M364 292h352" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="379" y="318" font-size="18">+ select(item, index, play)</text>
+<text x="379" y="342" font-size="18">+ setPlayWhenReady(play)</text>
+</g>
+<g>
+<rect x="766" y="216" width="292" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="912" y="245" font-size="21" font-weight="700" text-anchor="middle">Media3FeedBackend</text>
+<path d="M766 258h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="912" y="281" font-size="17" text-anchor="middle">一个播放器，最多一个候选项</text>
+<path d="M766 292h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="781" y="318" font-size="18">+ select(item, index, play)</text>
+<text x="781" y="342" font-size="18">+ preload(item, index, ms)</text>
+</g>
+<path d="M168 159L168 218" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M163 208L168 218L173 208" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 216L540 171" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M547 185L540 171L533 185Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M912 216L912 165" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M919 179L912 165L905 179Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="22" y="401" width="292" height="131" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="168" y="430" font-size="21" font-weight="700" text-anchor="middle">PlayerFactory</text>
+<path d="M22 443h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="37" y="469" font-size="18">+ setPlayManager(type)</text>
+<text x="37" y="493" font-size="18">+ getPlayManager()</text>
+<text x="37" y="517" font-size="18">+ create(type)</text>
+</g>
+<g>
+<rect x="364" y="389" width="352" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="418" font-size="21" font-weight="700" text-anchor="middle">GSYVideoBaseManager</text>
+<path d="M364 431h352" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="454" font-size="17" text-anchor="middle">适配器持有独立实例</text>
+<path d="M364 465h352" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="379" y="491" font-size="18">+ setPlaybackFactories(…)</text>
+<text x="379" y="515" font-size="18">+ prepare(…)</text>
+</g>
+<g>
+<rect x="766" y="400" width="292" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="912" y="429" font-size="21" font-weight="700" text-anchor="middle">DefaultPreloadManager</text>
+<path d="M766 442h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="781" y="468" font-size="18">+ add(source, rank)</text>
+<text x="781" y="492" font-size="18">+ getMediaSource(item)</text>
+</g>
+<path d="M540 357L540 389" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 379L540 389L545 379" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M364 458L314 458" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M324 453L314 458L324 463" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M912 357L912 400" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M907 390L912 400L917 390" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="364" y="577" width="352" height="151" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="600" font-size="17" text-anchor="middle">«interface»</text>
+<text x="540" y="626" font-size="21" font-weight="700" text-anchor="middle">IPlayerManager</text>
+<path d="M364 639h352" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="379" y="665" font-size="18">+ initVideoPlayer(…)</text>
+<text x="379" y="689" font-size="18">+ start()   + pause()   + stop()</text>
+<text x="379" y="713" font-size="18">+ getMediaPlayer(): IMediaPlayer</text>
+</g>
+<g>
+<rect x="766" y="593" width="292" height="127" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="912" y="616" font-size="17" text-anchor="middle">«interface»</text>
+<text x="912" y="642" font-size="21" font-weight="700" text-anchor="middle">ExoPlayer</text>
+<path d="M766 655h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="781" y="681" font-size="18">+ setMediaSource(source)</text>
+<text x="781" y="705" font-size="18">+ prepare()</text>
+</g>
+<path d="M540 530L540 577" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 567L540 577L545 567" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M168 532L168 649L364 649" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M354 654L364 649L354 644" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M766 286L743 286L743 654L766 654" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M756 659L766 654L756 649" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M912 507L912 593" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M907 583L912 593L917 583" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<text x="982" y="557" font-size="17" text-anchor="middle">MediaSource</text>
+<g>
+<rect x="344" y="769" width="392" height="42" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="798" font-size="20" font-weight="700" text-anchor="middle">BasePlayerManager.WithVolume</text>
+</g>
+<path d="M540 769L540 728" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M547 742L540 728L533 742Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="16" y="864" width="253" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="142.5" y="893" font-size="20" font-weight="700" text-anchor="middle">IjkPlayerManager</text>
+<path d="M16 906h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="142.5" y="929" font-size="17" text-anchor="middle">IjkMediaPlayer（默认）</text>
+<path d="M16 940h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="31" y="966" font-size="18">+ initVideoPlayer(…)</text>
+</g>
+<g>
+<rect x="281" y="864" width="253" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="407.5" y="893" font-size="20" font-weight="700" text-anchor="middle">Exo2PlayerManager</text>
+<path d="M281 906h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="407.5" y="929" font-size="17" text-anchor="middle">IjkExo2MediaPlayer</text>
+<path d="M281 940h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="296" y="966" font-size="18">+ initVideoPlayer(…)</text>
+</g>
+<g>
+<rect x="546" y="864" width="253" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="672.5" y="893" font-size="20" font-weight="700" text-anchor="middle">SystemPlayerManager</text>
+<path d="M546 906h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="672.5" y="929" font-size="17" text-anchor="middle">SystemMediaPlayer</text>
+<path d="M546 940h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="561" y="966" font-size="18">+ initVideoPlayer(…)</text>
+</g>
+<g>
+<rect x="811" y="864" width="253" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="937.5" y="893" font-size="20" font-weight="700" text-anchor="middle">AliPlayerManager</text>
+<path d="M811 906h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="937.5" y="929" font-size="17" text-anchor="middle">AliMediaPlayer</text>
+<path d="M811 940h253" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="826" y="966" font-size="18">+ initVideoPlayer(…)</text>
+</g>
+<path d="M142.5 864L142.5 839" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M407.5 864L407.5 839" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M672.5 864L672.5 839" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M937.5 864L937.5 839" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M142.5 839L937.5 839" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 839L540 811" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 825L540 811L533 825Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
 </g>
 </svg>

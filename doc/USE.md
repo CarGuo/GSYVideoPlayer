@@ -466,23 +466,24 @@ public void onConfigurationChanged(Configuration newConfig) {
 
 ### 更多使用
 
-（以下设置全局生效哦）
+#### 切换内核与缓存
 
-#### 切换内核
-```
-PlayerFactory.setPlayManager(Exo2PlayerManager.class);//EXO模式
-PlayerFactory.setPlayManager(SystemPlayerManager.class);//系统模式
-PlayerFactory.setPlayManager(IjkPlayerManager.class);//ijk模式
-PlayerFactory.setPlayManager(AliPlayerManager.class);//aliplay 内核模式
+传统 View 和 Compose Host 在准备播放时使用默认工厂。按下面示例配置 Media3 后，可在 `GSYVideoOptionBuilder` 上用 `setCacheWithPlay(true)` 为当前媒体开启缓存。默认代理缓存不处理 HLS 和 DASH。**使用 16.0.0 播放 HLS 直播时请关闭该源的缓存**，详见 [HLS 缓存说明](QUESTION.md#5hls-缓存)。
+
+```java
+// Media3 点播。若要调整播放缓存上限，在首次打开缓存前设置，默认 512 MiB。
+// ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);
+PlayerFactory.setPlayManager(Exo2PlayerManager.class);
+CacheFactory.setCacheManager(ExoPlayerCacheManager.class);
+
+// 改用下列任一内核时，替换上面两行。默认代理缓存适用于 HTTP(S) 渐进式文件。
+// PlayerFactory.setPlayManager(IjkPlayerManager.class); // 默认
+// PlayerFactory.setPlayManager(SystemPlayerManager.class);
+// PlayerFactory.setPlayManager(AliPlayerManager.class); // 可选模块
+// CacheFactory.setCacheManager(ProxyCacheManager.class);
 ```
 
-#### 调整代码结构，CacheFactory 更方便自定义，默认 ProxyCacheManager。
-
-```
-//ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);//exo缓存大小，需要在 Exo 缓存创建前设置，默认 512 MB
-//CacheFactory.setCacheManager(ExoPlayerCacheManager.class);//exo缓存模式，支持m3u8，只支持exo
-//CacheFactory.setCacheManager(ProxyCacheManager.class);//代理缓存模式，支持所有模式，不支持m3u8等
-```
+只想影响一个管理器时，改用 `GSYVideoManager.instance().setPlaybackFactories(Exo2PlayerManager.class, ExoPlayerCacheManager.class)`。配置从该管理器下一次准备播放时生效，传入 `null, null` 恢复全局默认。开发中源码的[短视频队列](SHORT_VIDEO.md)在创建时显式选择引擎。
 
 #### 增加 ExoMediaSourceInterceptListener，方便 Exo 模式下使用自定义的 MediaSource。
 
@@ -491,7 +492,7 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
     @Override
     public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
                                       boolean isLooping, File cacheDir) {
-        // 返回自定义 MediaSource，返回 null 时使用默认实现。
+        // 返回自定义 MediaSource 时需自行处理缓存。返回 null 使用内置路由。
         return null;
     }
 

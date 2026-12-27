@@ -1,45 +1,151 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="840" height="405" viewBox="0 0 840 405" role="img" aria-labelledby="t d">
-<title id="t">控件继承树</title><desc id="d">从 Android FrameLayout 到各播放器控件。</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<text x="23" y="33" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">FrameLayout</text>
-<path d="M152.75 27H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="33" font-size="16" fill="#53585c">Android</text>
-<path d="M30 44V69H43" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="49" y="75" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYTextureRenderView</text>
-<path d="M271 69H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="75" font-size="16" fill="#53585c">渲染层和 Surface 回调</text>
-<path d="M56 86V111H69" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="75" y="117" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoView</text>
-<path d="M215 111H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="117" font-size="16" fill="#53585c">播放状态与生命周期</text>
-<path d="M82 128V153H95" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="101" y="159" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoControlView</text>
-<path d="M312.75 153H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="159" font-size="16" fill="#53585c">控制栏、进度和手势</text>
-<path d="M108 170V195H121" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="127" y="201" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYBaseVideoPlayer</text>
-<path d="M328.5 195H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="201" font-size="16" fill="#53585c">全屏和悬浮小窗</text>
-<path d="M134 212V237H147" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="153" y="243" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoPlayer</text>
-<path d="M313.5 237H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="243" font-size="16" fill="#53585c">默认管理器 GSYVideoManager</text>
-<path d="M160 254V279H173" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="179" y="285" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">StandardGSYVideoPlayer</text>
-<circle cx="174" cy="279" r="2.2" fill="#ad321e"/>
-<path d="M421.5 279H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="285" font-size="16" fill="#53585c">标准控件与对话框</text>
-<path d="M186 296V321H199" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<path d="M186 321v17" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="205" y="327" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">NormalGSYVideoPlayer</text>
-<circle cx="200" cy="321" r="2.2" fill="#ad321e"/>
-<path d="M427 321H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="327" font-size="16" fill="#53585c">简版布局与播放键</text>
-<path d="M186 338V363H199" stroke="#53585c" stroke-width="1.35" fill="none"/>
-<text x="205" y="369" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYComposeHostPlayer</text>
-<circle cx="200" cy="363" r="2.2" fill="#ad321e"/>
-<path d="M427 363H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
-<text x="494" y="369" font-size="16" fill="#53585c">由 Compose 提供控制层</text>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1080" height="960" viewBox="0 0 1080 960" role="img" aria-labelledby="title desc">
+<title id="title">播放器控件继承与 Compose 宿主</title>
+<desc id="desc">简版控件和 Compose 宿主都继承标准播放器。GSYPlayerController 绑定沿用原控件继承关系的宿主。</desc>
+<rect width="100%" height="100%" fill="#f2f1f0"/>
+<g fill="#292929" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif">
+<g>
+<rect x="371" y="20" width="338" height="42" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="49" font-size="21" font-weight="700" text-anchor="middle">FrameLayout</text>
+</g>
+<g>
+<rect x="371" y="106" width="338" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="135" font-size="21" font-weight="700" text-anchor="middle">GSYTextureRenderView</text>
+<path d="M371 148h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="386" y="174" font-size="18">+ onSurfaceAvailable(…)</text>
+<text x="386" y="198" font-size="18">+ onSurfaceDestroyed(…)</text>
+</g>
+<g>
+<rect x="371" y="250" width="338" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="279" font-size="21" font-weight="700" text-anchor="middle">GSYVideoView</text>
+<path d="M371 292h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="386" y="318" font-size="18">+ setUp(…)</text>
+<text x="386" y="342" font-size="18">+ onPrepared()</text>
+</g>
+<g>
+<rect x="371" y="399" width="338" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="428" font-size="21" font-weight="700" text-anchor="middle">GSYVideoControlView</text>
+<path d="M371 441h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="386" y="467" font-size="18">+ onTouch(…)</text>
+<text x="386" y="491" font-size="18">+ onProgressChanged(…)</text>
+</g>
+<g>
+<rect x="371" y="548" width="338" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="577" font-size="21" font-weight="700" text-anchor="middle">GSYBaseVideoPlayer</text>
+<path d="M371 590h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="386" y="616" font-size="18">+ startWindowFullscreen(…)</text>
+<text x="386" y="640" font-size="18">+ showSmallVideo(…)</text>
+</g>
+<g>
+<rect x="371" y="695" width="338" height="83" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="724" font-size="21" font-weight="700" text-anchor="middle">GSYVideoPlayer</text>
+<path d="M371 737h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="386" y="763" font-size="18">+ getGSYVideoManager()</text>
+</g>
+<g>
+<rect x="371" y="822" width="338" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="851" font-size="21" font-weight="700" text-anchor="middle">StandardGSYVideoPlayer</text>
+<path d="M371 864h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="887" font-size="17" text-anchor="middle">默认控制栏与对话框</text>
+<path d="M371 898h338" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="386" y="924" font-size="18">+ getLayoutId()</text>
+</g>
+<path d="M540 106L540 62" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 76L540 62L533 76Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 250L540 213" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 227L540 213L533 227Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 399L540 357" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 371L540 357L533 371Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 548L540 506" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 520L540 506L533 520Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 695L540 655" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 669L540 655L533 669Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 822L540 778" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M547 792L540 778L533 792Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="20" y="95" width="292" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="166" y="124" font-size="21" font-weight="700" text-anchor="middle">GSYRenderView</text>
+<path d="M20 137h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="35" y="163" font-size="18">+ addView(…)</text>
+<text x="35" y="187" font-size="18">+ getShowView()</text>
+</g>
+<g>
+<rect x="768" y="83" width="292" height="103" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="106" font-size="17" text-anchor="middle">«interface»</text>
+<text x="914" y="132" font-size="21" font-weight="700" text-anchor="middle">IGSYSurfaceListener</text>
+<path d="M768 145h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="783" y="171" font-size="18">+ onSurfaceAvailable(…)</text>
+</g>
+<g>
+<rect x="768" y="244" width="292" height="103" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="267" font-size="17" text-anchor="middle">«interface»</text>
+<text x="914" y="293" font-size="21" font-weight="700" text-anchor="middle">GSYMediaPlayerListener</text>
+<path d="M768 306h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="783" y="332" font-size="18">+ onPrepared()</text>
+</g>
+<g>
+<rect x="20" y="687" width="292" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="166" y="716" font-size="21" font-weight="700" text-anchor="middle">GSYVideoManager</text>
+<path d="M20 729h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="166" y="752" font-size="17" text-anchor="middle">默认播放管理器</text>
+<path d="M20 763h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="35" y="789" font-size="18">+ instance()</text>
+</g>
+<path d="M371 151L312 151" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M322 146L312 151L322 156" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M709 151L768 151" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M754 158L768 151L754 144Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M709 302L768 302" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M754 309L768 302L754 295Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M371 737L312 737" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M322 732L312 737L322 742" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="768" y="629" width="292" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="658" font-size="21" font-weight="700" text-anchor="middle">GSYPlayerController</text>
+<path d="M768 671h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="914" y="694" font-size="17" text-anchor="middle">Compose 控制层</text>
+<path d="M768 705h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="783" y="731" font-size="18">+ setUp(…)</text>
+<text x="783" y="755" font-size="18">+ play()   + release()</text>
+</g>
+<g>
+<rect x="20" y="822" width="292" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="166" y="851" font-size="21" font-weight="700" text-anchor="middle">NormalGSYVideoPlayer</text>
+<path d="M20 864h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="166" y="887" font-size="17" text-anchor="middle">简版布局</text>
+<path d="M20 898h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="35" y="924" font-size="18">+ getLayoutId()</text>
+</g>
+<g>
+<rect x="768" y="822" width="292" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="851" font-size="21" font-weight="700" text-anchor="middle">GSYComposeHostPlayer</text>
+<path d="M768 864h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="914" y="887" font-size="17" text-anchor="middle">Compose 宿主控件</text>
+<path d="M768 898h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="783" y="924" font-size="18">+ getLayoutId()</text>
+</g>
+<path d="M312 882L371 882" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M357 889L371 882L357 875Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M768 882L709 882" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M723 875L709 882L723 889Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M914 770L914 822" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M909 812L914 822L919 812" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="20" y="387" width="292" height="103" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="166" y="410" font-size="17" text-anchor="middle">«interface»</text>
+<text x="166" y="436" font-size="21" font-weight="700" text-anchor="middle">OnTouchListener</text>
+<path d="M20 449h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="35" y="475" font-size="18">+ onTouch(…)</text>
+</g>
+<path d="M371 441L312 441" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M326 434L312 441L326 448Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="768" y="387" width="292" height="103" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="410" font-size="17" text-anchor="middle">«interface»</text>
+<text x="914" y="436" font-size="19" font-weight="700" text-anchor="middle">OnSeekBarChangeListener</text>
+<path d="M768 449h292" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="783" y="475" font-size="18">+ onProgressChanged(…)</text>
+</g>
+<path d="M709 441L768 441" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M754 448L768 441L754 434Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
 </g>
 </svg>

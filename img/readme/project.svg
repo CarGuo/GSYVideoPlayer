@@ -1,41 +1,116 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="362" viewBox="0 0 840 362" role="img" aria-labelledby="t d">
-<title id="t">Gradle projects and outputs</title><desc id="d">The demo depends on the aggregate library and three optional modules.</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<text x="24" y="43" font-size="19" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">:app</text>
-<path d="M100 37L187 37" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M187 37m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="205" y="43" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">:app:assembleRelease</text>
-<path d="M428 37L500 37" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M500 37m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="517" y="43" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">APK</text>
-<text x="816" y="43" font-size="16" fill="#53585c" text-anchor="end">GitHub Releases</text>
-<path d="M45 57V212" stroke="#17191b" stroke-width="1.35" fill="none"/>
-<path d="M45 85L91 85" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M91 85m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="108" y="91" font-size="17" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">:gsyVideoPlayer</text>
-<text x="459" y="91" font-size="16" fill="#53585c">Java views, Media3, native IJK libraries</text>
-<path d="M45 127.5L91 127.5" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M91 127.5m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="108" y="133.5" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">:gsyVideoPlayer-compose</text>
-<text x="459" y="133.5" font-size="16" fill="#53585c">Jetpack Compose</text>
-<path d="M45 170L91 170" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M91 170m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="108" y="176" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">:gsyVideoPlayer-cast</text>
-<text x="459" y="176" font-size="16" fill="#53585c">DLNA / UPnP</text>
-<path d="M45 212.5L91 212.5" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M91 212.5m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="108" y="218.5" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">:gsyVideoPlayer-aliplay</text>
-<text x="459" y="218.5" font-size="16" fill="#53585c">AliPlayer</text>
-<path d="M22 242H820" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="24" y="277" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">tests/verify-release.sh</text>
-<text x="816" y="277" font-size="16" fill="#53585c" text-anchor="end">Release checks, playback and R8 validation</text>
-<text x="24" y="326" font-size="17" font-weight="600">Library modules</text>
-<path d="M180 320L233 320" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M233 320m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="248" y="326" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">AAR / POM</text>
-<path d="M389 320L442 320" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<path d="M442 320m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
-<text x="460" y="326" font-size="17">Maven Central  /  GitHub Packages</text>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1080" height="718" viewBox="0 0 1080 718" role="img" aria-labelledby="title desc">
+<title id="title">Gradle projects and release artifacts</title>
+<desc id="desc">The demo builds an APK. The aggregate library and optional modules publish Android libraries.</desc>
+<rect width="100%" height="100%" fill="#f2f1f0"/>
+<g fill="#292929" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif">
+<g>
+<rect x="21" y="222" width="285" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="163.5" y="251" font-size="21" font-weight="700" text-anchor="middle">:app</text>
+<path d="M21 264h285" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="163.5" y="287" font-size="17" text-anchor="middle">Demo application</text>
+</g>
+<g>
+<rect x="21" y="431" width="285" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="163.5" y="460" font-size="21" font-weight="700" text-anchor="middle">:app:assembleRelease</text>
+<path d="M21 473h285" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="163.5" y="496" font-size="17" text-anchor="middle">APK</text>
+</g>
+<g>
+<rect x="21" y="613" width="285" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="163.5" y="642" font-size="21" font-weight="700" text-anchor="middle">GitHub Releases</text>
+<path d="M21 655h285" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="163.5" y="678" font-size="17" text-anchor="middle">Demo APK</text>
+</g>
+<path d="M163.5 298L163.5 431" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M158.5 421L163.5 431L168.5 421" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M163.5 507L163.5 613" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M158.5 603L163.5 613L168.5 603" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="374" y="24" width="322" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="535" y="53" font-size="21" font-weight="700" text-anchor="middle">:gsyVideoPlayer</text>
+<path d="M374 66h322" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="535" y="89" font-size="17" text-anchor="middle">Aggregate SDK</text>
+</g>
+<g>
+<rect x="374" y="151" width="322" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="535" y="180" font-size="21" font-weight="700" text-anchor="middle">:gsyVideoPlayer-compose</text>
+<path d="M374 193h322" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="535" y="216" font-size="17" text-anchor="middle">Jetpack Compose</text>
+</g>
+<g>
+<rect x="374" y="278" width="322" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="535" y="307" font-size="21" font-weight="700" text-anchor="middle">:gsyVideoPlayer-cast</text>
+<path d="M374 320h322" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="535" y="343" font-size="17" text-anchor="middle">DLNA / UPnP</text>
+</g>
+<g>
+<rect x="374" y="405" width="322" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="535" y="434" font-size="21" font-weight="700" text-anchor="middle">:gsyVideoPlayer-aliplay</text>
+<path d="M374 447h322" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="535" y="470" font-size="17" text-anchor="middle">AliPlayer</text>
+</g>
+<g>
+<rect x="751" y="24" width="308" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="905" y="53" font-size="21" font-weight="700" text-anchor="middle">:gsyVideoPlayer-java</text>
+<path d="M751 66h308" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="905" y="89" font-size="17" text-anchor="middle">ManagerPlaybackEngine</text>
+</g>
+<g>
+<rect x="751" y="151" width="308" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="905" y="180" font-size="19" font-weight="700" text-anchor="middle">:gsyVideoPlayer-exo_player2</text>
+<path d="M751 193h308" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="905" y="216" font-size="17" text-anchor="middle">Media3FeedBackend</text>
+</g>
+<g>
+<rect x="751" y="278" width="308" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="905" y="307" font-size="21" font-weight="700" text-anchor="middle">:gsyVideoPlayer-ex_so</text>
+<path d="M751 320h308" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="905" y="343" font-size="17" text-anchor="middle">IJK native libraries</text>
+</g>
+<g>
+<rect x="751" y="435" width="308" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="905" y="464" font-size="21" font-weight="700" text-anchor="middle">tests/verify-release.sh</text>
+<path d="M751 477h308" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="905" y="500" font-size="17" text-anchor="middle">Playback, R8, artifacts</text>
+</g>
+<g>
+<rect x="374" y="526" width="322" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="535" y="555" font-size="21" font-weight="700" text-anchor="middle">Android libraries</text>
+<path d="M374 568h322" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="535" y="591" font-size="17" text-anchor="middle">AAR / POM</text>
+</g>
+<g>
+<rect x="374" y="654" width="322" height="42" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="535" y="683" font-size="21" font-weight="700" text-anchor="middle">Maven Central</text>
+</g>
+<g>
+<rect x="751" y="654" width="308" height="42" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="905" y="683" font-size="21" font-weight="700" text-anchor="middle">GitHub Packages</text>
+</g>
+<path d="M306 260L341 260" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M341 62L341 443" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M341 62L374 62" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M364 67L374 62L364 57" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M341 189L374 189" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M364 194L374 189L364 184" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M341 316L374 316" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M364 321L374 316L364 311" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M341 443L374 443" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M364 448L374 443L364 438" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M696 62L723 62L723 316" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M723 62L751 62" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M741 67L751 62L741 57" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M723 189L751 189" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M741 194L751 189L741 184" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M723 316L751 316" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M741 321L751 316L741 311" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M751 473L727 473L727 564L696 564" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M706 559L696 564L706 569" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M341 443L341 564L374 564" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M364 569L374 564L364 559" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 602L535 654" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M530 644L535 654L540 644" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 628L905 628L905 654" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M900 644L905 654L910 644" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
 </g>
 </svg>

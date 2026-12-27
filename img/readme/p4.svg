@@ -1,93 +1,134 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="336" viewBox="0 0 840 336" role="img" aria-labelledby="t d">
-<title id="t">Where cached data comes from</title><desc id="d">The proxy supports progressive HTTP(S). Media3 can read downloads, streaming cache and then the network.</desc>
-<rect width="100%" height="100%" fill="#fff"/>
-<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
-<text x="23" y="35" font-size="20" font-weight="650">IJK and Android MediaPlayer</text>
-<text x="817" y="35" font-size="16" fill="#53585c" text-anchor="end">ProxyCacheManager</text>
-<text x="23" y="76" font-size="17">Progressive video uses the local proxy</text>
-<path d="M349 70L397 70" stroke="#28584e" stroke-width="1.5" fill="none"/>
-<path d="M397 70m-8 -4 8 4-8 4" stroke="#28584e" stroke-width="1.5" fill="none"/>
-<text x="419" y="76" font-size="17" font-weight="650" fill="#28584e" font-family="Menlo, Consolas, Liberation Mono, monospace">gsy-proxy-v2</text>
-<text x="817" y="76" font-size="16" fill="#53585c" text-anchor="end">Fetch missing bytes online</text>
-<text x="23" y="111" font-size="16" fill="#53585c">Recognized HLS and DASH sources bypass the proxy.</text>
-<path d="M20 133H820" stroke="#c3c6c7" stroke-width="1.2" fill="none"/>
-<text x="23" y="170" font-size="20" font-weight="650">Media3 / ExoPlayer</text>
-<text x="817" y="170" font-size="16" fill="#53585c" text-anchor="end">ExoPlayerCacheManager</text>
-<text x="140" y="283" font-size="18.5" font-weight="650" text-anchor="middle">Retained downloads</text>
-<text x="140" y="311" font-size="16" fill="#53585c" text-anchor="middle">gsy-download-v2</text>
-<g transform="translate(140 217) scale(0.78)">
-<g transform="translate(0 21) scale(1)">
-<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#abd2c7" stroke="#223333" stroke-width="2"/>
-<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
-<circle cx="26" cy="10" r="2.6" fill="#223333"/>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="1080" height="905" viewBox="0 0 1080 905" role="img" aria-labelledby="title desc">
+<title id="title">Cache implementations and Media3 request routing</title>
+<desc id="desc">The HTTP proxy and Media3 maintain separate stores. For streaming, playlists and keys bypass the media cache. Only a complete download may replace the online source.</desc>
+<rect width="100%" height="100%" fill="#f2f1f0"/>
+<g fill="#292929" font-family="Arial, Helvetica, PingFang SC, Microsoft YaHei, sans-serif">
+<g>
+<rect x="22" y="31" width="286" height="131" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="165" y="60" font-size="21" font-weight="700" text-anchor="middle">CacheFactory</text>
+<path d="M22 73h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="37" y="99" font-size="18">+ setCacheManager(type)</text>
+<text x="37" y="123" font-size="18">+ getCacheManager()</text>
+<text x="37" y="147" font-size="18">+ create(type)</text>
 </g>
-<g transform="translate(0 0) scale(1)">
-<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#7aa89f" stroke="#223333" stroke-width="2"/>
-<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
-<circle cx="26" cy="10" r="2.6" fill="#223333"/>
+<g>
+<rect x="370" y="20" width="340" height="151" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="43" font-size="17" text-anchor="middle">«interface»</text>
+<text x="540" y="69" font-size="21" font-weight="700" text-anchor="middle">ICacheManager</text>
+<path d="M370 82h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="385" y="108" font-size="18">+ doCacheLogic(…)</text>
+<text x="385" y="132" font-size="18">+ cachePreview(…)</text>
+<text x="385" y="156" font-size="18">+ clearCache(…)</text>
 </g>
-<g transform="translate(0 -21) scale(1)">
-<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#abd2c7" stroke="#223333" stroke-width="2"/>
-<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
-<circle cx="26" cy="10" r="2.6" fill="#223333"/>
+<g>
+<rect x="770" y="39" width="288" height="103" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="62" font-size="17" text-anchor="middle">«interface»</text>
+<text x="914" y="88" font-size="21" font-weight="700" text-anchor="middle">CachePreparation</text>
+<path d="M770 101h288" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="785" y="127" font-size="18">+ prepareCache(…)</text>
 </g>
+<path d="M308 89L370 89" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M360 94L370 89L360 84" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="22" y="230" width="286" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="165" y="259" font-size="21" font-weight="700" text-anchor="middle">ProxyCacheManager</text>
+<path d="M22 272h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="165" y="295" font-size="17" text-anchor="middle">Progressive HTTP(S)</text>
+<path d="M22 306h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="37" y="332" font-size="18">+ prepareCache(…)</text>
+<text x="37" y="356" font-size="18">+ subscribe(…)</text>
 </g>
-<text x="420" y="283" font-size="18.5" font-weight="650" text-anchor="middle">Streaming cache</text>
-<text x="420" y="311" font-size="16" fill="#53585c" text-anchor="middle">exo-v2</text>
-<g transform="translate(420 215) scale(1)">
-<rect x="-46" y="-25" width="92" height="50" rx="4" fill="#223333" stroke="none" stroke-width="1"/>
-<g transform="translate(-42 -22) scale(0.52)">
-<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
-<circle cx="113" cy="22" r="13" fill="#ed955c"/>
-<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
-<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
-<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
-<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
-<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
-<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
-<g transform="translate(6 64) scale(0.5)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<g>
+<rect x="370" y="230" width="340" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="259" font-size="21" font-weight="700" text-anchor="middle">ExoPlayerCacheManager</text>
+<path d="M370 272h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="295" font-size="17" text-anchor="middle">Media3 via IPlayerManager</text>
+<path d="M370 306h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="385" y="332" font-size="18">+ prepareCache(…)</text>
+<text x="385" y="356" font-size="18">+ doCacheLogic(…)</text>
 </g>
-<g transform="translate(13 64) scale(1.05)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<g>
+<rect x="770" y="247" width="288" height="107" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="276" font-size="21" font-weight="700" text-anchor="middle">Media3FeedBackend</text>
+<path d="M770 289h288" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="785" y="315" font-size="18">+ select(…)</text>
+<text x="785" y="339" font-size="18">+ preload(…)</text>
 </g>
-<g transform="translate(23 64) scale(0.675)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<path d="M165 230L165 202L540 202L540 171" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M547 185L540 171L533 185Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 230L540 202L914 202L914 142" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter" stroke-dasharray="5 4"/>
+<path d="M921 156L914 142L907 156Z" fill="#fff" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="22" y="428" width="286" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="165" y="457" font-size="21" font-weight="700" text-anchor="middle">HttpProxyCacheServer</text>
+<path d="M22 470h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="165" y="493" font-size="17" text-anchor="middle">gsy-proxy-v2</text>
+<path d="M22 504h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="37" y="530" font-size="18">+ getProxyUrl(…)</text>
 </g>
-<g transform="translate(34 64) scale(0.45)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<g>
+<rect x="370" y="414" width="340" height="141" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="443" font-size="21" font-weight="700" text-anchor="middle">ExoSourceManager</text>
+<path d="M370 456h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="479" font-size="17" text-anchor="middle">PreparedCache</text>
+<path d="M370 490h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="385" y="516" font-size="18">+ getMediaSource(…)</text>
+<text x="385" y="540" font-size="18">+ release()</text>
 </g>
-<g transform="translate(136 64) scale(0.625)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<path d="M165 371L165 428" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M160 418L165 428L170 418" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 371L540 414" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 404L540 414L545 404" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M914 354L914 479L710 479" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M720 474L710 479L720 484" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="22" y="594" width="286" height="131" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="165" y="623" font-size="21" font-weight="700" text-anchor="middle">CacheHelper</text>
+<path d="M22 636h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="37" y="662" font-size="18">+ preCacheVideo(…)</text>
+<text x="37" y="686" font-size="18">+ download(…)</text>
+<text x="37" y="710" font-size="18">+ inspect(…)</text>
 </g>
-<g transform="translate(148 64) scale(0.875)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<g>
+<rect x="370" y="598" width="340" height="117" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="627" font-size="21" font-weight="700" text-anchor="middle">Media3DataSourceRouter</text>
+<path d="M370 640h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="663" font-size="17" text-anchor="middle">Online or complete offline copy</text>
+<path d="M370 674h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="385" y="700" font-size="18">+ createDataSource(type)</text>
 </g>
-<g transform="translate(155 64) scale(0.375)">
-<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<path d="M540 555L540 598" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 588L540 598L545 588" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="770" y="598" width="288" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="914" y="627" font-size="21" font-weight="700" text-anchor="middle">HTTP upstream</text>
+<path d="M770 640h288" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="914" y="663" font-size="17" text-anchor="middle">Playlists and HLS keys</text>
 </g>
-<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
-<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
-<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
-<path d="M17 83H80" stroke="#ff9467" stroke-width="2" fill="none"/>
-<circle cx="80" cy="83" r="2.35" fill="#fff"/>
-<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
-<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
+<path d="M710 636L770 636" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M760 641L770 636L760 631" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<g>
+<rect x="22" y="800" width="286" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="165" y="829" font-size="21" font-weight="700" text-anchor="middle">gsy-download-v2</text>
+<path d="M22 842h286" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="165" y="865" font-size="17" text-anchor="middle">Complete offline copy</text>
 </g>
+<g>
+<rect x="370" y="800" width="340" height="76" fill="#fff" stroke="#c5c5c5" stroke-width="1.15"/>
+<text x="540" y="829" font-size="21" font-weight="700" text-anchor="middle">exo-v2</text>
+<path d="M370 842h340" fill="none" stroke="#d1d1d1" stroke-width="1.1"/>
+<text x="540" y="865" font-size="17" text-anchor="middle">Media segments and byte ranges</text>
 </g>
-<text x="701" y="283" font-size="18.5" font-weight="650" text-anchor="middle">Network</text>
-<text x="701" y="311" font-size="16" fill="#53585c" text-anchor="middle">HTTP(S)</text>
-<g transform="translate(701 216) scale(1)">
-<path d="M-30 22C-55 20-57-13-32-15C-26-43 16-40 21-16C47-24 55 18 32 22Z" fill="#E1ECE8" stroke="#183D3C" stroke-width="2"/>
-<path d="M0 -15V13M-9 4L0 13 9 4" stroke="#183D3C" stroke-width="3" fill="none"/>
-</g>
-<path d="M197 218L346 218" stroke="#28584e" stroke-width="1.5" fill="none"/>
-<path d="M346 218m-8 -4 8 4-8 4" stroke="#28584e" stroke-width="1.5" fill="none"/>
-<path d="M488 218L633 218" stroke="#28584e" stroke-width="1.5" fill="none"/>
-<path d="M633 218m-8 -4 8 4-8 4" stroke="#28584e" stroke-width="1.5" fill="none"/>
-<text x="271" y="204" font-size="15" fill="#53585c" text-anchor="middle">Missing bytes</text>
-<text x="560" y="204" font-size="15" fill="#53585c" text-anchor="middle">Cache miss</text>
+<path d="M165 725L165 800" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M160 790L165 800L170 790" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M540 715L540 800" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M535 790L540 800L545 790" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M416 715L416 771L253 771L253 800" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M248 790L253 800L258 790" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M308 652L370 652" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M360 657L370 652L360 647" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M710 838L914 838L914 674" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<path d="M919 684L914 674L909 684" fill="none" stroke="#858585" stroke-width="1.4" stroke-linejoin="miter"/>
+<text x="839" y="809" font-size="17" text-anchor="middle">Cache miss</text>
 </g>
 </svg>

@@ -81,7 +81,12 @@ https://github.com/Bilibili/ijkplayer/pull/1875
 
 #### 5、HLS 缓存
 
-播放 HLS 时关闭普通 HTTP 代理缓存。分片缓存使用 Media3 和 ExoPlayerCacheManager。清单命中不代表全部分片可离线播放。
+普通 HTTP 代理不适用于 HLS。传统控件需要缓存点播分片时，请配对使用 `Exo2PlayerManager` 和 `ExoPlayerCacheManager`。
+
+- **已发布的 16.0.0** 可能复用过期清单。播放 HLS 直播时，请对该源设置 `setCacheWithPlay(false)`。
+- **16.0.0 之后的开发中源码**使用内置 Media3 数据源在线播放时，清单和 AES 密钥直接回源，只缓存媒体和初始化分片。完整的离线下载可单独读取，残缺下载不会拼入在线流。详见[缓存结构图](GSYVIDEO_PLAYER_PROJECT_INFO.md#media3-从哪里读取数据)。
+
+清单命中不代表可以离线播放。在后台线程调用 `CacheHelper.inspect(context, dir, headers, contentId, url)`，传入下载时的目录、请求头、内容 ID 和地址，即可检查下载数据的完整性。DRM 许可证需另行检查。
 
 #### 6、为什么拖动视屏会弹回来，因为ijk的FFMPEG对关键帧问题。
 可以尝试以下设置
@@ -143,7 +148,9 @@ GSYVideoManager.instance().setOptionModelList(list);
 如 http://tool.oschina.net/encode?type=4 这里转化。
 
 
-#### 14、rtsp播放失败问题
+#### 14、为什么同一路 RTSP 在 IJK 能播，Media3 却没有首帧？
+
+如果日志里有 `missing sprop parameter`，请检查 RTSP 服务端对 `DESCRIBE` 的响应。H.264 视频轨的 SDP `a=fmtp` 行需要用 `sprop-parameter-sets` 提供与码流一致的 SPS 和 PPS。只在视频包里发送这两个参数，Media3 可能在请求播放前就报错。请在源站或转发服务补齐参数。切换 TCP 或加长超时无法补齐它们。详见 [Media3 的 RTSP 格式要求](https://developer.android.com/media/media3/exoplayer/rtsp)。
 
 https://github.com/CarGuo/GSYVideoPlayer/issues/232
 

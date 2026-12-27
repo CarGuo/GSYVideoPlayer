@@ -139,7 +139,7 @@ NET=$(echo "$LOG"    | grep -c   "Net speed:")
 | 13 | P5 · Native Compose 自绘弹幕 | [`DanmakuComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/DanmakuComposeActivity.kt) | 是 | Ijk | Canvas + textMeasurer |
 | 14 | **P5 · Native EXO 多源切换** | [`ExoSwitchSourceComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ExoSwitchSourceComposeActivity.kt) | 是 | **EXO**（PlayerFactory.setPlayManager(Exo2PlayerManager)） | onDestroy 反射还原 IjkPlayerManager（**P0 防回归核心**） |
 | 15 | P5 · Wrapper 真并行多窗口 | [`MultiWindowParallelComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/MultiWindowParallelComposeActivity.kt) | 列表型 | Ijk + CustomManager | |
-| 16 | P5-2 · 竖屏短视频 (VerticalPager) | [`VerticalShortVideoComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | 是 | Ijk | VerticalPager 单 controller |
+| 16 | 竖滑短视频 · 预加载 | [`VerticalShortVideoComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | 是 | Media3、IJK、系统 | [单控制器与预加载验收](SHORT_VIDEO.md) |
 | 17 | P5-2 · 悬浮窗（画中画） | [`FloatingWindowComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/FloatingWindowComposeActivity.kt) | **按钮交互** | Ijk | 需 SYSTEM_ALERT_WINDOW 权限 |
 | 18 | P5-2 · 多类型列表 | [`MoreTypeComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/MoreTypeComposeActivity.kt) | 列表型 | Ijk | |
 | 19 | P5-2 · 图文混排（视频 + WebView） | [`WebDetailComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/WebDetailComposeActivity.kt) | 是 | Ijk | WebView 共存 |
@@ -214,7 +214,7 @@ bash doc/test_scripts/ "P0 · Wrapper 基础"           BasicWrapperActivity    
 bash doc/test_scripts/ "P1 · Native 切换 URL"        SwitchUrlActivity                 SwitchUrl
 bash doc/test_scripts/ "P5 · Native 前贴片广告"      AdInListComposeActivity           AD          # 16s buffer
 bash doc/test_scripts/ "P5 · Native Compose 自绘弹幕" DanmakuComposeActivity            Danmaku
-bash doc/test_scripts/ "P5-2 · 竖屏短视频 (VerticalPager)" VerticalShortVideoComposeActivity Vertical
+bash doc/test_scripts/ "竖滑短视频 · 预加载" VerticalShortVideoComposeActivity Vertical
 bash doc/test_scripts/ "P5-2 · 图文混排（视频 + WebView）" WebDetailComposeActivity      Web
 bash doc/test_scripts/ "P5-2 · 自定义主题 Controls"  CustomControlsThemeComposeActivity Theme
 
