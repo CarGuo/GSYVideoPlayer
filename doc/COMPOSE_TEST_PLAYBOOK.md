@@ -36,6 +36,7 @@
 | 内核路径 | onPrepared | CURRENT_STATE_PLAYING | 渲染信号 | 进度信号 |
 |---|---|---|---|---|
 | **IjkPlayer**（默认） | ≥1 | ≥1 | `MEDIA_INFO_VIDEO_RENDERING_START` | `Net speed:` |
+| **Media3 短视频队列**（`VerticalShortVideoComposeActivity`） | 无（改用 `GSYFeed`） | 无（改用 `active=true`） | `frameMs=` / `GSYOutput` `textureMs=` | Debug 下输出 `GSYFeed` / `GSYOutput` |
 | **EXO**（PlayerFactory.setPlayManager(Exo2PlayerManager)） | ≥1 | ≥1 | `videoSizeChanged` / `videoWidth:` | 16.0.0 支持按实例统计 Net speed (B/s) |
 | **Audio**（raw mp3） | ≥1 | ≥1 | 无 | 无 |
 | **Java demo（callback 设 null）** | 可能 0 | ≥1 | `MEDIA_INFO_VIDEO_RENDERING_START` | `Net speed:` |
@@ -62,17 +63,18 @@ NET=$(echo "$LOG"    | grep -c   "Net speed:")
 | Demo 文本 | 跳转 Activity | (X,Y) | 自动起播 | 备注 |
 |---|---|---|---|---|
 | 简单播放 | `SimplePlayer.SimpleActivity` | (357, 388) | 是 | 无导航 bar |
-| **打开VIDEO** | [`PlayActivity`](../app/src/main/java/com/example/gsyvideoplayer/PlayActivity.java) | (357, 567) | 是 | 经典 demo，callback=null 不打 onPrepared 但 render+net 充足 |
-| 带控制DEMO | `DetailControlActivity` | (357, 746) | 是 | |
-| 完成保留最后一帧 | `KeepLastFrameDemoActivity` | (357, 925) | 是 | |
-| 透明 | `DetailTransparentActivity` | (357, 1104) | 是 | |
-| 无UI界面 | `PlayEmptyControlActivity` | (357, 1283) | 是 | |
-| **滤镜** | [`DetailFilterActivity`](../app/src/main/java/com/example/gsyvideoplayer/DetailFilterActivity.java) | (357, 1462) | 是 | GLSL 滤镜，验证 GSYVideoType GL Surface 不被污染 |
-| 带广告 | `DetailADPlayer` | (357, 1641) | 是 | |
-| 带广告2 | `DetailADPlayer2` | (357, 1820) | 是 | |
-| 无缝切换 | `SwitchListVideoActivity` | (357, 1999) | 列表，需点列表项 | |
-| **LIST列表** | [`ListVideoActivity`](../app/src/main/java/com/example/gsyvideoplayer/ListVideoActivity.java) | (357, 2178) | 是（列表自动起播第一项） | |
-| LIST全屏和小窗口列表 | `ListVideo2Activity` | (357, 2347) | 是 | |
+| 竖滑短视频 · 预加载 | [`VerticalShortVideoComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | (357, 567) | 是 | Media3/IJK/System 队列，英文环境标题为 `Short videos · Preload` |
+| **打开VIDEO** | [`PlayActivity`](../app/src/main/java/com/example/gsyvideoplayer/PlayActivity.java) | (357, 746) | 是 | 经典 demo，callback=null 不打 onPrepared 但 render+net 充足 |
+| 带控制DEMO | `DetailControlActivity` | (357, 925) | 是 | |
+| 完成保留最后一帧 | `KeepLastFrameDemoActivity` | (357, 1104) | 是 | |
+| 透明 | `DetailTransparentActivity` | (357, 1283) | 是 | |
+| 无UI界面 | `PlayEmptyControlActivity` | (357, 1462) | 是 | |
+| **滤镜** | [`DetailFilterActivity`](../app/src/main/java/com/example/gsyvideoplayer/DetailFilterActivity.java) | (357, 1641) | 是 | GLSL 滤镜，验证 GSYVideoType GL Surface 不被污染 |
+| 带广告 | `DetailADPlayer` | (357, 1820) | 是 | |
+| 带广告2 | `DetailADPlayer2` | (357, 1999) | 是 | |
+| 无缝切换 | `SwitchListVideoActivity` | (357, 2178) | 列表，需点列表项 | |
+| **LIST列表** | [`ListVideoActivity`](../app/src/main/java/com/example/gsyvideoplayer/ListVideoActivity.java) | (357, 2357) | 是（列表自动起播第一项） | |
+| LIST全屏和小窗口列表 | `ListVideo2Activity` | (357, 2526) | 是 | 需略微上滑可见 |
 
 ### 滚屏 1 后（按 `swipe 540 1900 540 700 500` × 3）
 
@@ -139,7 +141,7 @@ NET=$(echo "$LOG"    | grep -c   "Net speed:")
 | 13 | P5 · Native Compose 自绘弹幕 | [`DanmakuComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/DanmakuComposeActivity.kt) | 是 | Ijk | Canvas + textMeasurer |
 | 14 | **P5 · Native EXO 多源切换** | [`ExoSwitchSourceComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ExoSwitchSourceComposeActivity.kt) | 是 | **EXO**（PlayerFactory.setPlayManager(Exo2PlayerManager)） | onDestroy 反射还原 IjkPlayerManager（**P0 防回归核心**） |
 | 15 | P5 · Wrapper 真并行多窗口 | [`MultiWindowParallelComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/MultiWindowParallelComposeActivity.kt) | 列表型 | Ijk + CustomManager | |
-| 16 | 竖滑短视频 · 预加载 | [`VerticalShortVideoComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | 是 | Media3、IJK、系统 | [单控制器与预加载验收](SHORT_VIDEO.md) |
+| 16 | 竖滑短视频 · 预加载（en-US：`Short videos · Preload`） | [`VerticalShortVideoComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) | 是 | Media3、IJK、系统 | [单控制器与预加载验收](SHORT_VIDEO.md)（Debug 日志为 `GSYFeed`/`GSYOutput`） |
 | 17 | P5-2 · 悬浮窗（画中画） | [`FloatingWindowComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/FloatingWindowComposeActivity.kt) | **按钮交互** | Ijk | 需 SYSTEM_ALERT_WINDOW 权限 |
 | 18 | P5-2 · 多类型列表 | [`MoreTypeComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/MoreTypeComposeActivity.kt) | 列表型 | Ijk | |
 | 19 | P5-2 · 图文混排（视频 + WebView） | [`WebDetailComposeActivity`](../app/src/main/java/com/example/gsyvideoplayer/compose/host/WebDetailComposeActivity.kt) | 是 | Ijk | WebView 共存 |
@@ -176,7 +178,7 @@ bash doc/test_scripts/ "P5 · Native EXO 多源切换" "ExoSwitchSourceComposeAc
 
 | 坑 | 位置 | 处理方式 |
 |---|---|---|
-| `controller.release()` 单调置 `released=true` 让控制器一次性失效 | [GSYPlayerController.kt#L703-L756](../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerController.kt) | I 轮拆为 `release()` 软释放 + `dispose()` 永久销毁。已 commit `74c8a0eb` |
+| `controller.release()` 单调置 `released=true` 让控制器一次性失效 | [GSYPlayerController.kt#L921-L955](../gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerController.kt#L921-L955) | I 轮拆为 `release()` 软释放 + `dispose()` 永久销毁。已 commit `74c8a0eb` |
 | EXO demo 退出未还原 PlayerFactory 会污染 Java 端 | [ExoSwitchSourceComposeActivity.kt#L66-L72](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ExoSwitchSourceComposeActivity.kt) | onDestroy 反射写回 IjkPlayerManager，回归已验证 |
 | Audio demo 多次 release 触发崩溃 | [AudioOnlyComposeActivity](../app/src/main/java/com/example/gsyvideoplayer/compose/host/AudioOnlyComposeActivity.kt) | H 轮已删重复 release |
 | Cache demo derivedStateOf 频繁重组 | [CacheDownloadComposeActivity](../app/src/main/java/com/example/gsyvideoplayer/compose/host/CacheDownloadComposeActivity.kt) | 改为 remember |
@@ -195,9 +197,9 @@ adb -s emulator-5554 shell am force-stop com.example.gsyvideoplayer
 adb -s emulator-5554 shell am start    -n com.example.gsyvideoplayer/.MainActivity
 
 # 1. Java demo 基线（独立冷启动）
-bash doc/test_scripts/java_test.sh 357 567  PlayActivity        JAVA-Play
-bash doc/test_scripts/java_test.sh 357 1462 DetailFilterActivity JAVA-Filter
-bash doc/test_scripts/java_test.sh 357 2178 ListVideoActivity   JAVA-List
+bash doc/test_scripts/java_test.sh 357 746  PlayActivity        JAVA-Play
+bash doc/test_scripts/java_test.sh 357 1641 DetailFilterActivity JAVA-Filter
+bash doc/test_scripts/java_test.sh 357 2357 ListVideoActivity   JAVA-List
 
 # 2. 进 Compose demo 大全
 adb -s emulator-5554 shell am start -n com.example.gsyvideoplayer/.compose.ComposeDemoListActivity
@@ -214,6 +216,7 @@ bash doc/test_scripts/ "P0 · Wrapper 基础"           BasicWrapperActivity    
 bash doc/test_scripts/ "P1 · Native 切换 URL"        SwitchUrlActivity                 SwitchUrl
 bash doc/test_scripts/ "P5 · Native 前贴片广告"      AdInListComposeActivity           AD          # 16s buffer
 bash doc/test_scripts/ "P5 · Native Compose 自绘弹幕" DanmakuComposeActivity            Danmaku
+# en-US 模拟器上标题为 "Short videos · Preload"，使用 GSYFeed/GSYOutput 指标而非旧四要素日志
 bash doc/test_scripts/ "竖滑短视频 · 预加载" VerticalShortVideoComposeActivity Vertical
 bash doc/test_scripts/ "P5-2 · 图文混排（视频 + WebView）" WebDetailComposeActivity      Web
 bash doc/test_scripts/ "P5-2 · 自定义主题 Controls"  CustomControlsThemeComposeActivity Theme
@@ -238,7 +241,7 @@ adb -s emulator-5554 logcat -d         | grep -c "ANR in"             # 应 == 0
 | Demo 类别 | PASS 条件 |
 |---|---|
 | 普通 Ijk 自动起播 | `prep ≥ 1 && play ≥ 1 && render ≥ 1 && net ≥ 1` |
-| EXO 自动起播 | `prep ≥ 1 && play ≥ 1 && render ≥ 1`（无 net） |
+| **Media3 短视频队列** | `GSYFeed` 含 `active=true` 且 `frameMs=` ≥ 0（或 `GSYOutput` 含 `textureMs=`） |
 | Audio | `prep ≥ 1 && play ≥ 1` |
 | Java demo（callback=null） | `play ≥ 1 && render ≥ 1 && net ≥ 1` |
 | 全局 | `FATAL EXCEPTION == 0 && ANR == 0` |

@@ -25,6 +25,7 @@ references:
 
 - 代理使用本机 HTTP 服务缓存可寻址文件。URL 和有效请求头共同决定身份。远距离直读要核对原强 ETag 和已知长度。订阅复用健康写入器，失败后等在途请求结束再重建。
 - Media3 分开管理 `exo-v2` 播放缓存和 `gsy-download-v2` 保留下载。播放完成不保证离线可用。
+- 已发布的 `16.0.0` 上直播 HLS 请设置 `setCacheWithPlay(false)` 避免复用旧清单；v16 后开发中源码引入 `Media3DataSourceRouter`，在线播放的清单和 HLS AES 密钥（`DATA_TYPE_DRM`）直接回源不进入 `exo-v2`。
 
 ## 开启缓存
 

@@ -47,10 +47,14 @@ public class SystemPlayerManagerTest {
         final List<Integer> seeks = new ArrayList<>();
         final List<Float> rates = new ArrayList<>();
         final List<Surface> outputs = new ArrayList<>();
+        boolean autoResumeOnSetSurface;
         MediaDataSource stream;
 
         @Implementation protected void setSurface(Surface surface) {
             outputs.add(surface);
+            if (autoResumeOnSetSurface && surface != null && getState() == PREPARED) {
+                start();
+            }
         }
 
         @Implementation protected void setPlaybackParams(PlaybackParams params) {
@@ -353,5 +357,44 @@ public class SystemPlayerManagerTest {
         manager.releaseMediaPlayer();
         idle();
         assertThrows(IOException.class, stream::read);
+    }
+
+    @Test public void videoSizeAndResetRespectPlatformStateMachine() {
+        Platform player = prepare(manager);
+        assertEquals(0, manager.getVideoWidth());
+        assertEquals(0, manager.getVideoHeight());
+        advance(100);
+        assertEquals(PREPARED, player.getState());
+        SurfaceTexture tex = new SurfaceTexture(0);
+        Surface surface = new Surface(tex);
+        try {
+            // Simulate #3649 device auto-resuming on setSurface while READY (before start()).
+            SystemMediaPlayer adapter = (SystemMediaPlayer) ownerPlayer(manager);
+            adapter.start();
+            assertEquals(STARTED, player.getState());
+            adapter.reset();
+            assertEquals(IDLE, player.getState());
+            assertEquals(0, adapter.getVideoWidth());
+            assertEquals(0, adapter.getVideoHeight());
+            adapter.setDataSource("file:///sample.mp4");
+            adapter.prepareAsync();
+            advance(100);
+            assertEquals(PREPARED, player.getState());
+            player.autoResumeOnSetSurface = true;
+            adapter.setSurface(surface);
+            assertEquals(PAUSED, player.getState());
+            adapter.release();
+            assertEquals(0, adapter.getVideoWidth());
+            assertEquals(0, adapter.getVideoHeight());
+        } catch (IOException unexpected) {
+            throw new AssertionError(unexpected);
+        } finally {
+            surface.release();
+            tex.release();
+        }
+    }
+
+    private static tv.danmaku.ijk.media.player.IMediaPlayer ownerPlayer(Manager owner) {
+        return owner.getPlayer().getMediaPlayer();
     }
 }

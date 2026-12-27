@@ -284,6 +284,47 @@ public class PlaybackControllerTest {
         assertThrows(IllegalStateException.class, () -> queue.select(0));
     }
 
+    @Test public void selectChecksBoundsAndCancelsUnpromotedCandidate() {
+        assertThrows(IndexOutOfBoundsException.class, () -> queue.select(-1));
+        assertThrows(IndexOutOfBoundsException.class, () -> queue.select(3));
+        start(0);
+        assertSame(b, engine.next);
+        engine.calls.clear();
+        queue.select(2);
+        assertEquals(Arrays.asList("cancel", "select 2"), engine.calls);
+        assertNull(engine.next);
+        assertFalse(queue.state().warmSelection);
+    }
+
+    @Test public void seekAfterEndedRevivesSelectionAndRespectsPauseIntent() {
+        start(0);
+        engine.events.onEnded(a);
+        assertTrue(queue.state().ended);
+        assertFalse(queue.state().active);
+        assertFalse(engine.play);
+
+        queue.seekTo(400);
+        assertFalse(queue.state().ended);
+        assertTrue(queue.state().active);
+        assertTrue(engine.play);
+        assertEquals(400, engine.position);
+
+        queue.setForeground(false);
+        assertFalse(engine.play);
+        queue.setPlayWhenReady(false);
+        queue.setForeground(true);
+        assertFalse(engine.play);
+
+        // Seeking while paused after ending clears ended without forcing playback.
+        queue.setPlayWhenReady(true);
+        engine.events.onEnded(a);
+        queue.setPlayWhenReady(false);
+        queue.seekTo(250);
+        assertFalse(queue.state().ended);
+        assertFalse(queue.state().active);
+        assertFalse(engine.play);
+    }
+
     private static final class Recorder implements PreloadingEngine {
         final List<String> calls = new ArrayList<>();
         PlaybackEngine.Listener events;

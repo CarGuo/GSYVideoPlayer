@@ -41,54 +41,54 @@ new GSYVideoOptionBuilder()
 
 | Setter | 类型 | 默认 | 用途 |
 |---|---|---|---|
-| `setUrl(String)` [#L389](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L389) | String | null | 播放地址 |
-| `setVideoTitle(String)` [#L399](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L399) | String | null | 顶部标题 |
-| `setMapHeadData(Map)` [#L450](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L450) | `Map<String,String>` | null | HTTP header |
-| `setOverrideExtension(String)` [#L574](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L574) | String | null | 强制 Exo 用哪种解封装器（`m3u8`/`mpd`/`ism`） |
-| `setCacheWithPlay(boolean)` [#L409](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L409) | boolean | false | 边播边缓 |
-| `setCachePath(File)` [#L440](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L440) | File | null | 缓存目录 |
-| `setLooping(boolean)` [#L215](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L215) | boolean | false | 循环 |
-| `setSpeed(float)` [#L250](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L250) | float | 1.0 | 播放速率，0.25~3.0 常用 |
-| `setSoundTouch(boolean)` [#L259](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L259) | boolean | false | 变速不变调 |
-| `setSeekOnStart(long)` [#L379](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L379) | long ms | -1 | 起播 seek 位置 |
-| `setSeekRatio(float)` [#L337](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L337) | float | 1.0 | 触摸横滑与进度的比例 |
-| `setStartAfterPrepared(boolean)` [#L419](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L419) | boolean | true | 首帧就绪后自动播；`false` 用于"手动 start" |
-| `setReleaseWhenLossAudio(boolean)` [#L430](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L430) | boolean | true | 丢失音频焦点是否 release |
-| `setIsTouchWiget(boolean)` [#L276](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L276) | boolean | true | 非全屏是否响应触摸手势 |
-| `setIsTouchWigetFull(boolean)` [#L285](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L285) | boolean | true | 全屏是否响应触摸手势 |
-| `setDismissControlTime(int ms)` [#L556](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L556) | int | 2500 | 控制条自动隐藏时间 |
-| `setNeedShowWifiTip(boolean)` [#L294](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L294) | boolean | true | 移动网络提示 |
-| `setRotateViewAuto(boolean)` [#L234](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L234) | boolean | true | 自动旋转全屏；关闭后配合 `OrientationUtils` |
-| `setRotateWithSystem(boolean)` [#L350](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L350) | boolean | true | 是否跟随系统旋转设置 |
-| `setLockLand(boolean)` [#L242](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L242) | boolean | false | 全屏是否锁横屏 |
-| `setAutoFullWithSize(boolean)` [#L197](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L197) | boolean | false | 竖屏视频自动竖屏全屏 |
-| `setOnlyRotateLand(boolean)` [#L580](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L580) | boolean | false | 只允许横屏方向变化 |
-| `setShowFullAnimation(boolean)` [#L207](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L207) | boolean | true | 全屏过渡动画 |
-| `setHideKey(boolean)` [#L267](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L267) | boolean | true | 全屏隐藏虚拟按键 |
-| `setFullHideActionBar(boolean)` [#L600](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L600) | boolean | false | 全屏隐藏 ActionBar |
-| `setFullHideStatusBar(boolean)` [#L605](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L605) | boolean | false | 全屏隐藏 StatusBar |
-| `setNeedLockFull(boolean)` [#L538](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L538) | boolean | false | 全屏显示屏幕锁按钮 |
-| `setLockClickListener(LockClickListener)` [#L546](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L546) | 接口 | null | 屏幕锁点击回调 |
-| `setEnlargeImageRes(int)` [#L304](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L304) | drawableRes | -1 | 全屏按钮图标 |
-| `setShrinkImageRes(int)` [#L314](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L314) | drawableRes | -1 | 退出全屏按钮图标 |
-| `setThumbImageView(View)` [#L477](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L477) | View | null | 封面容器（`ImageView` 或子布局） |
-| `setThumbPlay(boolean)` [#L529](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L529) | boolean | false | 点击封面即播 |
-| `setShowPauseCover(boolean)` [#L327](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L327) | boolean | true | 暂停时显示最后一帧 |
-| `setBottomProgressBarDrawable(Drawable)` [#L495](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L495) | Drawable | null | 底部长条进度条颜色 |
-| `setBottomShowProgressBarDrawable(Drawable, Drawable)` [#L486](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L486) | 2×Drawable | null | 交互进度条 & thumb |
-| `setDialogProgressBar(Drawable)` [#L512](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L512) | Drawable | null | 触摸拖动进度条样式 |
-| `setDialogVolumeProgressBar(Drawable)` [#L503](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L503) | Drawable | null | 触摸音量进度条 |
-| `setDialogProgressColor(int, int)` [#L520](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L520) | int color | -11 | 触摸进度条高亮/普通颜色 |
-| `setShowDragProgressTextOnSeekBar(boolean)` [#L585](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L585) | boolean | false | 拖动时 seekbar 上气泡 |
-| `setEffectFilter(GSYVideoGLView.ShaderInterface)` [#L564](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L564) | Shader | `NoEffect` | GL 滤镜（渲染必须 `GLSURFACE`） |
-| `setPlayTag(String)` [#L360](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L360) | String | "" | 列表播放去重用 |
-| `setPlayPosition(int)` [#L369](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L369) | int | -22 | 列表位置索引 |
-| `setSetUpLazy(boolean)` [#L595](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L595) | boolean | false | 延迟 setUp，`build` 后手动 `startPlayLogic` |
-| `setVideoAllCallBack(VideoAllCallBack)` [#L226](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L226) | 接口 | null | 全事件回调（prepared/complete/error…） |
-| `setGSYVideoProgressListener(GSYVideoProgressListener)` [#L468](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L468) | 接口 | null | 高频进度回调 |
-| `setGSYStateUiListener(GSYStateUiListener)` [#L613](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L613) | 接口 | null | UI 状态变化回调 |
-| `setSurfaceErrorPlay(boolean)` [#L459](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L459) | boolean | true | Surface 异常时点击继续 |
-| `setNeedOrientationUtils(boolean)` [#L624](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L624) | boolean | true | 全屏是否内部构造 `OrientationUtils` |
+| `setUrl(String)` [#L436](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L436) | String | null | 播放地址 |
+| `setVideoTitle(String)` [#L446](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L446) | String | null | 顶部标题 |
+| `setMapHeadData(Map)` [#L500](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L500) | `Map<String,String>` | null | HTTP header |
+| `setOverrideExtension(String)` [#L625](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L625) | String | null | 强制 Exo 用哪种解封装器（`m3u8`/`mpd`/`ism`） |
+| `setCacheWithPlay(boolean)` [#L456](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L456) | boolean | false | 边播边缓 |
+| `setCachePath(File)` [#L489](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L489) | File | null | 缓存目录 |
+| `setLooping(boolean)` [#L259](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L259) | boolean | false | 循环 |
+| `setSpeed(float)` [#L295](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L295) | float | 1.0 | 播放速率，0.25~3.0 常用 |
+| `setSoundTouch(boolean)` [#L304](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L304) | boolean | false | 变速不变调 |
+| `setSeekOnStart(long)` [#L425](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L425) | long ms | -1 | 起播 seek 位置 |
+| `setSeekRatio(float)` [#L383](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L383) | float | 1.0 | 触摸横滑与进度的比例 |
+| `setStartAfterPrepared(boolean)` [#L466](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L466) | boolean | true | 首帧就绪后自动播；`false` 用于"手动 start" |
+| `setReleaseWhenLossAudio(boolean)` [#L478](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L478) | boolean | true | 丢失音频焦点是否 release |
+| `setIsTouchWiget(boolean)` [#L321](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L321) | boolean | true | 非全屏是否响应触摸手势 |
+| `setIsTouchWigetFull(boolean)` [#L330](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L330) | boolean | true | 全屏是否响应触摸手势 |
+| `setDismissControlTime(int ms)` [#L607](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L607) | int | 2500 | 控制条自动隐藏时间 |
+| `setNeedShowWifiTip(boolean)` [#L339](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L339) | boolean | true | 移动网络提示 |
+| `setRotateViewAuto(boolean)` [#L279](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L279) | boolean | true | 自动旋转全屏；关闭后配合 `OrientationUtils` |
+| `setRotateWithSystem(boolean)` [#L396](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L396) | boolean | true | 是否跟随系统旋转设置 |
+| `setLockLand(boolean)` [#L287](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L287) | boolean | false | 全屏是否锁横屏 |
+| `setAutoFullWithSize(boolean)` [#L241](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L241) | boolean | false | 竖屏视频自动竖屏全屏 |
+| `setOnlyRotateLand(boolean)` [#L632](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L632) | boolean | false | 只允许横屏方向变化 |
+| `setShowFullAnimation(boolean)` [#L251](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L251) | boolean | true | 全屏过渡动画 |
+| `setHideKey(boolean)` [#L312](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L312) | boolean | true | 全屏隐藏虚拟按键 |
+| `setFullHideActionBar(boolean)` [#L652](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L652) | boolean | false | 全屏隐藏 ActionBar |
+| `setFullHideStatusBar(boolean)` [#L657](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L657) | boolean | false | 全屏隐藏 StatusBar |
+| `setNeedLockFull(boolean)` [#L589](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L589) | boolean | false | 全屏显示屏幕锁按钮 |
+| `setLockClickListener(LockClickListener)` [#L597](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L597) | 接口 | null | 屏幕锁点击回调 |
+| `setEnlargeImageRes(int)` [#L349](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L349) | drawableRes | -1 | 全屏按钮图标 |
+| `setShrinkImageRes(int)` [#L359](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L359) | drawableRes | -1 | 退出全屏按钮图标 |
+| `setThumbImageView(View)` [#L528](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L528) | View | null | 封面容器（`ImageView` 或子布局） |
+| `setThumbPlay(boolean)` [#L580](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L580) | boolean | false | 点击封面即播 |
+| `setShowPauseCover(boolean)` [#L372](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L372) | boolean | true | 暂停时显示最后一帧 |
+| `setBottomProgressBarDrawable(Drawable)` [#L546](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L546) | Drawable | null | 底部长条进度条颜色 |
+| `setBottomShowProgressBarDrawable(Drawable, Drawable)` [#L537](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L537) | 2×Drawable | null | 交互进度条 & thumb |
+| `setDialogProgressBar(Drawable)` [#L563](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L563) | Drawable | null | 触摸拖动进度条样式 |
+| `setDialogVolumeProgressBar(Drawable)` [#L554](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L554) | Drawable | null | 触摸音量进度条 |
+| `setDialogProgressColor(int, int)` [#L571](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L571) | int color | -11 | 触摸进度条高亮/普通颜色 |
+| `setShowDragProgressTextOnSeekBar(boolean)` [#L637](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L637) | boolean | false | 拖动时 seekbar 上气泡 |
+| `setEffectFilter(GSYVideoGLView.ShaderInterface)` [#L615](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L615) | Shader | `NoEffect` | GL 滤镜（渲染必须 `GLSURFACE`） |
+| `setPlayTag(String)` [#L406](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L406) | String | "" | 列表播放去重用 |
+| `setPlayPosition(int)` [#L415](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L415) | int | -22 | 列表位置索引 |
+| `setSetUpLazy(boolean)` [#L647](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L647) | boolean | false | 延迟 setUp，`build` 后手动 `startPlayLogic` |
+| `setVideoAllCallBack(VideoAllCallBack)` [#L271](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L271) | 接口 | null | 全事件回调（prepared/complete/error…） |
+| `setGSYVideoProgressListener(GSYVideoProgressListener)` [#L519](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L519) | 接口 | null | 高频进度回调 |
+| `setGSYStateUiListener(GSYStateUiListener)` [#L665](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L665) | 接口 | null | UI 状态变化回调 |
+| `setSurfaceErrorPlay(boolean)` [#L510](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L510) | boolean | true | Surface 异常时点击继续 |
+| `setNeedOrientationUtils(boolean)` [#L676](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L676) | boolean | true | 全屏是否内部构造 `OrientationUtils` |
 
 ## 关键调用序
 

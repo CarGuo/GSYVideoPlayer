@@ -15,6 +15,7 @@ import com.shuyu.gsyvideoplayer.video.base.GSYVideoViewBridge
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -450,6 +451,46 @@ class GSYPlayerLifecyclePauseTest {
         assertEquals(listOf(800L), backend.seekTargets)
     }
 
+    @Test
+    fun explicitCachePathAndHeadersOverrideControllerDefaults() = withController { controller ->
+        val dirA = File(player.context.cacheDir, "dirA")
+        val dirB = File(player.context.cacheDir, "dirB")
+        controller.setCachePath(dirA)
+        controller.setHeaders(mapOf("X-Old" to "1"))
+        val builder = GSYVideoOptionBuilder()
+            .setUrl("file:///one")
+            .setCachePath(dirB)
+            .setMapHeadData(mapOf("X-New" to "2"))
+        controller.setUp(builder, autoPlay = true)
+        completePreparation()
+        assertEquals(dirB, backend.sources.single().path)
+        assertEquals(mapOf("X-New" to "2"), backend.lastHeaders)
+
+        // Explicit builder value clears controller default so subsequent setup does not inherit dirA or dirB.
+        controller.setUp("file:///two", autoPlay = true)
+        completePreparation()
+        assertNull(backend.sources.last().path)
+    }
+
+    @Test
+    fun directSettersDuringWindowExitDoNotMutateOutgoingActiveView() = withController { controller ->
+        val main = shadowOf(Looper.getMainLooper())
+        controller.setUp("file:///current", autoPlay = true)
+        completePreparation()
+        player.leavingWindow(true)
+        assertFalse(player.canSetUp())
+        controller.setUp("file:///queued", autoPlay = true)
+        controller.setLooping(true)
+        controller.setOverrideExtension("m3u8")
+        assertFalse(player.currentSource().loop)
+        assertNull(player.currentSource().extension)
+
+        player.leavingWindow(false)
+        main.idleFor(2_100, TimeUnit.MILLISECONDS)
+        completePreparation()
+        assertEquals(Source("file:///queued", true, false, null, "m3u8"), player.currentSource())
+    }
+
     private fun withController(attach: Boolean = true, block: (GSYPlayerController) -> Unit) {
         val controller = GSYPlayerController()
         try {
@@ -509,6 +550,7 @@ class GSYPlayerLifecyclePauseTest {
         var startCalls = 0
         val seekTargets = mutableListOf<Long>()
         val sources = mutableListOf<Source>()
+        var lastHeaders: Map<String, String>? = null
         var durationMs = 0L
 
         init {
@@ -523,6 +565,7 @@ class GSYPlayerLifecyclePauseTest {
 
         override fun prepare(url: String, headers: MutableMap<String, String>?, loop: Boolean,
                              speed: Float, cache: Boolean, path: File?, extension: String?) {
+            lastHeaders = headers?.toMap()
             sources += Source(url, loop, cache, path, extension)
         }
 

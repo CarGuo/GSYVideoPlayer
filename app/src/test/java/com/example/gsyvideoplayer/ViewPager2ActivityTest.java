@@ -50,6 +50,7 @@ public class ViewPager2ActivityTest {
     @After public void close() {
         if (screen != null) screen.close();
         GSYVideoManager.changeManager(null);
+        ShadowMediaPlayer.resetStaticState();
     }
 
     private void checkPages(Integer... positions) {

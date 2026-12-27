@@ -22,6 +22,9 @@ public final class ManagerPlaybackEngine implements PlaybackEngine {
             init();
             initContext(context);
             setPlaybackFactories(player, cache);
+            setOptionModelList(java.util.Collections.singletonList(
+                new com.shuyu.gsyvideoplayer.model.VideoOptionModel(
+                    tv.danmaku.ijk.media.player.IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0)));
         }
 
         @Override protected boolean usesControllerCallbacks() { return true; }
@@ -62,6 +65,7 @@ public final class ManagerPlaybackEngine implements PlaybackEngine {
         requested = playWhenReady;
         ready = false;
         owner.prepare(item.url, item.headers, item.looping, speed, item.cache, item.cacheDir, item.overrideExtension);
+        if (speed != 1f) owner.setSpeed(speed, true);
         owner.setViewStartPending(requested);
     }
 
@@ -109,6 +113,7 @@ public final class ManagerPlaybackEngine implements PlaybackEngine {
             if (released || current == null || ready) return;
             ready = true;
             if (requested) owner.start();
+            else if (owner.isPlaying()) owner.pause();
             if (listener != null) listener.onReady(current);
         }
 

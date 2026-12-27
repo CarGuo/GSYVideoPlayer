@@ -10,6 +10,8 @@ internal class ControllerOptions {
     var showPauseCover: Boolean? = null
     var releaseWhenLossAudio: Boolean? = null
     var seekOnStart: Long? = null
+    var cachePath: java.io.File? = null
+    var headers: Map<String, String>? = null
 
     fun snapshot(builder: GSYVideoOptionBuilder): GSYVideoOptionBuilder {
         val frozen = builder.snapshotForPlayback()
@@ -24,6 +26,10 @@ internal class ControllerOptions {
         else showPauseCover?.let(frozen::setShowPauseCover)
         if (frozen.hasReleaseWhenLossAudio()) releaseWhenLossAudio = null
         else releaseWhenLossAudio?.let(frozen::setReleaseWhenLossAudio)
+        if (frozen.hasCachePath()) cachePath = null
+        else cachePath?.let(frozen::setCachePath)
+        if (!frozen.hasMapHeadData()) headers?.let(frozen::setMapHeadData)
+        headers = null
 
         // 即使没有指定进度，也要在新请求获准后清掉旧 View 上未消费的位置。
         if (!frozen.hasSeekOnStart()) frozen.setSeekOnStart(seekOnStart ?: 0L)

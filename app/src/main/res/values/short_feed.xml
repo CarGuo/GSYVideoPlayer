@@ -39,5 +39,4 @@
     <string name="feed_fit">Fit video</string>
     <string name="feed_fill">Fill screen</string>
     <string name="feed_auto">Advance after playback</string>
-    <string name="feed_switch">Switch video</string>
 </resources>

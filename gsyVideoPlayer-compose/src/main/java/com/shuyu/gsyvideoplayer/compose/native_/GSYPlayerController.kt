@@ -317,9 +317,6 @@ class GSYPlayerController internal constructor() {
         cancelSetup()
         // 16.0.0: 等待退出窗口时也要冻结本次请求，禁止下一条 URL 借用上一条的鉴权头。
         val frozen = options.snapshot(builder)
-        pendingCachePath?.let { frozen.setCachePath(it) }
-        pendingHeaders?.let { frozen.setMapHeadData(it) }
-        pendingHeaders = null
         this.request = Setup(frozen, autoPlay, host?.activeWindow()?.sourceBinding())
         activeHost()?.let(::configureHost)
     }
@@ -800,8 +797,6 @@ class GSYPlayerController internal constructor() {
     // - released no-op：release 后所有 setter 不抛异常、不报错，保持组件解构安全；
     // - 字段值同步缓存到 controller 上，attach 新 host 时（含全屏克隆体）自动 reapply，避免丢配置。
 
-    private var pendingHeaders: Map<String, String>? = null
-    private var pendingCachePath: java.io.File? = null
     private val options = ControllerOptions()
 
     private fun requireMainThread(name: String) {
@@ -820,7 +815,7 @@ class GSYPlayerController internal constructor() {
     fun setHeaders(headers: Map<String, String>?) {
         requireMainThread("setHeaders")
         if (released) return
-        pendingHeaders = headers?.toMap().orEmpty()
+        options.headers = headers?.toMap().orEmpty()
     }
 
     /**
@@ -830,7 +825,7 @@ class GSYPlayerController internal constructor() {
     fun setCachePath(cachePath: java.io.File?) {
         requireMainThread("setCachePath")
         if (released) return
-        pendingCachePath = cachePath
+        options.cachePath = cachePath
     }
 
     /**
@@ -857,8 +852,9 @@ class GSYPlayerController internal constructor() {
         requireMainThread("setLooping")
         if (released) return
         options.looping = looping
-        request?.builder?.setLooping(looping)
-        activeHost()?.setLooping(looping)
+        val waiting = currentRequest(host?.activeWindow())
+        if (waiting != null) waiting.builder.setLooping(looping)
+        else activeHost()?.setLooping(looping)
     }
 
     /**
@@ -869,8 +865,9 @@ class GSYPlayerController internal constructor() {
         requireMainThread("setStartAfterPrepared")
         if (released) return
         options.startAfterPrepared = startAfterPrepared
-        request?.builder?.setStartAfterPrepared(startAfterPrepared)
-        activeHost()?.setStartAfterPrepared(startAfterPrepared)
+        val waiting = currentRequest(host?.activeWindow())
+        if (waiting != null) waiting.builder.setStartAfterPrepared(startAfterPrepared)
+        else activeHost()?.setStartAfterPrepared(startAfterPrepared)
     }
 
     /**
@@ -882,8 +879,9 @@ class GSYPlayerController internal constructor() {
         requireMainThread("setOverrideExtension")
         if (released) return
         options.overrideExtension = overrideExtension
-        request?.builder?.setOverrideExtension(overrideExtension)
-        activeHost()?.setOverrideExtension(overrideExtension)
+        val waiting = currentRequest(host?.activeWindow())
+        if (waiting != null) waiting.builder.setOverrideExtension(overrideExtension)
+        else activeHost()?.setOverrideExtension(overrideExtension)
     }
 
     /**
@@ -893,8 +891,9 @@ class GSYPlayerController internal constructor() {
         requireMainThread("setShowPauseCover")
         if (released) return
         options.showPauseCover = showPauseCover
-        request?.builder?.setShowPauseCover(showPauseCover)
-        activeHost()?.setShowPauseCover(showPauseCover)
+        val waiting = currentRequest(host?.activeWindow())
+        if (waiting != null) waiting.builder.setShowPauseCover(showPauseCover)
+        else activeHost()?.setShowPauseCover(showPauseCover)
     }
 
     /**
@@ -905,8 +904,9 @@ class GSYPlayerController internal constructor() {
         requireMainThread("setReleaseWhenLossAudio")
         if (released) return
         options.releaseWhenLossAudio = releaseWhenLossAudio
-        request?.builder?.setReleaseWhenLossAudio(releaseWhenLossAudio)
-        activeHost()?.setReleaseWhenLossAudio(releaseWhenLossAudio)
+        val waiting = currentRequest(host?.activeWindow())
+        if (waiting != null) waiting.builder.setReleaseWhenLossAudio(releaseWhenLossAudio)
+        else activeHost()?.setReleaseWhenLossAudio(releaseWhenLossAudio)
     }
 
     private fun releaseHost(root: GSYComposeHostPlayer) {
@@ -927,7 +927,7 @@ class GSYPlayerController internal constructor() {
         cancelSetup()
         request = null
         admittedSource = null
-        pendingHeaders = null
+        options.headers = null
         options.seekOnStart = null
         stopTicking()
         host?.let { old ->
@@ -970,7 +970,7 @@ class GSYPlayerController internal constructor() {
         host = null
         request = null
         admittedSource = null
-        pendingHeaders = null
+        options.headers = null
         userCallback = null
         onErrorListener = null
         onCompleteListener = null

@@ -298,4 +298,92 @@ public class PlaybackCacheRoutingTest {
             assertTrue(stream.getKeys().isEmpty());
         }
     }
+
+    private static byte[] dashManifest(boolean dynamic) {
+        String type = dynamic ? "dynamic" : "static";
+        String duration = dynamic ? "" : " mediaPresentationDuration=\"PT5S\"";
+        return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" type=\"" + type + "\"" + duration
+            + " minBufferTime=\"PT2S\" profiles=\"urn:mpeg:dash:profile:isoff-live:2011\">"
+            + "<Period start=\"PT0S\" duration=\"PT5S\">"
+            + "<AdaptationSet mimeType=\"video/mp4\">"
+            + "<Representation id=\"1\" bandwidth=\"500000\" width=\"640\" height=\"360\">"
+            + "<BaseURL>https://media.invalid/</BaseURL>"
+            + "<SegmentList timescale=\"1\" duration=\"5\">"
+            + "<SegmentURL media=\"dash-seg.m4s\"/>"
+            + "</SegmentList></Representation></AdaptationSet></Period></MPD>").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] ssManifest(boolean live) {
+        String isLive = live ? " IsLive=\"TRUE\"" : "";
+        return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+            + "<SmoothStreamingMedia MajorVersion=\"2\" MinorVersion=\"0\" Duration=\"50000000\"" + isLive + ">"
+            + "<StreamIndex Type=\"video\" Subtype=\"AVC1\" Chunks=\"1\" Url=\"QualityLevels({bitrate})/Fragments(video={start time})\">"
+            + "<QualityLevel Index=\"0\" Bitrate=\"500000\" FourCC=\"AVC1\" MaxWidth=\"640\" MaxHeight=\"360\"/>"
+            + "<c t=\"0\" d=\"50000000\"/></StreamIndex></SmoothStreamingMedia>").getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Test public void dashIncompleteDownloadWithActiveWriterDoesNotBlockPlayback() throws Exception {
+        Uri mpd = Uri.parse("https://media.invalid/vod.mpd");
+        Uri seg = Uri.parse("https://media.invalid/dash-seg.m4s");
+        seed(download.cache, mpd, dashManifest(false), C.LENGTH_UNSET);
+        completed(mpd);
+        CacheSpan hole = download.cache.startReadWrite(seg.toString(), 0, 8192);
+        try {
+            response = dashManifest(false);
+            FutureTask<Object> check = new FutureTask<>(() -> {
+                try (ExoSourceManager.PreparedCache prepared =
+                         new ExoSourceManager.PreparedCache(app, dir, mpd.toString(), null, null)) {
+                    return prepared.adaptiveDownload;
+                }
+            });
+            new Thread(check).start();
+            assertNull(check.get(5, TimeUnit.SECONDS));
+        } finally {
+            download.cache.releaseHoleSpan(hole);
+        }
+    }
+
+    @Test public void dashStaticPlaysOfflineButDynamicSnapshotStaysOnline() throws Exception {
+        Uri mpd = Uri.parse("https://media.invalid/vod.mpd");
+        Uri seg = Uri.parse("https://media.invalid/dash-seg.m4s");
+        seed(download.cache, mpd, dashManifest(false), C.LENGTH_UNSET);
+        seed(download.cache, seg, bytes(42, 4096), C.LENGTH_UNSET);
+        completed(mpd);
+        try (ExoSourceManager.PreparedCache prepared =
+                 new ExoSourceManager.PreparedCache(app, dir, mpd.toString(), null, null)) {
+            assertNotNull(prepared.adaptiveDownload);
+            assertTrue(prepared.useDownloads());
+        }
+
+        download.cache.removeResource(mpd.toString());
+        seed(download.cache, mpd, dashManifest(true), C.LENGTH_UNSET);
+        try (ExoSourceManager.PreparedCache prepared =
+                 new ExoSourceManager.PreparedCache(app, dir, mpd.toString(), null, null)) {
+            assertNull(prepared.adaptiveDownload);
+            assertFalse(prepared.useDownloads());
+        }
+    }
+
+    @Test public void smoothStreamingBareIsmPlaysOfflineAndLiveStaysOnline() throws Exception {
+        Uri ism = Uri.parse("https://media.invalid/movie.ism");
+        Uri manifest = Uri.parse("https://media.invalid/movie.ism/Manifest");
+        Uri chunk = Uri.parse("https://media.invalid/movie.ism/QualityLevels(500000)/Fragments(video=0)");
+        seed(download.cache, manifest, ssManifest(false), C.LENGTH_UNSET);
+        seed(download.cache, chunk, bytes(33, 4096), C.LENGTH_UNSET);
+        completed(ism);
+        try (ExoSourceManager.PreparedCache prepared =
+                 new ExoSourceManager.PreparedCache(app, dir, ism.toString(), null, null)) {
+            assertNotNull(prepared.adaptiveDownload);
+            assertTrue(prepared.useDownloads());
+        }
+
+        download.cache.removeResource(manifest.toString());
+        seed(download.cache, manifest, ssManifest(true), C.LENGTH_UNSET);
+        try (ExoSourceManager.PreparedCache prepared =
+                 new ExoSourceManager.PreparedCache(app, dir, ism.toString(), null, null)) {
+            assertNull(prepared.adaptiveDownload);
+            assertFalse(prepared.useDownloads());
+        }
+    }
 }

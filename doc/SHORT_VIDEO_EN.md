@@ -49,8 +49,8 @@ Pass a nonempty list. Create and operate the controller on the main thread. This
 | Scenario | Backend | Data path |
 | --- | --- | --- |
 | Media3 short VOD | `Media3FeedBackend(context)` | A single builder creates ExoPlayer and DefaultPreloadManager. The player can consume an already prepared media source and its compressed samples |
-| IJK, Android MediaPlayer or AliPlayer | `ManagerPlaybackEngine` with the corresponding `IPlayerManager` class | Use `ProxyCacheManager` for supported progressive HTTP(S) files. Platform decoding depends on the device. AliPlayer requires its SDK setup |
-| Existing Exo2 plugin | `ManagerPlaybackEngine` with `Exo2PlayerManager` | Use `ExoPlayerCacheManager` with the existing manager APIs |
+| IJK, Android MediaPlayer or AliPlayer | `ManagerPlaybackEngine(context, IjkPlayerManager::class.java, ProxyCacheManager::class.java)` (swap the `IPlayerManager` class as needed) | Use `ProxyCacheManager` for supported progressive HTTP(S) files. Platform decoding depends on the device. AliPlayer requires its SDK setup |
+| Existing Exo2 plugin | `ManagerPlaybackEngine(context, Exo2PlayerManager::class.java, ExoPlayerCacheManager::class.java)` | Continue using the existing manager APIs |
 
 The [adapter](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/ManagerPlaybackEngine.java) owns its manager and leaves the global factory alone. Check `supportsPreload()` before offering candidate preloading. The demo menu includes Media3, IJK and Android MediaPlayer.
 

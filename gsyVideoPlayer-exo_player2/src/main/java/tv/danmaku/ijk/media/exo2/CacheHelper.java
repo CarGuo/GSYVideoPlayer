@@ -41,8 +41,21 @@ import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.CacheWriter;
+import androidx.media3.datasource.cache.ContentMetadata;
+import androidx.media3.exoplayer.dash.DashSegmentIndex;
+import androidx.media3.exoplayer.dash.DashUtil;
+import androidx.media3.exoplayer.dash.DashWrappingSegmentIndex;
+import androidx.media3.exoplayer.dash.manifest.AdaptationSet;
+import androidx.media3.exoplayer.dash.manifest.DashManifest;
+import androidx.media3.exoplayer.dash.manifest.DashManifestParser;
+import androidx.media3.exoplayer.dash.manifest.Period;
+import androidx.media3.exoplayer.dash.manifest.RangedUri;
+import androidx.media3.exoplayer.dash.manifest.Representation;
 import androidx.media3.exoplayer.offline.DownloadManager;
 import androidx.media3.exoplayer.offline.DownloadRequest;
+import androidx.media3.exoplayer.smoothstreaming.manifest.SsManifest;
+import androidx.media3.exoplayer.smoothstreaming.manifest.SsManifestParser;
+import androidx.media3.extractor.ChunkIndex;
 
 import java.io.File;
 import java.io.IOException;
@@ -272,19 +285,21 @@ public class CacheHelper {
     static DownloadRequest completedAdaptive(Context context, File dir, Map<String, String> headers,
                                              String url, int type, Cache cache) {
         if (type != C.CONTENT_TYPE_HLS && type != C.CONTENT_TYPE_DASH && type != C.CONTENT_TYPE_SS) return null;
-        if (!ExoSourceManager.complete(cache, ExoSourceManager.buildCacheKey(url))) return null;
+        Uri expectedUri = type == C.CONTENT_TYPE_SS ? Util.fixSmoothStreamingIsmManifestUri(Uri.parse(url)) : Uri.parse(url);
+        if (!ExoSourceManager.complete(cache, ExoSourceManager.buildCacheKey(expectedUri.toString()))) return null;
         DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(context),
             indexName(context, dir, headers));
         try (DownloadCursor cursor = index.getDownloads(Download.STATE_COMPLETED)) {
             while (cursor.moveToNext()) {
                 DownloadRequest request = cursor.getDownload().request;
-                if (!url.equals(request.uri.toString()) || request.timeRange != null || request.byteRange != null
+                if (request.timeRange != null || request.byteRange != null || request.customCacheKey != null
                     || type != Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType)) continue;
+                Uri requestUri = type == C.CONTENT_TYPE_SS
+                    ? Util.fixSmoothStreamingIsmManifestUri(request.uri) : request.uri;
+                if (!expectedUri.equals(requestUri)) continue;
                 CacheDataSource.Factory local = Media3DataSourceRouter.readOnly(cache);
                 if (offlineReady(local, request)) return request;
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
         } catch (IOException | RuntimeException unavailable) {
             // An outdated index, a removed segment or an unreadable playlist
             // must leave the entire online source in control.
@@ -293,36 +308,162 @@ public class CacheHelper {
         return null;
     }
 
+    // Never invoke Downloader.download(null) here: Media3 forces FLAG_BLOCK_ON_CACHE,
+    // which would stall on another writer holding a hole in a stale download.
     private static boolean offlineReady(CacheDataSource.Factory local, DownloadRequest request)
-        throws IOException, InterruptedException {
-        if (Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType) != C.CONTENT_TYPE_HLS
-            || request.timeRange != null) {
-            new DefaultDownloaderFactory(local).createDownloader(request).download(null);
-            return true;
+        throws IOException {
+        Cache cache = local.getCache();
+        int type = Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType);
+        switch (type) {
+            case C.CONTENT_TYPE_OTHER:
+                return progressiveReady(cache, request);
+            case C.CONTENT_TYPE_HLS:
+                return hlsReady(local, request);
+            case C.CONTENT_TYPE_DASH:
+                return dashReady(local, request);
+            case C.CONTENT_TYPE_SS:
+                return ssReady(local, request);
+            default:
+                return false;
         }
+    }
+
+    private static boolean progressiveReady(Cache cache, DownloadRequest request) {
+        String key = request.customCacheKey != null
+            ? request.customCacheKey : ExoSourceManager.buildCacheKey(request.uri.toString());
+        if (request.byteRange == null) return ExoSourceManager.complete(cache, key);
+        if (request.byteRange.offset < 0) return false;
+        if (request.byteRange.length != C.LENGTH_UNSET) {
+            return request.byteRange.length > 0
+                && cache.isCached(key, request.byteRange.offset, request.byteRange.length);
+        }
+        long total = ContentMetadata.getContentLength(cache.getContentMetadata(key));
+        return total > request.byteRange.offset
+            && cache.isCached(key, request.byteRange.offset, total - request.byteRange.offset);
+    }
+
+    private static boolean hlsReady(CacheDataSource.Factory local, DownloadRequest request) throws IOException {
         HlsPlaylist root = ParsingLoadable.load(local.createDataSource(), new HlsPlaylistParser(),
             request.uri, C.DATA_TYPE_MANIFEST);
-        if (root instanceof HlsMediaPlaylist) return available(local.getCache(), (HlsMediaPlaylist) root);
+        if (root instanceof HlsMediaPlaylist) {
+            return available(local.getCache(), (HlsMediaPlaylist) root, request.timeRange);
+        }
         HlsMultivariantPlaylist master = (HlsMultivariantPlaylist) root;
         if (!request.streamKeys.isEmpty()) master = master.copy(request.streamKeys);
         for (Uri uri : master.mediaPlaylistUrls) {
             HlsPlaylist child = ParsingLoadable.load(local.createDataSource(), new HlsPlaylistParser(master, null),
                 uri, C.DATA_TYPE_MANIFEST);
-            if (!(child instanceof HlsMediaPlaylist) || !available(local.getCache(), (HlsMediaPlaylist) child)) return false;
+            if (!(child instanceof HlsMediaPlaylist)
+                || !available(local.getCache(), (HlsMediaPlaylist) child, request.timeRange)) return false;
         }
         return !master.mediaPlaylistUrls.isEmpty();
     }
 
-    // Avoid Media3's blocking download path for HLS: playback must not wait on
-    // another writer holding a hole in a stale, previously completed download.
-    private static boolean available(Cache cache, HlsMediaPlaylist playlist) {
+    private static boolean available(Cache cache, HlsMediaPlaylist playlist, DownloadRequest.TimeRange range) {
         if (!playlist.hasEndTag || playlist.segments.isEmpty()) return false;
+        long rangeStartUs = range == null ? 0 : range.startPositionUs;
+        long rangeEndUs = range == null || range.durationUs == C.TIME_UNSET
+            ? C.TIME_UNSET : rangeStartUs + range.durationUs;
+        int checked = 0;
         for (HlsMediaPlaylist.Segment segment : playlist.segments) {
+            long segStart = segment.relativeStartTimeUs;
+            long segEnd = segStart + segment.durationUs;
+            if (range != null && (segEnd <= rangeStartUs || (rangeEndUs != C.TIME_UNSET && segStart >= rangeEndUs))) {
+                continue;
+            }
             if (!covered(cache, playlist.baseUri, segment)
                 || (segment.initializationSegment != null
                     && !covered(cache, playlist.baseUri, segment.initializationSegment))) return false;
+            checked++;
         }
-        return true;
+        return checked > 0;
+    }
+
+    private static boolean dashReady(CacheDataSource.Factory local, DownloadRequest request) throws IOException {
+        Cache cache = local.getCache();
+        DashManifest dash = ParsingLoadable.load(local.createDataSource(), new DashManifestParser(),
+            request.uri, C.DATA_TYPE_MANIFEST);
+        if (dash.dynamic || dash.getPeriodCount() == 0) return false;
+        if (!request.streamKeys.isEmpty()) dash = dash.copy(request.streamKeys);
+        long rangeStartUs = request.timeRange == null ? 0 : request.timeRange.startPositionUs;
+        long rangeEndUs = request.timeRange == null || request.timeRange.durationUs == C.TIME_UNSET
+            ? C.TIME_UNSET : rangeStartUs + request.timeRange.durationUs;
+        int checked = 0;
+        for (int p = 0; p < dash.getPeriodCount(); p++) {
+            Period period = dash.getPeriod(p);
+            long periodStartUs = Util.msToUs(period.startMs);
+            long periodDurationUs = dash.getPeriodDurationUs(p);
+            if (request.timeRange != null && periodDurationUs != C.TIME_UNSET
+                && periodStartUs + periodDurationUs <= rangeStartUs) continue;
+            if (rangeEndUs != C.TIME_UNSET && periodStartUs >= rangeEndUs) break;
+            for (AdaptationSet set : period.adaptationSets) {
+                for (Representation rep : set.representations) {
+                    if (rep.baseUrls.isEmpty()) return false;
+                    String baseUrl = rep.baseUrls.get(0).url;
+                    RangedUri init = rep.getInitializationUri();
+                    if (init != null && !coveredDash(cache, rep, baseUrl, init)) return false;
+                    RangedUri indexUri = rep.getIndexUri();
+                    if (indexUri != null && !coveredDash(cache, rep, baseUrl, indexUri)) return false;
+                    DashSegmentIndex idx = rep.getIndex();
+                    if (idx == null) {
+                        ChunkIndex chunk = DashUtil.loadChunkIndex(local.createDataSource(), set.type, rep);
+                        if (chunk == null) return false;
+                        idx = new DashWrappingSegmentIndex(chunk, rep.presentationTimeOffsetUs);
+                    }
+                    long count = idx.getSegmentCount(periodDurationUs);
+                    if (count <= 0) return false;
+                    long first = idx.getFirstSegmentNum();
+                    long last = first + count - 1;
+                    for (long seg = first; seg <= last; seg++) {
+                        long segStart = periodStartUs + idx.getTimeUs(seg);
+                        long segEnd = segStart + idx.getDurationUs(seg, periodDurationUs);
+                        if (request.timeRange != null
+                            && (segEnd <= rangeStartUs || (rangeEndUs != C.TIME_UNSET && segStart >= rangeEndUs))) {
+                            continue;
+                        }
+                        if (!coveredDash(cache, rep, baseUrl, idx.getSegmentUrl(seg))) return false;
+                        checked++;
+                    }
+                }
+            }
+        }
+        return checked > 0;
+    }
+
+    private static boolean coveredDash(Cache cache, Representation rep, String baseUrl, RangedUri rangedUri) {
+        DataSpec spec = DashUtil.buildDataSpec(rep, baseUrl, rangedUri, 0, Collections.emptyMap());
+        String key = spec.key != null ? spec.key : ExoSourceManager.buildCacheKey(spec.uri.toString());
+        if (spec.length == C.LENGTH_UNSET) return ExoSourceManager.complete(cache, key);
+        return spec.length > 0 && cache.isCached(key, spec.position, spec.length);
+    }
+
+    private static boolean ssReady(CacheDataSource.Factory local, DownloadRequest request) throws IOException {
+        Cache cache = local.getCache();
+        Uri manifestUri = Util.fixSmoothStreamingIsmManifestUri(request.uri);
+        SsManifest ss = ParsingLoadable.load(local.createDataSource(), new SsManifestParser(),
+            manifestUri, C.DATA_TYPE_MANIFEST);
+        if (ss.isLive) return false;
+        if (!request.streamKeys.isEmpty()) ss = ss.copy(request.streamKeys);
+        long rangeStartUs = request.timeRange == null ? 0 : request.timeRange.startPositionUs;
+        long rangeEndUs = request.timeRange == null || request.timeRange.durationUs == C.TIME_UNSET
+            ? C.TIME_UNSET : rangeStartUs + request.timeRange.durationUs;
+        int checked = 0;
+        for (SsManifest.StreamElement element : ss.streamElements) {
+            for (int track = 0; track < element.formats.length; track++) {
+                for (int chunk = 0; chunk < element.chunkCount; chunk++) {
+                    long start = element.getStartTimeUs(chunk);
+                    long end = start + element.getChunkDurationUs(chunk);
+                    if (request.timeRange != null
+                        && (end <= rangeStartUs || (rangeEndUs != C.TIME_UNSET && start >= rangeEndUs))) {
+                        continue;
+                    }
+                    String key = ExoSourceManager.buildCacheKey(element.buildRequestUri(track, chunk).toString());
+                    if (!ExoSourceManager.complete(cache, key)) return false;
+                    checked++;
+                }
+            }
+        }
+        return checked > 0;
     }
 
     private static boolean covered(Cache cache, String base, HlsMediaPlaylist.Segment segment) {

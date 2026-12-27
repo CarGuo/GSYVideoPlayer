@@ -295,19 +295,30 @@ public class ManagerPlaybackEngineTest {
     public static class IjkNative {
         @RealObject IjkMediaPlayer real;
         boolean prepared, playing;
+        long startOnPrepared = 1;
+        float speed = 1f;
+        long soundTouch = 0;
         Surface output;
 
         @Implementation protected static void loadLibrariesOnce(tv.danmaku.ijk.media.player.IjkLibLoader loader) {}
         @Implementation protected void native_setup(Object weak) {
             ReflectionHelpers.setField(real, "mNativeMediaPlayer", 1L);
         }
+        @Implementation protected void _setOption(int category, String name, long value) {
+            if (category == IjkMediaPlayer.OPT_CATEGORY_PLAYER) {
+                if ("start-on-prepared".equals(name)) startOnPrepared = value;
+                else if ("soundtouch".equals(name)) soundTouch = value;
+            }
+        }
         @Implementation protected void _setVideoSurface(Surface value) { output = value; }
         @Implementation protected void _prepareAsync() { prepared = true; }
         @Implementation protected void _start() { playing = true; }
         @Implementation protected void _pause() { playing = false; }
+        @Implementation protected void setSpeed(float value) { speed = value; }
         @Implementation protected boolean isPlaying() { return playing; }
 
         void event(int type, int what) {
+            if (type == 1 && startOnPrepared != 0) playing = true; // Native start-on-prepared default.
             ReflectionHelpers.callStaticMethod(IjkMediaPlayer.class, "postEventFromNative",
                 from(Object.class, new WeakReference<>(real)), from(int.class, type),
                 from(int.class, what), from(int.class, 0), from(Object.class, null));
@@ -320,11 +331,30 @@ public class ManagerPlaybackEngineTest {
         selectPaused();
         IjkNative player = Shadow.extract(owner().getPlayer().getMediaPlayer());
         assertTrue(player.prepared);
+        assertEquals(0L, player.startOnPrepared);
         assertSame(output, player.output);
         player.event(1, 0); // MEDIA_PREPARED
+        assertFalse(player.playing);
         resumeAfterReady();
         player.event(200, MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START); // MEDIA_INFO
         checkFirstFrameAndPause();
+    }
+
+    @Test @Config(instrumentedPackages = "tv.danmaku.ijk.media.player", shadows = IjkNative.class)
+    public void ijkPreservesSoundTouchAcrossItemSwitchesWhenSpeedIsChanged() {
+        create(IjkPlayerManager.class);
+        controller.setSpeed(1.5f);
+        controller.select(0);
+        idle();
+        IjkNative first = Shadow.extract(owner().getPlayer().getMediaPlayer());
+        assertEquals(1.5f, first.speed, 0f);
+        assertEquals(1L, first.soundTouch);
+        controller.select(1);
+        idle();
+        IjkNative second = Shadow.extract(owner().getPlayer().getMediaPlayer());
+        assertNotSame(first, second);
+        assertEquals(1.5f, second.speed, 0f);
+        assertEquals(1L, second.soundTouch);
     }
 
     @Implements(value = AliPlayerFactory.class, isInAndroidSdk = false)
@@ -350,6 +380,12 @@ public class ManagerPlaybackEngineTest {
                         case "start": state.onStateChanged(IPlayer.started); break;
                         case "pause": state.onStateChanged(IPlayer.paused); break;
                     }
+                    Class<?> ret = method.getReturnType();
+                    if (ret == boolean.class) return false;
+                    if (ret == int.class) return 0;
+                    if (ret == long.class) return 0L;
+                    if (ret == float.class) return 0f;
+                    if (ret == double.class) return 0d;
                     return null;
                 });
         }

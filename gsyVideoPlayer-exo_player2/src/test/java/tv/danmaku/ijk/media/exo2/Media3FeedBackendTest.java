@@ -314,6 +314,31 @@ public class Media3FeedBackendTest {
             longItemBytes.get() < longVideo.length);
     }
 
+    @Test public void preloadAtDifferentIndexIsNotPromotedAcrossIndices() throws Exception {
+        PlaybackItem shared = item("shared");
+        engine.preload(shared, 2, 1000);
+        await(() -> loaded.contains(shared));
+        int warmed = opens.size();
+        engine.select(shared, 0, false);
+        await(() -> ready.contains(shared));
+        assertTrue("Expected fresh open when index differs", opens.size() > warmed);
+    }
+
+    @Test public void videoSizeScalesWidthByPixelWidthHeightRatio() throws Exception {
+        List<String> sizes = new ArrayList<>();
+        engine.setListener(new PlaybackEngine.Listener() {
+            @Override public void onReady(PlaybackItem item) { ready.add(item); }
+            @Override public void onVideoSizeChanged(PlaybackItem item, int w, int h) { sizes.add(w + "x" + h); }
+            @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) { failure = cause; }
+        });
+        PlaybackItem clip = item("sar");
+        engine.select(clip, 0, false);
+        await(() -> ready.contains(clip));
+        rendererEvents.onVideoSizeChanged(new androidx.media3.common.VideoSize(100, 100, 2.0f));
+        await(() -> sizes.contains("200x100"));
+        assertTrue(sizes.contains("200x100"));
+    }
+
     private void await(BooleanSupplier condition) throws Exception {
         for (int i = 0; i < 600 && !condition.getAsBoolean() && failure == null; i++) {
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10));

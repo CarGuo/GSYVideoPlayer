@@ -3,6 +3,7 @@ package com.shuyu.aliplay;
 import android.content.Context;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager.WithVolume;
+import com.shuyu.gsyvideoplayer.player.PlaybackStartGuard;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Handler;
@@ -114,15 +115,25 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
         isWaitOnSeekComplete = false;
     }
 
+    private PlaybackStartGuard.Permission startPermission;
+    private boolean pendingStart;
+
+    void bindStartPermission(PlaybackStartGuard.Permission permission) {
+        startPermission = permission;
+    }
+
     @Override
     public void start() throws IllegalStateException {
-        if (mInternalPlayer == null)
+        if (mInternalPlayer == null || isPreparing) {
+            pendingStart = true;
             return;
+        }
         mInternalPlayer.start();
     }
 
     @Override
     public void stop() throws IllegalStateException {
+        pendingStart = false;
         cancelPreparation();
         isWaitOnSeekComplete = false;
         if (mInternalPlayer == null)
@@ -132,6 +143,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
 
     @Override
     public void pause() throws IllegalStateException {
+        pendingStart = false;
         if (mInternalPlayer == null)
             return;
         mInternalPlayer.pause();
@@ -220,7 +232,8 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
 
     @Override
     public void reset() {
-
+        pendingStart = false;
+        startPermission = null;
         cancelPreparation();
         AliPlayer previous = mInternalPlayer;
         mInternalPlayer = null;
@@ -439,6 +452,11 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
         player.setOnPreparedListener(() -> {
             if (mInternalPlayer == player && isPreparing) {
                 isPreparing = false;
+                boolean startNow = pendingStart;
+                pendingStart = false;
+                if (startNow && (startPermission == null || startPermission.allowed())) {
+                    player.start();
+                }
                 notifyOnPrepared();
             }
         });

@@ -6,6 +6,7 @@ import static androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK;
 import android.content.Context;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager.WithVolume;
+import com.shuyu.gsyvideoplayer.player.PlaybackStartGuard;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -226,14 +227,25 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
         prepareAsyncInternal();
     }
 
+    private PlaybackStartGuard.Permission startPermission;
+    private boolean pendingStart;
+
+    void bindStartPermission(PlaybackStartGuard.Permission permission) {
+        startPermission = permission;
+    }
+
     @Override
     public void start() throws IllegalStateException {
-        if (mInternalPlayer == null) return;
+        if (mInternalPlayer == null) {
+            pendingStart = true;
+            return;
+        }
         mInternalPlayer.setPlayWhenReady(true);
     }
 
     @Override
     public void stop() throws IllegalStateException {
+        pendingStart = false;
         cancelPreparation();
         if (mInternalPlayer != null) {
             mInternalPlayer.setPlayWhenReady(false);
@@ -252,6 +264,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void pause() throws IllegalStateException {
+        pendingStart = false;
         if (mInternalPlayer == null) return;
         mInternalPlayer.setPlayWhenReady(false);
     }
@@ -415,6 +428,8 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
 
     @Override
     public void release() {
+        startPermission = null;
+        pendingStart = false;
         reset();
         mEventLogger = null;
     }
@@ -431,6 +446,8 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
         pendingPrepare = new Runnable() {
             @Override public void run() {
                 if (pendingPrepare != this) return;
+                boolean startOnBuild = pendingStart && (startPermission == null || startPermission.allowed());
+                pendingStart = false;
                 cancelPreparation();
                 playbackFailure = null;
                 firstFrameTimeMs = C.TIME_UNSET;
@@ -452,7 +469,7 @@ public class IjkExo2MediaPlayer extends AbstractMediaPlayer implements Player.Li
                     player.addListener(IjkExo2MediaPlayer.this);
                     player.addAnalyticsListener(IjkExo2MediaPlayer.this);
                     player.addListener(mEventLogger);
-                    player.setPlayWhenReady(false);
+                    player.setPlayWhenReady(startOnBuild);
                     player.setVolume(requestedVolume);
                     if (mSpeedPlaybackParameters != null) player.setPlaybackParameters(mSpeedPlaybackParameters);
                     if (isLooping) player.setRepeatMode(Player.REPEAT_MODE_ALL);

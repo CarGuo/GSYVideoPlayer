@@ -61,6 +61,7 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
         mediaPlayer = new SystemMediaPlayer();
         outputDetached = false;
         surface = null;
+        release = false;
         if (dummySurface == null) {
             // Post-15.0.0 / R02: create on EGL's owner without blocking prepare. A late
             // placeholder must not replace a real output or revive a released player.
@@ -72,12 +73,18 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
                     ready.release();
                     return;
                 }
+                if (outputDetached) {
+                    try {
+                        mediaPlayer.setSurface(ready);
+                    } catch (IllegalStateException ignored) {
+                        ready.release();
+                        return;
+                    }
+                }
                 dummySurface = ready;
-                if (outputDetached) mediaPlayer.setSurface(ready);
             });
         }
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        release = false;
         GSYModel gsyModel = (GSYModel) msg.obj;
         try {
             // Post-16.0.0: stream requests have no URL. Read on demand through

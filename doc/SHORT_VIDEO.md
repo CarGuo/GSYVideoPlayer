@@ -49,8 +49,8 @@ fun createQueue(context: Context, urls: List<String>): PlaybackController {
 | 场景 | 后端 | 数据路径 |
 | --- | --- | --- |
 | Media3 竖滑点播 | `Media3FeedBackend(context)` | 一个 ExoPlayer 与一个 DefaultPreloadManager 使用同一个构建器，共享媒体源和已加载的压缩样本 |
-| IJK、系统或阿里云 | `ManagerPlaybackEngine` 加对应的 `IPlayerManager` 类 | 支持代理的渐进式 HTTP(S) 文件可配 `ProxyCacheManager`。系统解码能力仍受设备影响，阿里云需要业务方完成 SDK 配置 |
-| 现有 Exo2 插件 | `ManagerPlaybackEngine` 加 `Exo2PlayerManager` | 配 `ExoPlayerCacheManager`，继续使用现有 Manager 接口 |
+| IJK、系统或阿里云 | `ManagerPlaybackEngine(context, IjkPlayerManager::class.java, ProxyCacheManager::class.java)`（按需替换为其他 `IPlayerManager`） | 支持代理的渐进式 HTTP(S) 文件可配 `ProxyCacheManager`。系统解码能力仍受设备影响，阿里云需要业务方完成 SDK 配置 |
+| 现有 Exo2 插件 | `ManagerPlaybackEngine(context, Exo2PlayerManager::class.java, ExoPlayerCacheManager::class.java)` | 继续使用现有 Manager 接口 |
 
 [兼容适配器](../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/player/ManagerPlaybackEngine.java)独立持有 Manager，无需修改全局工厂。内核是否提供候选项预加载由 `supportsPreload()` 返回。Demo 的内核菜单提供 Media3、IJK 和系统三项。
 

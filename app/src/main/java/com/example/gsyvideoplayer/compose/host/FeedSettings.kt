@@ -51,7 +51,7 @@ internal fun FeedSettings(options: FeedOptions, dismiss: () -> Unit, apply: (Fee
                 val urls = input.trim().split(Regex("\\s+")).filter(String::isNotBlank)
                 invalid = urls.any {
                     val uri = Uri.parse(it)
-                    uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()
+                    uri.scheme?.lowercase(java.util.Locale.ROOT) !in listOf("http", "https") || uri.host.isNullOrBlank()
                 }
                 if (!invalid) apply(draft.copy(urls = urls))
             }) { Text(stringResource(R.string.feed_apply)) }

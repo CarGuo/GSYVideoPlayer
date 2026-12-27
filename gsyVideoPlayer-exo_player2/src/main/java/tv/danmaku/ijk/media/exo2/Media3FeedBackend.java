@@ -90,6 +90,7 @@ public final class Media3FeedBackend implements PreloadingEngine {
         try {
             player = builder.buildExoPlayer(new ExoPlayer.Builder(app));
         } catch (RuntimeException | Error failure) {
+            sources.shutdown();
             preloader.release();
             throw failure;
         }
@@ -145,7 +146,7 @@ public final class Media3FeedBackend implements PreloadingEngine {
             retire(old);
         }
         this.playWhenReady = playWhenReady;
-        boolean promote = next != null && next.item == item;
+        boolean promote = next != null && next.item == item && next.index == index;
         Entry selected = promote ? next : new Entry(item, index, 0);
         current = selected;
         selected.selectedMs = SystemClock.elapsedRealtime();
@@ -363,6 +364,13 @@ public final class Media3FeedBackend implements PreloadingEngine {
                 entry.ready = true;
                 size(entry, player.getVideoSize());
                 if (entry == current && listener != null) listener.onReady(entry.item);
+                // Audio-only streams never emit onRenderedFirstFrame; unblock UI and neighbor preload.
+                if (entry == current && !entry.firstFrame
+                    && player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO)
+                    && !player.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+                    entry.firstFrame = true;
+                    if (listener != null) listener.onFirstFrame(entry.item);
+                }
             } else if (state == Player.STATE_ENDED) {
                 listener.onEnded(entry.item);
             }
@@ -374,11 +382,13 @@ public final class Media3FeedBackend implements PreloadingEngine {
         }
 
         private void size(Entry entry, VideoSize size) {
-            if (listener == null || size.width <= 0 || size.height <= 0
-                || entry.width == size.width && entry.height == size.height) return;
-            entry.width = size.width;
+            int width = size.pixelWidthHeightRatio > 0 && size.pixelWidthHeightRatio != 1f
+                ? Math.round(size.width * size.pixelWidthHeightRatio) : size.width;
+            if (listener == null || width <= 0 || size.height <= 0
+                || entry.width == width && entry.height == size.height) return;
+            entry.width = width;
             entry.height = size.height;
-            listener.onVideoSizeChanged(entry.item, size.width, size.height);
+            listener.onVideoSizeChanged(entry.item, width, size.height);
         }
 
         @Override public void onRenderedFirstFrame(EventTime event, Object surface, long renderTimeMs) {

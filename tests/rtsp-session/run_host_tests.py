@@ -23,6 +23,13 @@ def production_source(relative):
             return candidate
     p.error('Missing production source in gsyVideoPlayer-java or gsyVideoPlayer-base: ' + relative)
 
+def optional_production_source(relative):
+    for module in ('gsyVideoPlayer-java', 'gsyVideoPlayer-base'):
+        candidate = project_root / module / 'src/main/java/com/shuyu/gsyvideoplayer' / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
 test_session_api = a.source is None
 a.source = a.source.resolve() if a.source else production_source('GSYVideoBaseManager.java')
 if not a.source.is_file():
@@ -39,7 +46,13 @@ src = build / 'src'; classes = build / 'classes'
 src.mkdir(parents=True, exist_ok=True); classes.mkdir(parents=True, exist_ok=True)
 def put(path, value):
     f=src/path; f.parent.mkdir(parents=True,exist_ok=True); f.write_text(value)
-for suffix in ['LegacyPlayerBinding.java','player/PlaybackStartGuard.java','PlaybackSession.java','PlaybackSnapshot.java','video/base/GSYVideoViewBridge.java','listener/GSYMediaPlayerListener.java','model/GSYModel.java','model/VideoOptionModel.java','player/IPlayerManager.java','player/BasePlayerManager.java','player/IPlayerInitSuccessListener.java','cache/ICacheManager.java','cache/CachePreparation.java']:
+for suffix in ['LegacyPlayerBinding.java','player/PlaybackStartGuard.java']:
+    reference = optional_production_source(suffix)
+    if reference is not None:
+        destination = src / ('com/shuyu/gsyvideoplayer/' + suffix)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(reference, destination)
+for suffix in ['PlaybackSession.java','PlaybackSnapshot.java','video/base/GSYVideoViewBridge.java','listener/GSYMediaPlayerListener.java','model/GSYModel.java','model/VideoOptionModel.java','player/IPlayerManager.java','player/BasePlayerManager.java','player/IPlayerInitSuccessListener.java','cache/ICacheManager.java','cache/CachePreparation.java']:
     reference = production_source(suffix)
     destination = src / ('com/shuyu/gsyvideoplayer/' + suffix)
     destination.parent.mkdir(parents=True, exist_ok=True)

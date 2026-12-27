@@ -27,6 +27,10 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
     private float nextLeft, nextRight;
 
     SystemMediaPlayer() {
+        bindPlatformListeners();
+    }
+
+    private void bindPlatformListeners() {
         // Post-16.0.0: update platform state before forwarding to the existing IMediaPlayer
         // listeners. A completion can synchronously lead to a new speed or play request.
         MediaPlayer platform = getInternalMediaPlayer();
@@ -198,6 +202,29 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
         return ready() ? super.getCurrentPosition() : 0;
     }
 
+    @Override public int getVideoWidth() {
+        return ready() ? super.getVideoWidth() : 0;
+    }
+
+    @Override public int getVideoHeight() {
+        return ready() ? super.getVideoHeight() : 0;
+    }
+
+    @Override public void reset() {
+        if (state == State.RELEASED) return;
+        state = State.INITIALIZED;
+        pending = Pending.NONE;
+        seekable = true;
+        pendingSeek = -1;
+        requestedSpeed = 1f;
+        appliedSpeed = 1f;
+        outputChanged = false;
+        volumeChanged = false;
+        nextOutput = null;
+        super.reset();
+        bindPlatformListeners();
+    }
+
     @Override public void setSurface(Surface output) {
         if (terminal()) return;
         if (preparing()) {
@@ -206,8 +233,8 @@ final class SystemMediaPlayer extends AndroidMediaPlayer implements BasePlayerMa
             return;
         }
         super.setSurface(output);
-        // #3649: some devices resume on setSurface despite an earlier pause.
-        if (state == State.PAUSED && super.isPlaying()) super.pause();
+        // #3649: some devices resume on setSurface despite an earlier pause or non-playing state.
+        if (state != State.PLAYING && ready() && super.isPlaying()) super.pause();
     }
 
     @Override public void setVolumeManager(BasePlayerManager.WithVolume manager) {

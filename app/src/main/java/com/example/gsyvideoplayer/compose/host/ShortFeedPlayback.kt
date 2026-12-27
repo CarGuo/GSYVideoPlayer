@@ -139,11 +139,18 @@ internal class ShortFeedPlayback(
         unmetered = onlyUnmetered
         val observe = options.urls.isNotEmpty() && unmetered && preload
         if (!observe && listening) {
-            network.unregisterNetworkCallback(networkEvents)
+            try {
+                network?.unregisterNetworkCallback(networkEvents)
+            } catch (_: RuntimeException) {
+            }
             listening = false
-        } else if (observe && !listening) {
-            network.registerDefaultNetworkCallback(networkEvents, main)
-            listening = true
+        } else if (observe && !listening && network != null) {
+            try {
+                network.registerDefaultNetworkCallback(networkEvents, main)
+                listening = true
+            } catch (_: RuntimeException) {
+                listening = false
+            }
         }
         adjustBudget()
     }
@@ -272,7 +279,12 @@ internal class ShortFeedPlayback(
     fun close() {
         if (closed) return
         closed = true
-        if (listening) network.unregisterNetworkCallback(networkEvents)
+        if (listening) {
+            try {
+                network?.unregisterNetworkCallback(networkEvents)
+            } catch (_: RuntimeException) {
+            }
+        }
         app.unregisterComponentCallbacks(this)
         abandonAudio()
         host.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

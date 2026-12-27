@@ -61,6 +61,7 @@ private class FeedTexture(
     }
 
     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, w: Int, h: Int) {
+        releaseOutput()
         transformVideo()
         output = Surface(texture).also { owner.attach(page, it) }
     }
@@ -86,7 +87,11 @@ internal fun FeedOutput(owner: ShortFeedPlayback, page: Int, fit: Boolean) {
     val current = page == state.index
     Box(Modifier.fillMaxSize()) {
         AndroidView(
-            factory = { ctx -> FeedTexture(ctx, owner, page) },
+            factory = { ctx ->
+                FeedTexture(ctx, owner, page).apply {
+                    if (current) layoutVideo(state.width, state.height, fit)
+                }
+            },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.releaseOutput() },
             update = { if (current) it.layoutVideo(state.width, state.height, fit) }

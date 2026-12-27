@@ -4,7 +4,7 @@
 > **范围**：仅覆盖 [GSYVideoPlayer](..) 仓库对外能力，不涉及具体业务代码。
 > **风格**：中文叙述 + 英文原样保留 API / 类名 / 参数名 / 包名。每个技能只讲 **API 签名 + 参数表 + 关键调用序 + 源码/Demo 引用**，不放完整 Activity 代码。
 
-> 文档同步版本：**v16.0.0（2026-12-26）**；涵盖新 GL 管线、折叠屏、FFmpeg 6/RTSP、Compose 释放/缓冲/比例、倍速状态与生命周期暂停，以及当前 ABI 组合。安装/加载方式按所用 Agent 的技能目录约定配置，以下为接入参考。
+> 文档同步版本：**v16.0.0（2026-12-27）** 及之后开发中源码；涵盖新 GL 管线、折叠屏、FFmpeg 6/RTSP、Compose 释放/缓冲/比例、倍速状态与生命周期暂停、短视频预加载队列（`core` / `Media3FeedBackend`），以及当前 ABI 组合。安装/加载方式按所用 Agent 的技能目录约定配置，以下为接入参考。
 
 ## 加载方式
 
@@ -34,10 +34,10 @@
 
 | Gradle module | Maven artifactId | 关键内容 |
 |---|---|---|
-| [gsyVideoPlayer-base](../gsyVideoPlayer-base) | `gsyvideoplayer-base` | `IPlayerManager` / `ICacheManager` / `BasePlayerManager` / `GSYModel` 抽象层 |
-| [gsyVideoPlayer-java](../gsyVideoPlayer-java) | `gsyvideoplayer-java` | 主 SDK：`GSYVideoManager`、`StandardGSYVideoPlayer`、`GSYVideoOptionBuilder`、subtitle / preview / render / cast 抽象 |
+| [gsyVideoPlayer-base](../gsyVideoPlayer-base) | `gsyvideoplayer-base` | `IPlayerManager` / `ICacheManager` / `BasePlayerManager` / `GSYModel` 抽象层；v16 后开发中源码新增 `com.shuyu.gsyvideoplayer.core`（`PlaybackController`、`PlaybackEngine`、`PreloadingEngine`、`PlaybackItem`）与 `PlaybackStartGuard` |
+| [gsyVideoPlayer-java](../gsyVideoPlayer-java) | `gsyvideoplayer-java` | 主 SDK：`GSYVideoManager`、`StandardGSYVideoPlayer`、`GSYVideoOptionBuilder`、`ManagerPlaybackEngine`（v16 后开发中源码）、subtitle / preview / render / cast 抽象 |
 | [gsyVideoPlayer-armv7a / armv64 / x86_64 / ex_so](../gsyVideoPlayer-armv7a) | `gsyvideoplayer-armv7a` 等 | FFmpeg 6 三 ABI 库；旧 armv5/x86 仅显式选用 |
-| [gsyVideoPlayer-exo_player2](../gsyVideoPlayer-exo_player2) | `gsyvideoplayer-exo2` | Media3(ExoPlayer) 内核适配 |
+| [gsyVideoPlayer-exo_player2](../gsyVideoPlayer-exo_player2) | `gsyvideoplayer-exo2` | Media3(ExoPlayer) 内核适配；v16 后开发中源码新增 `Media3FeedBackend` 与 `Media3DataSourceRouter` |
 | [gsyVideoPlayer-aliplay](../gsyVideoPlayer-aliplay) | `gsyvideoplayer-aliplay` | 阿里云播放器内核适配 |
 | [gsyVideoPlayer-cast](../gsyVideoPlayer-cast) | `gsyvideoplayer-cast` | DLNA / jUPnP 投屏 Provider |
 | [gsyVideoPlayer-compose](../gsyVideoPlayer-compose) | `gsyvideoplayer-compose` | Jetpack Compose Wrapper + Host |
@@ -46,7 +46,7 @@
 
 - 主入口：[MainActivity](../app/src/main/java/com/example/gsyvideoplayer/MainActivity.java)
 - Compose 入口：[ComposeDemoListActivity](../app/src/main/java/com/example/gsyvideoplayer/compose/ComposeDemoListActivity.kt)
-- 覆盖能力：详情播放、列表、ViewPager2、Fragment、悬浮窗、Cast、字幕、Danmaku、滤镜、Exo 切源、Aliyun、MediaCodec 智能回退等 51 个 Activity。
+- 覆盖能力：详情播放、列表、ViewPager2、Fragment、悬浮窗、Cast、字幕、Danmaku、滤镜、Exo 切源、Aliyun、MediaCodec 智能回退等 78 个 Activity（含 25 个 Compose Demo）。
 
 ## 检索技巧
 

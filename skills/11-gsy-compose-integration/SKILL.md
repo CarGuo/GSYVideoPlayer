@@ -113,7 +113,7 @@ LifecycleEffect { event ->
 | 原生桥接示例 | [DetailNativeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/DetailNativeActivity.kt) / [BasicWrapperActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/BasicWrapperActivity.kt) / [FullFeatureNativeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/FullFeatureNativeActivity.kt) |
 | 广告 + 主片（列表内） | [AdInListComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/AdInListComposeActivity.kt) |
 | 列表 + 全屏 | [ListWithFullscreenActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/ListWithFullscreenActivity.kt) / [ListPlayNativeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/ListPlayNativeActivity.kt) / [AutoPlayListActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/AutoPlayListActivity.kt) |
-| 抖音式竖屏 | [VerticalShortVideoComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt) |
+| 抖音式竖屏 | [VerticalShortVideoComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt)（v16 后开发中源码改用 `PlaybackController` + `Media3FeedBackend`，见 [SHORT_VIDEO.md](../../doc/SHORT_VIDEO.md)） |
 | 滤镜 | [DetailFilterComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/DetailFilterComposeActivity.kt) |
 | 无缝切源 / Exo 切源 | [SwitchSeamlessComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) / [ExoSwitchSourceComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/ExoSwitchSourceComposeActivity.kt) / [SwitchUrlActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchUrlActivity.kt) |
 | 字幕 | [SubtitleComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/SubtitleComposeActivity.kt) |
@@ -142,7 +142,7 @@ LifecycleEffect { event ->
 
 - Compose 频繁重组 → `AndroidView` 的 `factory` 只跑一次；不要把 `setUp` 放在 `factory` 里，放到 `update` block，并用 `remember(url)` 做去重。
 - `AndroidView` 内部布局要指定固定高度或 `aspectRatio`，否则 SurfaceView 会 0 高度导致黑屏。
-- 竖直短视频 + `Pager`：切页时用 `pagerState.currentPage` 触发 `controller.setUp(url, autoPlay = true) / previousState.pause()`；释放放在 `DisposableEffect(pagerState)` 里。
+- 竖直短视频 + `Pager`：推荐直接使用 v16 后开发中源码的 `PlaybackController`（`com.shuyu.gsyvideoplayer.core`）+ `Media3FeedBackend`（以 `pager.settledPage` 触发 `select`、`pager.targetPage` 触发 `anticipate`，详见 [SHORT_VIDEO.md](../../doc/SHORT_VIDEO.md)）。若继续使用 `GSYPlayerController`，应在 `pagerState.settledPage` 停稳后触发 `controller.setUp(url, autoPlay = true)`，在 `DisposableEffect` 中调用 `dispose()`。
 - 与 Compose 主题深浅色切换：`GSYVideoPlayerView` 是原生 View 层，配色需要单独 `setBottomProgressBarDrawable` 等 API。
 
 

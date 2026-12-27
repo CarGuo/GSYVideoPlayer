@@ -35,16 +35,16 @@ references:
 | 类 / 方法 | 位置 | 作用 |
 |---|---|---|
 | `StandardGSYVideoPlayer(Context)` | [StandardGSYVideoPlayer](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/StandardGSYVideoPlayer.java) | 主用 UI 组件，默认布局在 `R.layout.video_layout_standard` |
-| `setUp(url, cacheWithPlay, title)` | [GSYVideoView#L438-L451](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 最短形式的地址绑定 |
-| `setUp(url, cacheWithPlay, cachePath, title)` | [GSYVideoView#L477-L488](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 支持自定义缓存目录 |
-| `setUp(url, cacheWithPlay, cachePath, headers, title)` | [GSYVideoView#L453-L475](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 附带 HTTP header |
+| `setUp(url, cacheWithPlay, title)` | [GSYVideoView#L735](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L735) | 最短形式的地址绑定 |
+| `setUp(url, cacheWithPlay, cachePath, title)` | [GSYVideoView#L788](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L788) | 支持自定义缓存目录 |
+| `setUp(url, cacheWithPlay, cachePath, headers, title)` | [GSYVideoView#L750](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L750) | 附带 HTTP header |
 | `startPlayLogic()` | `StandardGSYVideoPlayer`（继承自 `GSYVideoControlView`） | 触发 prepare→start 全流程 |
 | `getCurrentPlayer()` | `GSYBaseVideoPlayer` | 获取"当前活跃 player"（可能是全屏克隆体） |
-| `onVideoPause()` / `onVideoResume()` / `onVideoResume(boolean seek)` | [GSYVideoView#L518-L577](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 对应 Activity `onPause / onResume`；直播场景传 `seek=false` |
-| `release()` | [GSYVideoView#L818](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 释放当前 Player 与 Surface |
-| `GSYVideoManager.releaseAllVideos()` | [GSYVideoManager#L99-L104](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java) | 全局收尾（切页面时兜底） |
-| `player.getCurrentPlayer().onHostPause() / onHostResume()` | [GSYVideoView](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java) | 页面级暂停/恢复（推荐，保留用户手动暂停） |
-| `GSYVideoManager.onPause() / onResume()` | [GSYVideoManager#L106-L131](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L106-L131) | 全局暂停/恢复当前监听的 GSY player（旧用法） |
+| `onVideoPause()` / `onVideoResume()` / `onVideoResume(boolean seek)` | [GSYVideoView#L859-L905](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L859-L905) | 对应 Activity `onPause / onResume`；直播场景传 `seek=false` |
+| `release()` | [GSYVideoView#L1243](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L1243) | 释放当前 Player 与 Surface |
+| `GSYVideoManager.releaseAllVideos()` | [GSYVideoManager#L138](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L138) | 全局收尾（切页面时兜底） |
+| `player.getCurrentPlayer().onHostPause() / onHostResume()` | [GSYVideoView#L683-L693](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/video/base/GSYVideoView.java#L683-L693) | 页面级暂停/恢复（推荐，保留用户手动暂停） |
+| `GSYVideoManager.onPause() / onResume()` | [GSYVideoManager#L146-L165](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/GSYVideoManager.java#L146-L165) | 全局暂停/恢复当前监听的 GSY player（旧用法） |
 
 ## 参数表：`setUp(...)`
 

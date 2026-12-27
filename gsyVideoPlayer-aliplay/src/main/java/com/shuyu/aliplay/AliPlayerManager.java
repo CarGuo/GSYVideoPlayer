@@ -11,6 +11,7 @@ import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager;
 import com.shuyu.gsyvideoplayer.player.IPlayerInitSuccessListener;
+import com.shuyu.gsyvideoplayer.player.PlaybackStartGuard;
 
 import java.util.List;
 
@@ -21,13 +22,18 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
  * Created by https://github.com/iuhni on 2022/05/16.
  * @link https://github.com/CarGuo/GSYVideoPlayer/issues/3575
  */
-public class AliPlayerManager extends BasePlayerManager.WithVolume {
+public class AliPlayerManager extends BasePlayerManager.WithVolume implements PlaybackStartGuard {
 
     private Context context;
 
     private AliMediaPlayer mediaPlayer;
 
     private Surface surface;
+
+    @Override
+    public void bindStartPermission(Permission permission) {
+        if (mediaPlayer != null) mediaPlayer.bindStartPermission(permission);
+    }
 
     @Override
     public IMediaPlayer getMediaPlayer() {

@@ -80,6 +80,7 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
     LaunchedEffect(pager, playback) {
         snapshotFlow { pager.targetPage }.collect { controller.anticipate(it) }
     }
+    LaunchedEffect(state.selection) { fast = false }
     LaunchedEffect(playback, state.ended, state.selection, playback.foreground) {
         if (state.ended && options.autoAdvance && playback.foreground && state.requested) {
             snapshotFlow { pager.isScrollInProgress }.first { !it }
@@ -97,20 +98,25 @@ private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (Fe
             beyondViewportPageCount = 1) { page ->
             key(playback) {
                 Box(Modifier.fillMaxSize().pointerInput(page) {
+                    var pressedSelection = -1L
                     detectTapGestures(
                         onTap = { if (page == playback.state.index) playback.togglePlay() },
                         onDoubleTap = { likes[page] = true },
                         onLongPress = {
                             if (page == playback.state.index && playback.state.active) {
+                                pressedSelection = playback.state.selection
                                 fast = true
                                 controller.setSpeed(2f)
                             }
                         },
                         onPress = {
                             try { tryAwaitRelease() } finally {
-                                if (fast) {
-                                    fast = false
-                                    playback.resetSpeed()
+                                if (pressedSelection >= 0L) {
+                                    if (playback.state.selection == pressedSelection) {
+                                        fast = false
+                                        playback.resetSpeed()
+                                    }
+                                    pressedSelection = -1L
                                 }
                             }
                         }

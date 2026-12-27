@@ -14,6 +14,7 @@ import com.shuyu.gsyvideoplayer.cache.ICacheManager;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
 import com.shuyu.gsyvideoplayer.player.BasePlayerManager;
+import com.shuyu.gsyvideoplayer.player.PlaybackStartGuard;
 
 import java.util.List;
 
@@ -24,7 +25,7 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
  * Created by guoshuyu on 2018/1/11.
  */
 
-public class Exo2PlayerManager extends BasePlayerManager.WithVolume {
+public class Exo2PlayerManager extends BasePlayerManager.WithVolume implements PlaybackStartGuard {
 
 
     private IjkExo2MediaPlayer mediaPlayer;
@@ -33,6 +34,11 @@ public class Exo2PlayerManager extends BasePlayerManager.WithVolume {
 
     private PlaceholderSurface dummySurface;
     private Context appContext;
+
+    @Override
+    public void bindStartPermission(Permission permission) {
+        if (mediaPlayer != null) mediaPlayer.bindStartPermission(permission);
+    }
 
 
 

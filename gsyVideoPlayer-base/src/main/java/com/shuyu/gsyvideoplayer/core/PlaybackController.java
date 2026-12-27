@@ -116,11 +116,16 @@ public final class PlaybackController implements AutoCloseable {
     /** One settled selection, not each intermediate scroll position. */
     public void select(int position) {
         checkOpen();
+        if (position < 0 || position >= items.size()) {
+            throw new IndexOutOfBoundsException("Index " + position + " out of bounds for length " + items.size());
+        }
         if (position == index && error == null && !ended) return;
         PlaybackItem item = items.get(position);
         if (index != position) direction = position > index ? 1 : -1;
-        warmSelection = candidate == position && preloaded;
-        // Select first: an explicit cancellation here would throw away the source being taken over.
+        boolean matchCandidate = candidate == position && items.get(candidate) == item;
+        warmSelection = matchCandidate && preloaded;
+        // Select first when promoting: an explicit cancellation here would throw away the source being taken over.
+        if (candidate >= 0 && !matchCandidate) cancelCandidate();
         candidate = -1;
         preloaded = false;
         error = preloadError = null;
@@ -146,10 +151,12 @@ public final class PlaybackController implements AutoCloseable {
         checkOpen();
         if (surface == next) return;
         if (next != null && !next.isValid()) throw new IllegalArgumentException("Invalid surface");
-        if (index >= 0 && next == null) engine.setPlayWhenReady(false);
+        if (index >= 0 && error == null && !ended && next == null) engine.setPlayWhenReady(false);
         surface = next;
+        if (released) return;
         engine.setSurface(next);
-        if (index >= 0 && next != null) engine.setPlayWhenReady(canPlay());
+        if (released || surface != next) return;
+        if (index >= 0 && error == null && !ended && next != null) engine.setPlayWhenReady(canPlay());
         // A short output handoff must not evict the next page's prepared source.
         if (next != null) updateCandidate();
         publish();
@@ -183,7 +190,7 @@ public final class PlaybackController implements AutoCloseable {
     }
 
     private void reconcile() {
-        if (index >= 0 && error == null && !ended) engine.setPlayWhenReady(canPlay());
+        if (index >= 0 && error == null) engine.setPlayWhenReady(canPlay());
         updateCandidate();
         publish();
     }
@@ -254,6 +261,7 @@ public final class PlaybackController implements AutoCloseable {
 
     public void setMuted(boolean value) {
         checkOpen();
+        if (muted == value) return;
         muted = value;
         engine.setMuted(value);
         publish();
@@ -268,7 +276,11 @@ public final class PlaybackController implements AutoCloseable {
     public void seekTo(long positionMs) {
         checkOpen();
         if (positionMs < 0) throw new IllegalArgumentException("Negative position");
-        if (index >= 0 && error == null) engine.seekTo(positionMs);
+        if (index < 0 || error != null) return;
+        boolean wasEnded = ended;
+        ended = false;
+        engine.seekTo(positionMs);
+        if (wasEnded) reconcile();
     }
 
     public long getCurrentPosition() { checkOpen(); return engine.getCurrentPosition(); }
@@ -337,6 +349,7 @@ public final class PlaybackController implements AutoCloseable {
             if (!current(item)) return;
             ended = true;
             buffering = false;
+            engine.setPlayWhenReady(false);
             // Keep the prepared neighbor until auto-advance or a lifecycle cancellation.
             publish();
         }

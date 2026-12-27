@@ -32,8 +32,8 @@ references:
 关键点：**在 `onBindViewHolder` 里给每个 player `setPlayPosition(position)` + `setPlayTag(String)`**，防止滚动复用导致 URL 命中错人。
 
 `GSYVideoOptionBuilder`：
-- `setPlayTag(String)` [#L347](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java)
-- `setPlayPosition(int)` [#L356](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java)
+- `setPlayTag(String)` [#L406](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L406)
+- `setPlayPosition(int)` [#L415](../../gsyVideoPlayer-java/src/main/java/com/shuyu/gsyvideoplayer/builder/GSYVideoOptionBuilder.java#L415)
 
 滚动出屏自动释放：`RecyclerView.OnScrollListener` → 当前 firstVisible / lastVisible 之外的 holder 调 `GSYVideoManager.releaseAllVideos()`。
 
@@ -69,11 +69,11 @@ Demo：[SmallVideoHelper](../../app/src/main/java/com/example/gsyvideoplayer/uti
 
 ## ViewPager2 竖播
 
-- 用 `FragmentStateAdapter`，每个 Fragment 内嵌 `StandardGSYVideoPlayer` 或 `NormalGSYVideoPlayer`；
-- `ViewPager2.registerOnPageChangeCallback` 里 `onPageSelected` → `previousPlayer.onVideoPause(); currentPlayer.startPlayLogic()`；
-- 记得 `setUserInputEnabled` 竖向。
+- 设置竖向方向用 `setOrientation(ViewPager2.ORIENTATION_VERTICAL)`（`setUserInputEnabled` 控制是否允许手势滑动）；
+- 用 `ViewPager2.OnPageChangeCallback` 合并 `onPageSelected`、`onPageScrollStateChanged(SCROLL_STATE_IDLE)` 与 `RecyclerView.OnChildAttachStateChangeListener`，待滚动停稳后在 `playSettledPage()` 中启动最终页，配合 `onHostPause()` / `onHostResume()` 保留用户暂停意图；
+- 离屏回收旧页时通过 `GSYVideoManager.releaseAllVideos()` 释放当前持有者。
 
-Demo：[ViewPager2Activity](../../app/src/main/java/com/example/gsyvideoplayer/ViewPager2Activity.java)（RecyclerView 变体） + Compose 版 [VerticalShortVideoComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt)。
+Demo：[ViewPager2Activity](../../app/src/main/java/com/example/gsyvideoplayer/ViewPager2Activity.java)（RecyclerView 变体） + Compose 版 [VerticalShortVideoComposeActivity](../../app/src/main/java/com/example/gsyvideoplayer/compose/host/VerticalShortVideoComposeActivity.kt)（使用 `PlaybackController` + `Media3FeedBackend`，见 [doc/SHORT_VIDEO.md](../../doc/SHORT_VIDEO.md)）。
 
 ## 常见坑
 

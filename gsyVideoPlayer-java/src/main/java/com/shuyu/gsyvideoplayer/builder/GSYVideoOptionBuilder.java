@@ -48,6 +48,8 @@ public class GSYVideoOptionBuilder implements Cloneable {
     private boolean showPauseCoverSet;
     private boolean releaseWhenLossAudioSet;
     private boolean seekOnStartSet;
+    private boolean cachePathSet;
+    private boolean mapHeadDataSet;
 
     // 兼容在子类中直接配置受保护字段的 Builder。
     boolean hasLooping() {
@@ -72,6 +74,14 @@ public class GSYVideoOptionBuilder implements Cloneable {
 
     boolean hasSeekOnStart() {
         return seekOnStartSet || mSeekOnStart >= 0;
+    }
+
+    boolean hasCachePath() {
+        return cachePathSet || mCachePath != null;
+    }
+
+    boolean hasMapHeadData() {
+        return mapHeadDataSet || mMapHeadData != null;
     }
 
     //退出全屏显示的案件图片
@@ -477,6 +487,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param cachePath
      */
     public GSYVideoOptionBuilder setCachePath(File cachePath) {
+        cachePathSet = true;
         this.mCachePath = cachePath;
         return this;
     }
@@ -487,6 +498,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param mapHeadData
      */
     public GSYVideoOptionBuilder setMapHeadData(Map<String, String> mapHeadData) {
+        mapHeadDataSet = true;
         this.mMapHeadData = mapHeadData;
         return this;
     }

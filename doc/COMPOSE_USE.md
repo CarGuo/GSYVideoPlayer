@@ -459,7 +459,7 @@ gsyVideoPlayer-compose/src/main/java/com/shuyu/gsyvideoplayer/
 |---|---|---|
 | 几乎零成本接入、与 Java demo 一一对应 | ✅ 推荐 | ⚠️ 需要自己写 UI / 状态订阅 |
 | 复用所有 `GSYVideoOptionBuilder` 链式选项（~30+ 项，含字幕、回调、缓存、滤镜） | ✅ 直接 `.build(player)` | ⚠️ 仅常用项有 controller 直挂入口（其余仍可通过 `controller.setUp(builder)` 完整透传，或 `controller.withHost { player -> ... }` 直访 host API） |
-| 内置全屏（`startWindowFullscreen`）、SwitchUtil 无缝切换 | ✅ 完整 | ❌ 需要自己组合（见 D8 SwitchSeamless） |
+| 内置全屏（`startWindowFullscreen`）、SwitchUtil 无缝切换 | ✅ 完整 | ✅ `controller.enterFullscreen(activity)` / `controller.exitFullscreen(activity)`（SwitchUtil 仍建议 Wrapper 或自定义切换） |
 | 列表多 item 各自独立播放（每行一个 player） | ✅ 但每个都是完整 View 树，性能略重 | ✅ 推荐：单 controller + LazyColumn 复用 surface |
 | 多窗口"真并行"（同屏多路同时出声） | ⚠️ 受 GSYVideoManager 互斥 | ✅ D7 多 CustomManager 实例 |
 | Compose 原生订阅 events / state（流式驱动 UI） | ❌ 内部仍是命令式 callback | ✅ 推荐：`controller.events`（SharedFlow） + `controller.snapshot`（Compose `State<GSYPlayerSnapshot>`，`val s by controller.snapshot`） / `controller.stateFlow`（StateFlow） |
@@ -493,6 +493,7 @@ GSYVideoPlayerView(
             .setVideoTitle(title)
             .setIsTouchWiget(true)
             .build(player)
+        player.startPlayLogic()
     },
 )
 ```
@@ -505,7 +506,7 @@ GSYVideoPlayerView(
 
 **Compose（Wrapper）**：保持上方 builder 不变，把这三项打开即可，全屏由内部 `OrientationUtils` 接管；返回键拦截在 `BackHandler { ... }` 内调用 `player.onBackFullscreen()`。
 
-**Compose（Native）**：自绘控件层，监听 `controller.snapshot.value.isPlaying` + 自定义 fullscreenComposable 切换，参考 [ListWithFullscreenActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ListWithFullscreenActivity.kt)。
+**Compose（Native）**：可直接调用 `controller.enterFullscreen(activity)` / `controller.exitFullscreen(activity)`（参考 [DetailNativeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/DetailNativeActivity.kt) 与 [ListWithFullscreenActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/ListWithFullscreenActivity.kt)），由内核接管 `startWindowFullscreen`；如需自定义全屏布局，也可监听 `controller.snapshot` 状态自行组合。
 
 ### 3) 列表内播放
 
