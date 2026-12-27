@@ -1,6 +1,6 @@
 # 双渠道发布配置指南（v16.0.0）
 
-> 2026-12-16 校正：两个渠道共享版本，但由 `PUBLISH_TARGET` 分别选择 publication；同一次 Gradle 调用不会创建两个 publication。实际配置见 [publish.gradle](../gradle/publish.gradle)、[maven-central-publish.gradle](../gradle/maven-central-publish.gradle) 和 [根构建配置](../build.gradle)。
+> 两个渠道共享版本，由 `PUBLISH_TARGET` 分别选择 publication。同一次 Gradle 调用不会创建两个 publication。实际配置见 [publish.gradle](../gradle/publish.gradle)、[maven-central-publish.gradle](../gradle/maven-central-publish.gradle) 和 [根构建配置](../build.gradle)。
 
 | 渠道 | GROUP ID | PUBLISH_TARGET | Publication |
 | --- | --- | --- | --- |
@@ -20,11 +20,11 @@
 
 Maven Central 签名使用 `GPG_PRIVATE_KEY`（base64 ASCII-armored 私钥）和 `GPG_PASSPHRASE` 两个环境变量；凭据配置见 [完整指南](MAVEN_CENTRAL_PUBLISH.md)。检查所有模块版本一致，内部坐标使用对应 group，默认 java/整包没有 jUPnP/Jetty，只有可选 cast 包含这些依赖。
 
-## 开发版验证与签名
+## 发布验证与签名
 
 标签发布与 Central 工作流先调用同一提交的 CI。执行 [tests/verify-release.sh](../tests/verify-release.sh) 只生成本地包和元数据，隔离目录为 build/verification-maven。正式上传仍要单独授权。
 
-开发版的 Demo 本地 Release 默认输出 app-release-unsigned.apk。需要签名时从安全环境注入 GSY_SIGNING_FILE、GSY_STORE_PASSWORD、GSY_KEY_ALIAS、GSY_KEY_PASSWORD。标签构建沿用现有签名文件位置，另外三个值必须在仓库的受控 Secrets 中提供。缺少配置时签名步骤会失败，不能把未签名 APK 当作正式版本。不要将密码、证书或测试私钥写入源码。库的 Maven 签名与 APK 签名分别管理。
+Demo 本地 Release 默认输出 app-release-unsigned.apk。需要签名时从安全环境注入 GSY_SIGNING_FILE、GSY_STORE_PASSWORD、GSY_KEY_ALIAS、GSY_KEY_PASSWORD。标签构建沿用现有签名文件位置，另外三个值必须在仓库的受控 Secrets 中提供。缺少配置时签名步骤会失败，不能把未签名 APK 当作正式版本。不要将密码、证书或测试私钥写入源码。库的 Maven 签名与 APK 签名分别管理。
 
 ## 实际上传任务
 

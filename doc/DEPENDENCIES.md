@@ -22,9 +22,9 @@
 
 新版独立 ABI 模块与 `ex_so` 的格式/协议配置一致，不再按“普通版不支持 MPEG，扩展版才支持”选择。`compose`、`cast`、`aliplay` 仍按需添加；`cast` 要求 API 26，其余核心最低 API 23。编解码配置与构建见 [DECODERS.md](DECODERS.md) 和 [BUILD_SO.md](BUILD_SO.md)。
 
-开发版实测的可选 AliyunPlayer 7.5.0-full 仅在 `arm64-v8a` 和 `armeabi-v7a` 提供播放原生库。在 `x86_64` 应选用其他可用后端。开启 R8 不会补齐缺少的原生库。详见[实际产物检查](DEVELOPMENT.md)。
+本版可选的 AliyunPlayer 7.5.0-full 仅在 `arm64-v8a` 和 `armeabi-v7a` 提供播放原生库。在 `x86_64` 应选用其他可用后端。开启 R8 不会补齐缺少的原生库。详见[实际产物检查](DEVELOPMENT.md)。
 
-从 14.1.0 升级时请统一使用 `16.0.0`，检查应用的 `jniLibs` 是否残留旧库。每个 ABI 的三个 IJK 库按未压缩大小合计，ARM64 增加约 2.57 MiB，ARMv7 增加约 0.09 MiB，x86_64 增加约 1.35 MiB。实际下载增量取决于压缩与 ABI 拆分。详见[哈希清单](IJK_FFMPEG6_NATIVE.md)和[迁移说明](UPDATE_VERSION.md#v1600-2026-12-26)。
+从 14.1.0 升级时请统一使用 `16.0.0`，检查应用的 `jniLibs` 是否残留旧库。每个 ABI 的三个 IJK 库按未压缩大小合计，ARM64 增加约 2.57 MiB，ARMv7 增加约 0.09 MiB，x86_64 增加约 1.35 MiB。实际下载增量取决于压缩与 ABI 拆分。详见[哈希清单](IJK_FFMPEG6_NATIVE.md)和[迁移说明](UPDATE_VERSION.md#v1600-2026-12-27)。
 
 ### 1、mavenCentral 引用(推荐)
 

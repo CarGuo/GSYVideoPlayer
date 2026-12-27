@@ -4,13 +4,13 @@
 
 ### v16.0.0 native playback integration
 
-- Default IJK ABIs are `arm64-v8a` / `armeabi-v7a` / `x86_64`, using FFmpeg n6.1.7 / OpenSSL 3.5.10. The `ex_so` module excludes legacy `armeabi` and `x86` IJK libraries. The aggregate still includes `x86` RTMP through Media3. [Filter the host to the three IJK ABIs](UPDATE_VERSION_EN.md#v1600-2026-12-26).
+- Default IJK ABIs are `arm64-v8a` / `armeabi-v7a` / `x86_64`, using FFmpeg n6.1.7 / OpenSSL 3.5.10. The `ex_so` module excludes legacy `armeabi` and `x86` IJK libraries. The aggregate still includes `x86` RTMP through Media3. [Filter the host to the three IJK ABIs](UPDATE_VERSION_EN.md#v1600-2026-12-27).
 - ARMv7 HTTPS certificate loading is fixed; removing ARMv7 or disabling verification is unnecessary. Explicit `tls_verify` / `ca_file` settings follow nested HLS resources; see the [native manifest and verification scope](IJK_FFMPEG6_NATIVE.md).
 - `soundtouch=1` selects 0.25x–4x software tempo; `soundtouch=0` uses device-dependent platform rates. Handoff drains old audio; invalid/rejected requests must not be reported as applied.
 - RTSP FORMAT `timeout` is in microseconds. PLAYER `rtsp-live-max-buffer-ms` defaults to `0` and accepts only `0` or `500..60000` ms. Recovery at 1x discards old media; it is not an automatic reconnect option.
 - Redirects cover initial OPTIONS/DESCRIBE/SETUP/PLAY, not playback-time REDIRECT or arbitrary cross-port multi-control sessions. Reset/reopen after a terminal error before seek/start/pause.
 - Additional Codec2 selection considers regular platform-reported hardware decoders on API 29+, excluding software codecs such as `c2.android.*`.
-- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-26) and [native fixes for looping, HTTP reads and SoundTouch integer overflow](IJK_FFMPEG6_NATIVE.md).
+- For extensionless HLS playlists, serve `application/vnd.apple.mpegurl`. Keep `find_stream_info=1` for MP4/MOV rotation metadata. See the [16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-27) and [native fixes for looping, HTTP reads and SoundTouch integer overflow](IJK_FFMPEG6_NATIVE.md).
 
 
 #### ijkplayer mode, you may need a complete list of options: [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)

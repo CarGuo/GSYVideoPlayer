@@ -2,9 +2,15 @@
 
 **[Click to see the Chinese version](UPDATE_VERSION.md)**
 
-### v16.0.0 (2026-12-26)
+<a id="v1600-2026-12-26"></a>
 
-The `16.0.0` working tree builds on `v15.0.0` (`9d37a8f8`). Check repository availability before adopting the coordinates and review the migration notes below.
+### v16.0.0 (2026-12-27)
+
+#### Upgrading from v15
+
+1. Align all GSY modules to `16.0.0`. For the Maven Central aggregate, use `implementation("io.github.carguo:gsyvideoplayer:16.0.0")`. For Compose, add `implementation("io.github.carguo:gsyvideoplayer-compose:16.0.0")`. Core modules require API 23. Optional DLNA requires API 26.
+2. The aggregate includes `ex_so`. Modular IJK users should choose either `ex_so` or [individual ABI artifacts](DEPENDENCIES_EN.md). Check for stale copies in `jniLibs`. The 64-bit libraries passed 16 KiB ELF alignment checks. Verify your final APK and other SDKs as well.
+3. Review headers, IJK initialization, Compose startup seeks and custom players below. Exercise authenticated playback, source changes, background transitions and fullscreen in a minified release build.
 
 #### Key refactoring & fixes
 
@@ -32,7 +38,7 @@ The `16.0.0` working tree builds on `v15.0.0` (`9d37a8f8`). Check repository ava
    - A subscription reuses a healthy writer and can replace a failed one once requests drain. Continuations and direct seeks validate the strong ETag and known length. Chunked 206 responses must match the advertised range. An unknown total requires a later response confirming EOF.
    - UI-thread `cachePreview` reads memory. Warm cold entries with `probeCacheAsync`. Cleanup or eviction invalidates old callbacks. Stale hits cannot bypass mobile-data confirmation for direct playback or manifests.
    - Media3 separates playback cache from retained downloads. Run `CacheHelper.inspect` off the UI thread. Export uses one complete copy. Gaps fail offline and trigger a full network read if allowed. MP4 validation checks a video track, sample tables or fragments, and media data before publication.
-   - IJK inspects `content://` descriptors. Files and slices support random access. Pipes use the stream reader with a bounded rewind window. Media3 accepts both `assets://dir/file` and `assets:///dir/file`. For extensionless HLS and DASH, `setOverrideExtension` accepts `m3u8`, `.m3u8`, `mpd` and `.mpd`.
+   - IJK inspects `content://` descriptors. Files and slices support random access. Pipes, including those with a declared length, use the stream reader with a bounded rewind window. Media3 accepts both `assets://dir/file` and `assets:///dir/file`. For extensionless HLS and DASH, `setOverrideExtension` accepts `m3u8`, `.m3u8`, `mpd` and `.mpd`.
    - `ListGSYVideoPlayer` drops its queue after accepting a single source, including lazy setup. Rejected requests preserve the queue. Compose clamps positive `seekRelative` offsets before adding them to avoid wrapping to the beginning.
    - `RawDataSourceProvider` handles both 2-slash and 3-slash `assets://` URIs; `StreamDataSourceProvider` spools into an unlinked disk ring buffer (default 512 MiB).
 4. **Rendering, capture, GIF, subtitles & Compose (R01–R06, U01–U08)**
@@ -41,14 +47,14 @@ The `16.0.0` working tree builds on `v15.0.0` (`9d37a8f8`). Check repository ava
    - `GSYSubtitleController` schedules via media-clock boundary lookup (16ms floor); `GSYSubtitleLoader` supports `assets://` / `file:///android_asset/` and strips custom headers across cross-origin redirects (4 MiB / 100k cue limits).
    - Compose detachment pauses inline playback and retains the host for disposal. The original and fullscreen views share an entry record so normal exit and release during animation restore system bars once and remove the overlay.
 5. **R8 Full Mode, toolchain & dependency isolation (B01–B08)**
-   - Minimal `consumer-rules.pro` bundled in AARs (including `IjkMediaException` and `FFmpegApi` JNI rules, and `-keepclassmembers` for `IPlayerManager` / `ICacheManager` so unused backends can be tree-shaken).
-   - Gradle `9.6.0`, AGP `9.5.3`, Kotlin `2.2.10` and R8 `9.5.29`. `gsyvideoplayer-exo2` brings in `media3-cast` at runtime with Cast Framework 22.1.0. Apps importing Google Cast APIs must declare their own SDK dependency. See [verification](DEVELOPMENT_EN.md).
+   - The base AAR protects IJK JNI entry points including `IjkMediaException` and `FFmpegApi`. The Java AAR keeps constructors used by window transitions and public no-arg constructors used by factories. Keep classes loaded by name in your app. Test a minified build before removing broad legacy `-keep` and `-dontwarn` rules.
+   - This repository uses Gradle `9.6.0`, AGP `9.5.3`, Kotlin `2.2.10` and R8 `9.5.29`. `gsyvideoplayer-exo2` brings in `media3-cast` at runtime with Cast Framework 22.1.0. Apps importing Google Cast APIs must declare their own SDK dependency. See [verification](DEVELOPMENT_EN.md).
 
 #### Breaking changes & migration guide
 
 | Area | Legacy usage (≤ 15.0.0) | 16.0.0 migration |
 |---|---|---|
-| **Headers & accounts** | Global headers or changing headers after setup | Supply headers before each setup, even for the same URL. A rejected plain View setup retains staged headers only for a retry at that URL. Explicit, lazy, Builder and playlist calls own their headers, including an empty set. Compose consumes `setHeaders` once. |
+| **Headers & accounts** | Global headers or changing headers after setup | Writing `ProxyCacheUserAgentHeadersInjector.mMapHeadData` no longer injects headers. Supply headers before each setup, even for the same URL. A rejected plain View setup retains staged headers only for a retry at that URL. Explicit, lazy, Builder and playlist calls own their headers, including an empty set. Compose consumes `setHeaders` once. |
 | **IJK network recovery** | The hook could grant repeated retries. Truncation could trigger a replay. | A terminal read error stops even a looping stream. Use `ijkhttphook:` with stable, range-capable media and a strong ETag. The default callback allows one eligible retry per player. Explicit FFmpeg reconnect options take precedence. Configure a timeout and handle errors. See [recovery checks](../tests/r8-consumer/DEVICE.md). |
 | **IJK initialization** | Casting or checking `instanceof IjkMediaPlayer` directly | The IJK init callback now tracks channel levels through a proxy, so `player instanceof IjkMediaPlayer` (Kotlin `is IjkMediaPlayer`) evaluates to `false`. Change volume through its `player.setVolume` or `IPlayerManager.setVolume`. Use `IPlayerInitSuccessListener.unwrap(player)` for IJK-specific methods, or register `IPlayerInitSuccessListener.withRawPlayer(oldListener)` for existing casts/checks. Direct native volume writes after unwrapping cannot be read back. |
 | **Quality change** | Assuming only the active engine invokes the initializer | A candidate from `tmpInstance` follows changes to its source initializer until it sets its own listener (including null) or takes over. After handoff it keeps that registration. Use the callback argument to identify the engine during preparation. |
@@ -60,10 +66,13 @@ The `16.0.0` working tree builds on `v15.0.0` (`9d37a8f8`). Check repository ava
 | **Mute** | Shared mute for list items | Use `setMuteWhenInline(true)` for lists, `setSessionMuted(true)` after prepare for the current session and `setNeedMute` for a persistent preference |
 | **Custom `IjkExo2MediaPlayer`** | Overriding `prepareAsyncInternal()` | Override `createTrackSelector()` / `bindMediaSource(ExoPlayer)` instead |
 | **Custom `GSYVideoView`** | Overriding `startPrepare()` | Override `prepareSource(GSYVideoViewBridge, Map)` instead |
-| **Custom `GSYVideoBaseManager`** | Calling `playerManager.xxx()` directly | Use `setDisplayOutput(Surface, Object)`, `executePlayerCommand(...)`, and `postSourceEvent(...)`; `HANDLER_PREPARE` `msg.obj` must be a `GSYModel` |
+| **Custom `GSYVideoBaseManager`** | Calling `playerManager.xxx()` directly | Use `setDisplayOutput(Surface, Object)`, `executePlayerCommand(...)`, and `postSourceEvent(...)`. `HANDLER_PREPARE` still requires a `GSYModel` in `msg.obj`. After release, `getPlayer()`, `getCurPlayerManager()` and `getCurCacheManager()` can return `null`. Wait for `releaseMediaPlayer(callback)` to confirm success across threads. |
 | **`ListGSYVideoPlayer` models** | Casting `mUriList.get(pos)` to custom subclass | Override `copyPlaylistItem(GSYVideoModel)` to preserve subclass type/fields |
-| **Media3 export & GIF** | 4-arg `export`; relying on `createGif` to delete inputs | Use 7-arg `Media3CacheExportUtils.export(..., false, callback)` for strict offline export; delete caller-owned input frames after `createGif` |
-| **Compose `setCachePath`** | Triggering reload | Takes effect on the next `setUp()`; call before `setUp()` |
+| **Media3 export & GIF** | Four-argument `export` and automatic frame deletion | The four-argument overload can use the network. For offline-only export call `Media3CacheExportUtils.export(context, url, cacheDir, headers, targetFile, false, callback)`. Clean up temporary input frames after `createGif`. |
+| **Compose options** | Mixing controller setters with Builder calls | Both `setUp(url)` and `setUp(builder)` inherit looping, preload, extension, pause cover and audio focus settings. Explicit Builder values including `false` and `null` replace and clear the corresponding controller defaults. |
+| **Compose startup seek** | Reusing the previous startup position | `setSeekOnStart(ms)` applies once. While queued, preparing or paused after preload it belongs to that request and expires on source change. Before setup or after playback starts it applies to the next setup. Pass `0` to cancel. Use `seekTo` to seek immediately. |
+| **Compose `setCachePath`** | Updating pending options | Set the directory before setup. Subsequent requests reuse it until changed or cleared with `null`. Queued and active requests retain their original paths. |
+| **Aliyun network speed** | Converting `getNetSpeed()` from bits per second | The result is now in B/s. Remove any division by eight. Initial and reset values are zero. |
 | **3-ABI & RTMP** | Omitting `abiFilters` | `gsyvideoplayer-rtmp` keeps `x86` while `ex_so` ships 3 ABIs; set `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` when using the default bundle |
 
 See [Development & Verification](DEVELOPMENT_EN.md) for detailed test coverage and remaining device validation items.

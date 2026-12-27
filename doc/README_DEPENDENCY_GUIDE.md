@@ -1,6 +1,6 @@
 # v16.0.0 依赖接入摘要
 
-默认 IJK 库提供 `arm64-v8a` / `armeabi-v7a` / `x86_64`。旧 `armeabi` / `x86` IJK 库未升级到 FFmpeg 6。整包或单独引入的 RTMP 还包含 `x86`，建议宿主[按实际使用的 IJK 架构配置 ABI 过滤](UPDATE_VERSION.md#v1600-2026-12-26)。完整坐标与组合规则见 [DEPENDENCIES.md](DEPENDENCIES.md)。
+默认 IJK 库提供 `arm64-v8a` / `armeabi-v7a` / `x86_64`。旧 `armeabi` / `x86` IJK 库未升级到 FFmpeg 6。整包或单独引入的 RTMP 还包含 `x86`，建议宿主[按实际使用的 IJK 架构配置 ABI 过滤](UPDATE_VERSION.md#v1600-2026-12-27)。完整坐标与组合规则见 [DEPENDENCIES.md](DEPENDENCIES.md)。
 
 ## 📦 依赖配置 (两种方式)
 

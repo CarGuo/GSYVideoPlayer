@@ -95,22 +95,31 @@ holder.gsyVideoPlayer.setIsTouchWiget(false);
         super.onBackPressed();
     }
 
+    private GSYVideoView currentListPlayer() {
+        GSYVideoManager manager = GSYVideoManager.instance();
+        GSYMediaPlayerListener listener = manager.listener();
+        return ListNormalAdapter.TAG.equals(manager.getPlayTag()) && listener instanceof GSYVideoView
+                ? (GSYVideoView) listener : null;
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
-        GSYVideoManager.onPause();
+        GSYVideoView player = currentListPlayer();
+        if (player != null) player.onHostPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        GSYVideoManager.onResume();
+        GSYVideoView player = currentListPlayer();
+        if (player != null) player.onHostResume();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        GSYVideoManager.releaseAllVideos();
+        if (currentListPlayer() != null) GSYVideoManager.releaseAllVideos();
     }
 ```
 
@@ -422,14 +431,14 @@ public void onBackPressed() {
 
 @Override
 protected void onPause() {
-    detailPlayer.getCurrentPlayer().onVideoPause();
+    detailPlayer.getCurrentPlayer().onHostPause();
     super.onPause();
     isPause = true;
 }
 
 @Override
 protected void onResume() {
-    detailPlayer.getCurrentPlayer().onVideoResume(false);
+    detailPlayer.getCurrentPlayer().onHostResume();
     super.onResume();
     isPause = false;
 }
@@ -437,9 +446,7 @@ protected void onResume() {
 @Override
 protected void onDestroy() {
     super.onDestroy();
-    if (isPlay) {
-        detailPlayer.getCurrentPlayer().release();
-    }
+    detailPlayer.getCurrentPlayer().release();
     if (orientationUtils != null)
         orientationUtils.releaseListener();
 }
@@ -474,25 +481,31 @@ PlayerFactory.setPlayManager(AliPlayerManager.class);//aliplay 内核模式
 ```
 //ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L);//exo缓存大小，需要在 Exo 缓存创建前设置，默认 512 MB
 //CacheFactory.setCacheManager(ExoPlayerCacheManager.class);//exo缓存模式，支持m3u8，只支持exo
-//CacheFactory.setCacheManager(new ProxyCacheManager());//代理缓存模式，支持所有模式，不支持m3u8等
+//CacheFactory.setCacheManager(ProxyCacheManager.class);//代理缓存模式，支持所有模式，不支持m3u8等
 ```
 
 #### 增加 ExoMediaSourceInterceptListener，方便 Exo 模式下使用自定义的 MediaSource。
 
 ```
 ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptListener() {
-           /**
-            * @param dataSource  链接
-            * @param preview     是否带上header，默认有header自动设置为true
-            * @param cacheEnable 是否需要缓存
-            * @param isLooping   是否循环
-            * @param cacheDir    自定义缓存目录
-            * @return 返回不为空时，使用返回的自定义mediaSource
-            */
-            @Override
-            public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping, File cacheDir) {
-                return null;
-            }
+    @Override
+    public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
+                                      boolean isLooping, File cacheDir) {
+        // 返回自定义 MediaSource，返回 null 时使用默认实现。
+        return null;
+    }
+
+    @Override
+    public DataSource.Factory getHttpDataSourceFactory(String userAgent, TransferListener listener,
+            int connectTimeoutMillis, int readTimeoutMillis, Map<String, String> headers,
+            boolean allowCrossProtocolRedirects) {
+        return null;
+    }
+
+    @Override
+    public DataSink.Factory cacheWriteDataSinkFactory(String cachePath, String url) {
+        return null;
+    }
 });
 ```
 
@@ -534,7 +547,7 @@ GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 
 ### v16.0.0 IJK 接入
 
-所有 GSY 模块统一版本，每种 ABI 的三份原生库成套更新。16.0.0 变更见[迁移说明](UPDATE_VERSION.md#v1600-2026-12-26)，无后缀 HLS 播放列表和 MP4 旋转信息的处理见 [v15.0.0 说明](UPDATE_VERSION.md#v1500-2026-12-16)。
+所有 GSY 模块统一版本，每种 ABI 的三份原生库成套更新。16.0.0 变更见[迁移说明](UPDATE_VERSION.md#v1600-2026-12-27)，无后缀 HLS 播放列表和 MP4 旋转信息的处理见 [v15.0.0 说明](UPDATE_VERSION.md#v1500-2026-12-16)。
 
 ### v14.0.0 接入更新
 

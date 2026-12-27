@@ -2,9 +2,9 @@
 
 ## 一、直接执行
 
-[接入依赖](DEPENDENCIES.md) · [Java 使用](USE.md) · [Compose 使用](COMPOSE_USE.md) · [源码构建与 R8](R8_ANALYZER_REPORT.md) · [开发版验证](DEVELOPMENT.md)
+[接入依赖](DEPENDENCIES.md) · [Java 使用](USE.md) · [Compose 使用](COMPOSE_USE.md) · [源码构建与 R8](R8_ANALYZER_REPORT.md) · [版本验证](DEVELOPMENT.md)
 
-Maven 示例采用工作树目标版本 16.0.0。源码依赖和隔离的本地 Maven 产物分别验证，外部可用性以实际仓库为准。发布历史见[更新记录](UPDATE_VERSION.md)，两条发布通道的操作见[发布说明](DUAL_CHANNEL_PUBLISH.md)。不要把工作树中的能力当作已发布接口。
+Maven 示例使用 `16.0.0`。从 v15 升级请先看[迁移指南](UPDATE_VERSION.md#v1600-2026-12-27)。发布历史见[更新记录](UPDATE_VERSION.md)，两条发布通道的操作见[发布说明](DUAL_CHANNEL_PUBLISH.md)。
 
 | 层级 | 入口与责任 | 扩展约束 |
 |---|---|---|
@@ -20,4 +20,4 @@ Maven 示例采用工作树目标版本 16.0.0。源码依赖和隔离的本地 
 
 ## 二、深度交互
 
-[架构评审](review-v15/README.md)、[问题清单](review-v15/FINDINGS.md)和[基线验证](review-v15/VALIDATION.md)固定在 9d37a8f。它们保存复现输入和改造依据。当前进展以[开发版记录](DEVELOPMENT.md)为准。验证应同时覆盖新旧自定义类、不同后端、全屏交接、弱网、资源回收和实际缩减后的应用。主机测试不覆盖真机声音和像素。
+[架构评审](review-v15/README.md)、[问题清单](review-v15/FINDINGS.md)和[基线验证](review-v15/VALIDATION.md)固定在 9d37a8f。它们保存复现输入和改造依据。当前进展以[验证记录](DEVELOPMENT.md)为准。验证应同时覆盖新旧自定义类、不同后端、全屏交接、弱网、资源回收和实际缩减后的应用。主机测试不覆盖真机声音和像素。

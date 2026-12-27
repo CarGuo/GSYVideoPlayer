@@ -71,7 +71,7 @@
 
 #### [--- 近期播放能力说明 --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/RECENT_FEATURES.md)。
 
-**v16.0.0** 引入播放会话、请求级缓存隔离和 Compose 输出移交，AAR 内置 R8 规则。升级前请核对 [IJK 初始化回调、请求头和 Google Cast 的迁移方式](doc/UPDATE_VERSION.md#v1600-2026-12-26)及[原生库清单](doc/IJK_FFMPEG6_NATIVE.md)。
+**v16.0.0** 引入播放会话、请求级缓存隔离和 Compose 输出移交，AAR 内置 R8 规则。升级前请核对 [IJK 初始化回调、请求头和 Google Cast 的迁移方式](doc/UPDATE_VERSION.md#v1600-2026-12-27)及[原生库清单](doc/IJK_FFMPEG6_NATIVE.md)。
 
 ### v16.0.0 的 ABI 与依赖选择
 
@@ -165,11 +165,11 @@ implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
 
 `gsyvideoplayer-compose` 模块从 v13.1.0 开始随主版本发布。你可以像其它模块一样从 Maven Central / GitHub Packages 引用，也可以在本仓库内开发时继续使用 `implementation project(":gsyVideoPlayer-compose")` 直接引用源码模块。
 >
-> [源码构建与 R8](doc/R8_ANALYZER_REPORT.md) · [开发版变更与验证](doc/DEVELOPMENT.md)
+> [源码构建与 R8](doc/R8_ANALYZER_REPORT.md) · [版本变更与验证](doc/DEVELOPMENT.md)
 
 新增 `gsyvideoplayer-compose` 模块，在保留全部内核与 UI 能力的前提下，提供 Compose 接入：
 
-- **Wrapper 模式**：一行 `GSYVideoPlayerView { ... }` 把 `StandardGSYVideoPlayer` 直接嵌入 Compose 屏，自动桥接 Lifecycle 与 release；新增可选 `setUpKey: Any?` 参数，仅当数据标识变化时才重跑 `setUp`（幂等）。
+- **Wrapper 模式**：一行 `GSYVideoPlayerView(setUp = { builder.build(it) })` 把 `StandardGSYVideoPlayer` 直接嵌入 Compose 屏，自动桥接 Lifecycle 与 release；新增可选 `setUpKey: Any?` 参数，仅当数据标识变化时才重跑 `setUp`（幂等）。
 - **Native 模式**：`GSYComposeHostPlayer + GSYPlayerController` 暴露 `GSYPlayerSnapshot` 状态流，**外加** `events: SharedFlow<GSYPlayerEvent>` 一次性边沿事件（`Prepared` / `AutoComplete` / `Error`）。控制层可完全用 Compose 自绘，画面与多内核仍走原 GSY 渲染管线。旧的 `setOnError / setOnComplete / setOnPrepared` 仍可用，但已 `@Deprecated`，推荐迁移到 Flow。
 
 ```groovy
@@ -359,23 +359,16 @@ CacheFactory.setCacheManager(ProxyCacheManager.class);
 
 
 
-//切换渲染模式
-GSYVideoType.setShowType(GSYVideoType.SCREEN_MATCH_FULL);
-//默认显示比例
-GSYVideoType.SCREEN_TYPE_DEFAULT = 0;
-//16:9
-GSYVideoType.SCREEN_TYPE_16_9 = 1;
-//4:3
-GSYVideoType.SCREEN_TYPE_4_3 = 2;
-//全屏裁减显示，为了显示正常 CoverImageView 建议使用FrameLayout作为父布局
-GSYVideoType.SCREEN_TYPE_FULL = 4;
-//全屏拉伸显示，使用这个属性时，surface_container建议使用FrameLayout
-GSYVideoType.SCREEN_MATCH_FULL = -4;
-/***
- * SCREEN_TYPE_CUSTOM 下自定义显示比例
- * @param screenScaleRatio  高宽比，如 16：9
- */
-public static void setScreenScaleRatio(float screenScaleRatio)
+// 显示比例任选一种。全屏裁剪或拉伸时，建议用 FrameLayout 作为 surface_container。
+GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_DEFAULT);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_16_9);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_4_3);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_FULL);  // 裁剪
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_MATCH_FULL); // 拉伸
+
+// 自定义比例时同时设置宽高比和显示模式。
+// GSYVideoType.setScreenScaleRatio(16f / 9f);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_CUSTOM);
 
 
 //切换绘制模式
@@ -391,8 +384,21 @@ IjkPlayerManager.setLogLevel(IjkMediaPlayer.IJK_LOG_SILENT);
 //exoplayer自定义MediaSource
 ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptListener() {
     @Override
-    public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping, File cacheDir) {
-        //可自定义MediaSource
+    public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
+                                      boolean isLooping, File cacheDir) {
+        // 返回自定义 MediaSource，返回 null 时使用默认实现。
+        return null;
+    }
+
+    @Override
+    public DataSource.Factory getHttpDataSourceFactory(String userAgent, TransferListener listener,
+            int connectTimeoutMillis, int readTimeoutMillis, Map<String, String> headers,
+            boolean allowCrossProtocolRedirects) {
+        return null;
+    }
+
+    @Override
+    public DataSink.Factory cacheWriteDataSinkFactory(String cachePath, String url) {
         return null;
     }
 });
@@ -482,8 +488,10 @@ WEBVTT
 
 ## 五、近期版本
 
-### v16.0.0 (2026-12-26)
+### v16.0.0 (2026-12-27)
 
+- Compose 的 `setSeekOnStart` 只对一次起播生效。Builder 显式指定的参数覆盖控制器的对应设置，未指定的参数沿用控制器设置。
+- 阿里云播放器的 `getNetSpeed()` 统一返回每秒字节数（B/s）。IJK 修复了读取已声明长度的 `content://` 管道时因无法定位而失败的问题。
 - 成套更新 [IJK 三个原生库](doc/IJK_FFMPEG6_NATIVE.md)。沿用 FFmpeg n6.1.7 与 OpenSSL 3.5.10，修复循环等待过长、HTTP 断流误重播与 SoundTouch 整数溢出。
 - 完成基于 `v15.0.0` 的会话级重构（`PlaybackSession`、`PlaybackSnapshot`、`setPlaybackFactories`、自定义 Looper `-193` 释放回执、相对音量与焦点衰减策略）。
 - 隔离代理/播放/下载缓存目录（`gsy-proxy-v2`、`exo-v2`、`gsy-download-v2`），强化 ETag/Range/分块校验、严格离线 MP4 导出验证与 64 MiB GIF 暂存预算回滚。

@@ -1,6 +1,6 @@
 # Maven Central 发布快速开始
 
-> v16.0.0 / 2026-12-16：使用当前双渠道目标配置；准确任务和实际工作流见 [DUAL_CHANNEL_PUBLISH.md](DUAL_CHANNEL_PUBLISH.md)。
+> v16.0.0 使用双渠道发布配置。各渠道的任务和工作流见[双渠道发布说明](DUAL_CHANNEL_PUBLISH.md)。
 
 ## 1. 配置凭据与签名
 

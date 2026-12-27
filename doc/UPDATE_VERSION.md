@@ -2,9 +2,15 @@
 
 **[Click to see the English version](UPDATE_VERSION_EN.md)**
 
-### v16.0.0 (2026-12-26)
+<a id="v1600-2026-12-26"></a>
 
-本次工作树基于 `v15.0.0`（`9d37a8f8`）重构播放会话、缓存、渲染、Compose 与 R8 消费者规则。版本号为 `16.0.0`，发布状态请以实际仓库为准。升级前请核对下方迁移表。
+### v16.0.0 (2026-12-27)
+
+#### 从 v15 升级
+
+1. 把所有 GSY 模块统一到 `16.0.0`。Maven Central 整包使用 `implementation("io.github.carguo:gsyvideoplayer:16.0.0")`。使用 Compose 时再加 `implementation("io.github.carguo:gsyvideoplayer-compose:16.0.0")`。核心最低 API 23，可选 DLNA 模块最低 API 26。
+2. 整包已含 `ex_so`。分模块接入 IJK 时，在 `ex_so` 和[独立 ABI 包](DEPENDENCIES.md)中选一种，同时检查应用的 `jniLibs`，避免旧库覆盖新版。64 位原生库已核对 16 KiB ELF 对齐，还需检查宿主最终 APK 及其他 SDK 的原生库。
+3. 按下表核对请求头、IJK 初始化回调、Compose 起播定位和自定义播放器。用开启 R8 的正式构建回归切源、前后台、全屏和带鉴权的播放。
 
 #### 核心重构与修复
 
@@ -32,7 +38,7 @@
    - 代理订阅复用健康写入器，失败后在途请求排空，下一次请求可重建。续片和直跳都检查强 ETag 与已知总长。分块 206 核对实际片长，未知总长需后续响应确认结尾。
    - 主线程 `cachePreview` 查询内存，冷目录先返回未命中。可使用 `probeCacheAsync` 预热。清理、淘汰和旧回调共享失效规则。关闭缓存或播放分片清单时不因旧命中跳过移动网络提示。
    - Media3 区分播放缓存和保留下载。`CacheHelper.inspect` 在后台检查可读性。导出选取单个完整副本。缺块时严格离线导出失败，允许联网时从头回源，流量可能增加。独立 MP4 发布前检查视频轨、样本表或分片和媒体数据，不接受纯填充盒。
-   - IJK 按 `content://` 描述符的实际定位能力选择读取方式。普通文件和文件片段可前后定位，管道使用带回读窗口的流读取器。Media3 支持 `assets://目录/文件` 与三斜杠路径。无后缀 HLS 或 DASH 可用 `setOverrideExtension`，例如 `m3u8`、`.m3u8`、`mpd` 或 `.mpd`。
+   - IJK 按 `content://` 描述符的实际定位能力选择读取方式。普通文件和文件片段可前后定位，即使管道声明了长度，也按流读取并限制回读范围。Media3 支持 `assets://目录/文件` 与三斜杠路径。无后缀 HLS 或 DASH 可用 `setOverrideExtension`，例如 `m3u8`、`.m3u8`、`mpd` 或 `.mpd`。
    - `ListGSYVideoPlayer` 接受单源或延迟单源后解除旧队列。设置失败时保留原队列。Compose 的 `seekRelative` 对超大正偏移做加法前限幅，避免前进变成跳到开头。
    - `RawDataSourceProvider` 支持两斜杠与三斜杠 `assets://`；`StreamDataSourceProvider` 使用无名临时磁盘环形缓冲（默认 512 MiB）。
 4. **渲染、截图、GIF、字幕与 Compose（R01–R06、U01–U08）**
@@ -41,14 +47,14 @@
    - `GSYSubtitleController` 使用区间索引与媒体时钟边界调度（最小间隔 16ms）；`GSYSubtitleLoader` 支持 `assets://`、`file:///android_asset/` 及安全重定向剥离跨域头，限制 4 MiB / 100k 条。
    - Compose 解绑暂停内联播放，永久销毁时释放保留的 Host。全屏窗口和原页面共享入场状态，正常退出和动画中释放只恢复一次系统栏并移除遮罩。
 5. **R8 Full Mode、工具链与依赖隔离（B01–B08）**
-   - 内置各模块最小 `consumer-rules.pro`（含补齐 `IjkMediaException` 与 `FFmpegApi` JNI 规则，将 `IPlayerManager`/`ICacheManager` 改为 `-keepclassmembers` 支持摇树裁剪）。
-   - Gradle `9.6.0`、AGP `9.5.3`、Kotlin `2.2.10`、R8 `9.5.29`。`gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。[宿主编译矩阵](COMPOSE_USE.md#宿主编译矩阵)覆盖三种接入方式。
+   - 基础库内置 IJK 的 JNI 规则，覆盖 `IjkMediaException` 和 `FFmpegApi`。Java 库保留窗口切换所需的播放器构造方法及工厂调用的公开无参构造方法。宿主通过类名反射加载的类型仍需自行保留。先验证压缩包，再清理旧版大范围 `-keep` 和 `-dontwarn`。
+   - 本仓库使用 Gradle `9.6.0`、AGP `9.5.3`、Kotlin `2.2.10`、R8 `9.5.29`。`gsyvideoplayer-exo2` 仅在运行时引入 `media3-cast`，保留原版 Cast Framework 22.1.0。直接调用 Google Cast API 的宿主要显式声明对应 SDK。[宿主编译矩阵](COMPOSE_USE.md#宿主编译矩阵)覆盖三种接入方式。
 
 #### Breaking Changes 与迁移指南
 
 | 场景 | 旧用法（≤ 15.0.0） | 16.0.0 迁移方式 |
 |---|---|---|
-| **请求头与账号隔离** | 设置全局头或切源后再设置 | 每次配置地址前给出本次请求头，即使 URL 相同。普通 `setUp` 可用 View 的 `setMapHeadData` 预置，拒绝时仅同址重试沿用。显式重载、Lazy、Builder、列表均使用本次传入的头，传空表示无头。Compose 的 `setHeaders` 只交给下一次 `setUp`。 |
+| **请求头与账号隔离** | 设置全局头或切源后再设置 | 写入 `ProxyCacheUserAgentHeadersInjector.mMapHeadData` 不再注入请求头。每次配置地址前给出本次请求头，即使 URL 相同。普通 `setUp` 可用 View 的 `setMapHeadData` 预置，拒绝时仅同址重试沿用。显式重载、Lazy、Builder、列表均使用本次传入的头，传空表示无头。Compose 的 `setHeaders` 只交给下一次 `setUp`。 |
 | **IJK 断流** | 重试回调可能反复放行，断流可能触发重播 | 终止读取错误在循环模式下也会报错。对支持 Range、返回强 ETag 的稳定资源可显式使用 `ijkhttphook:`。默认回调在每个播放器内最多批准一次符合条件的重连，已有 FFmpeg 重连策略优先。宿主仍需配置超时并处理失败。详见[弱网测试](../tests/r8-consumer/DEVICE.md)。 |
 | **IJK 初始化** | 直接强转或 `instanceof IjkMediaPlayer` | IJK 初始化回调通过代理记录左右声道，`player instanceof IjkMediaPlayer`（Kotlin `is IjkMediaPlayer`）会返回 `false`。用回调参数的 `setVolume` 或 `IPlayerManager.setVolume` 调整音量。调用 IJK 专用方法前先用 `IPlayerInitSuccessListener.unwrap(player)` 获取原对象。旧代码可在注册时传入 `IPlayerInitSuccessListener.withRawPlayer(oldListener)`。解包后直接改原生音量无法读回。 |
 | **清晰度切换** | 依赖原管理器上的初始化回调 | `tmpInstance` 创建的候选在接管前跟随原管理器的回调变更。候选显式设置回调或传入 null 后独立管理。接管后保留当时的注册。初始化逻辑可能在候选准备时执行，请按传入的播放器区分实例。 |
@@ -60,10 +66,13 @@
 | **静音** | 列表修改全局静音 | `setMuteWhenInline(true)` 用于列表。`setSessionMuted(true)` 在 prepare 后用于当前会话。`setNeedMute` 是跨会话偏好 |
 | **自定义 `IjkExo2MediaPlayer`** | 重写 `prepareAsyncInternal()` | 改重写 `createTrackSelector()` / `bindMediaSource(ExoPlayer)`，否则会破坏释放取消与预静音 |
 | **自定义 `GSYVideoView`** | 重写 `startPrepare()` | 改重写 `prepareSource(GSYVideoViewBridge, Map)`，保留绑定/焦点/预加载抑制 |
-| **自定义 `GSYVideoBaseManager`** | 直接调用 `playerManager.xxx()` | 显示绑定用 `setDisplayOutput(Surface, Object)`，无返回命令用 `executePlayerCommand(...)`，源事件用 `postSourceEvent(...)`，`HANDLER_PREPARE` 的 `msg.obj` 必须为 `GSYModel` |
+| **自定义 `GSYVideoBaseManager`** | 直接调用 `playerManager.xxx()` | 显示绑定用 `setDisplayOutput(Surface, Object)`，无返回命令用 `executePlayerCommand(...)`，源事件用 `postSourceEvent(...)`，`HANDLER_PREPARE` 的 `msg.obj` 仍需为 `GSYModel`。释放后 `getPlayer()`、`getCurPlayerManager()` 和 `getCurCacheManager()` 可返回 `null`。跨线程释放需等待 `releaseMediaPlayer(callback)` 确认成功。 |
 | **`ListGSYVideoPlayer` 自定义实体** | 传入 `List<CustomModel>` 后强转 | 重写 `copyPlaylistItem(GSYVideoModel)` 保留子类类型与字段 |
-| **Media3 导出与 GIF** | 4 参 `export`；依赖 `createGif` 删源图 | 严格离线导出改用 7 参 `Media3CacheExportUtils.export(..., false, callback)`；`createGif` 后需由调用方自行删除临时帧文件 |
-| **Compose `setCachePath`** | 运行中触发重开 | 仅在下一次 `setUp()` 生效；请在 `setUp()` 前调用 `controller.setCachePath(dir)` |
+| **Media3 导出与 GIF** | 4 参 `export`，依赖 `createGif` 删源图 | 4 参导出仍可能联网。严格离线请用 `Media3CacheExportUtils.export(context, url, cacheDir, headers, targetFile, false, callback)`。使用 `createGif` 后自行清理临时帧文件。 |
+| **Compose 配置** | 混用控制器 setter 和 Builder | `setUp(url)` 和 `setUp(builder)` 沿用控制器的循环、预加载、扩展名、暂停封面和失焦策略。Builder 明确设置的字段覆盖并清除对应旧设置，包括显式的 `false` 和 `null`。 |
+| **Compose 起播定位** | 复用上一次的起播进度 | `setSeekOnStart(ms)` 仅生效一次。排队、准备或预加载暂停时归当前请求，换源即失效。尚未配置媒体或已起播时归下一次 `setUp`。传 `0` 取消。播放中立即跳转用 `seekTo`。 |
+| **Compose `setCachePath`** | 更新待用配置 | 在 `setUp` 前设置目录，后续请求沿用，直到更改或传 `null` 清空。已排队或正在播放的请求不变。 |
+| **阿里云网速** | 将 `getNetSpeed()` 按 bit/s 换算 | 已统一返回 B/s，请移除自行除以 8 的逻辑。初始值和重置值为 0。 |
 | **3-ABI 与 RTMP** | 未设 `abiFilters` | 聚合包含 `x86` 的 `librtmp-jni.so` 而 `ex_so` 仅含 3 ABI，建议宿主显式配置 `ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }` |
 
 详细验证矩阵与遗留边界见[开发与验证记录](DEVELOPMENT.md)。

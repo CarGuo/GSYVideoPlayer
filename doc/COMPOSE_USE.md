@@ -10,7 +10,7 @@
 
 | 模式 | 适用场景 | 使用入口 |
 |---|---|---|
-| **Wrapper（AndroidView 包装）** | 已用 GSY，想快速塞进 Compose 屏；保留全屏、手势、缓存、字幕、滤镜等全部能力 | `GSYVideoPlayerView { ... }` |
+| **Wrapper（AndroidView 包装）** | 已用 GSY，想快速塞进 Compose 屏；保留全屏、手势、缓存、字幕、滤镜等全部能力 | `GSYVideoPlayerView(setUp = { builder.build(it) })` |
 | **Native（Compose 原生控件层）** | 想完全用 Compose 重绘控制 UI，但仍复用 GSY 多内核与渲染管线 | `GSYComposePlayer + GSYPlayerController` |
 
 模块基于 [gsyVideoPlayer-java](../gsyVideoPlayer-java)，复用已有多内核和渲染层。v14.0.0 同步传统 View 与 Compose 的缓冲和显示比例 API；IJK 使用方还需选择 `ex_so` 或独立 ABI 原生模块，详见 [DEPENDENCIES.md](DEPENDENCIES.md)。
@@ -156,14 +156,15 @@ Box(modifier = Modifier.fillMaxSize()) {
 `GSYPlayerController`：
 
 ```kotlin
-controller.setUp(builder: GSYVideoOptionBuilder)
+// 两种配置方式任选其一
+// controller.setUp(GSYVideoOptionBuilder().setUrl(url))
 controller.setUp(url, cacheWithPlay = false, title = "")
 
 controller.play()
 controller.togglePlayPause()
 controller.pause()
 controller.resume()
-controller.seekTo(positionMs: Long)
+controller.seekTo(5_000L)
 controller.setSpeed(1.5f, soundTouch = true)
 controller.release()
 
@@ -179,8 +180,17 @@ controller.setUserVideoAllCallBack(object : GSYSampleCallBack() {
 
 // 逃生口：直接拿底层 StandardGSYVideoPlayer 调用尚未封装的方法（必须主线程，解绑或永久关闭后无效）
 controller.withHost { player ->
-    player.setSubTitle("https://example.com/sub.srt")        // 字幕
-    player.setMirrorRotation(true)                            // 镜像
+    player.setSubtitleSource(GSYSubtitleSource.Builder("https://example.com/sub.srt").build())
+    player.setSubtitleEnabled(true)
+    // 默认 TextureView 完成布局后，沿画面中心做水平镜像
+    player.renderProxy?.let { render ->
+        if (render.width > 0) {
+            render.setTransform(android.graphics.Matrix().apply {
+                setScale(-1f, 1f, render.width / 2f, 0f)
+            })
+            render.invalidate()
+        }
+    }
     player.taskShotPic { bmp -> /* 截图回调 */ }              // 快照
 }
 
@@ -220,6 +230,7 @@ LaunchedEffect(controller) {
             is GSYPlayerEvent.Error         -> Log.e("Demo", "播错 what=${event.what} extra=${event.extra}")
             GSYPlayerEvent.EnterFull        -> fullscreen = true   // 由内核接管全屏后回调
             GSYPlayerEvent.QuitFull         -> fullscreen = false
+            else -> Unit
         }
     }
 }
@@ -507,28 +518,30 @@ LaunchedEffect(listState, playingIndex) {
 
 ### 4) 字幕 / 回调 / 自定义封面
 
-**Java**：`builder.setSubTitle(srt).setVideoAllCallBack(new GSYSampleCallBack(){ ... })`。
+**Java**：通过 `builder.setVideoAllCallBack(callback).build(player)` 配置回调，再调用 `player.setSubtitleSource(new GSYSubtitleSource.Builder(srtUrl).build())`。详见[字幕用法](SUBTITLE_CN.md)。
 
 **Compose（Wrapper）**：直接复用同一份 builder。
 
 ```kotlin
-.setVideoAllCallBack(object : GSYSampleCallBack() {
+builder.setVideoAllCallBack(object : GSYSampleCallBack() {
     override fun onPrepared(url: String?, vararg objects: Any?) {
         super.onPrepared(url, *objects)
         // ... 上报埋点 / 更新 UI state
     }
-})
+}).build(player)
+player.setSubtitleSource(GSYSubtitleSource.Builder(srtUrl).build())
+player.setSubtitleEnabled(true)
 ```
 
-**Compose（Native）**：把 callback 替换为 `controller.events`（hot SharedFlow） / `controller.stateFlow`（StateFlow） / `controller.snapshot`（Compose `State<GSYPlayerSnapshot>`），用 `LaunchedEffect { controller.events.collect { ... } }` 即可订阅，**完全不依赖 callback 接口**。
+**Compose（Native）**：把 callback 替换为 `controller.events`（hot SharedFlow） / `controller.stateFlow`（StateFlow） / `controller.snapshot`（Compose `State<GSYPlayerSnapshot>`），用 `LaunchedEffect(controller) { controller.events.collect { ... } }` 即可订阅，**完全不依赖 callback 接口**。
 
 ### 5) 切源（同 player 切流 / 接力）
 
 | 场景 | 路径 | 说明 |
 |---|---|---|
-| 暴力切源（允许一次黑屏 + 重新 prepare） | `controller.setUp(newUrl, ...)` | [SwitchUrlActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchUrlActivity.kt) |
+| 暴力切源（允许一次黑屏 + 重新 prepare） | `controller.setUp(newUrl, autoPlay = true)` | [SwitchUrlActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchUrlActivity.kt) |
 | 同一媒体在列表和详情间换位 | 保留同一 controller，替换 Surface 时移交播放会话、暂停状态和输出。新 Surface 首次出图的耗时取决于设备和内核。 | [SwitchSeamlessComposeActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/SwitchSeamlessComposeActivity.kt) |
-| 列表自动接力下一段 | `controller.events.collect { if (it is AutoComplete) controller.setUp(next) }` | [AutoPlayListActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/AutoPlayListActivity.kt) （顶部 KDoc 注释了 surface 接管取舍） |
+| 列表自动接力下一段 | `controller.events.collect { if (it is GSYPlayerEvent.AutoComplete) controller.setUp(nextUrl, autoPlay = true) }` | [AutoPlayListActivity.kt](../app/src/main/java/com/example/gsyvideoplayer/compose/host/AutoPlayListActivity.kt) （顶部 KDoc 注释了 surface 接管取舍） |
 
 换位时将控制器和发起播放的 `LaunchedEffect` 留在稳定的父组件中。用媒体身份作为切源条件，仅在子组件内读取当前展示位置。即使 `AnimatedVisibility` 的进出动画有重叠，也只让一处创建 `GSYPlayerSurface`。将列表滚动状态保存在动画外，返回时原视频才能继续显示。暂停后继续原进度用 `resume()`。主动调用 `play()` 会发起播放准备。
 
@@ -546,6 +559,8 @@ LaunchedEffect(listState, playingIndex) {
 - `GSYPlayerSnapshot` 包含 `state`、`isPlaying`、`currentPosition`、`duration`、`bufferPercent`、`videoWidth`、`videoHeight`、`videoSarNum`、`videoSarDen`、`netSpeed`、`netSpeedText`、`isCacheReady`、`speed`、`isLocked`、`errorWhat`、`errorExtra`。
 - `detachHost()` 仅卸载回调并暂停内联播放，保留 `host` 供 `dispose()` 统一释放；全屏/小窗态销毁会同步释放克隆窗口并移除黑底遮罩。
 - 在每次 `setUp` 前设置 `controller.setHeaders(headers)`，只供下一次配置使用。延迟期间再次切源只保留最后一次，`release()` 取消待执行请求。重用 Builder 时可变的业务扩展字段需由子类在 `snapshotForPlayback()` 中自行复制。
+- `setUp(url)` 和 `setUp(builder)` 都保留控制器设置的循环、预加载、扩展名、暂停封面和音频失焦策略。Builder 明确设置的字段会覆盖对应的旧值，显式传入 `false` 或 `null` 也生效。无后缀的 HLS、DASH 地址可先调用 `controller.setOverrideExtension("m3u8")` 或 `controller.setOverrideExtension("mpd")`。
+- `controller.setSeekOnStart(positionMs)` 只作用于一次起播。当前请求排队、准备或预加载暂停时，位置属于该请求，切源后失效。尚未配置媒体或已经起播时，位置留给下一次 `setUp`。传入 `0` 可取消起播定位。播放中立即跳转请用 `seekTo`。
 - 后台待播带有原请求身份。通过 `withHost` 直接释放、重置或换源会取消原待播。切换宿主时仅由当前输出持有播放回调。
 
 ## 宿主编译矩阵

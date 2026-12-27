@@ -92,22 +92,31 @@ holder.gsyVideoPlayer.setIsTouchWiget(false);
         super.onBackPressed();
     }
 
+    private GSYVideoView currentListPlayer() {
+        GSYVideoManager manager = GSYVideoManager.instance();
+        GSYMediaPlayerListener listener = manager.listener();
+        return ListNormalAdapter.TAG.equals(manager.getPlayTag()) && listener instanceof GSYVideoView
+                ? (GSYVideoView) listener : null;
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
-        GSYVideoManager.onPause();
+        GSYVideoView player = currentListPlayer();
+        if (player != null) player.onHostPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        GSYVideoManager.onResume();
+        GSYVideoView player = currentListPlayer();
+        if (player != null) player.onHostResume();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        GSYVideoManager.releaseAllVideos();
+        if (currentListPlayer() != null) GSYVideoManager.releaseAllVideos();
     }
 ```
 
@@ -400,14 +409,14 @@ public void onBackPressed() {
 
 @Override
 protected void onPause() {
-    detailPlayer.getCurrentPlayer().onVideoPause();
+    detailPlayer.getCurrentPlayer().onHostPause();
     super.onPause();
     isPause = true;
 }
 
 @Override
 protected void onResume() {
-    detailPlayer.getCurrentPlayer().onVideoResume(false);
+    detailPlayer.getCurrentPlayer().onHostResume();
     super.onResume();
     isPause = false;
 }
@@ -415,9 +424,7 @@ protected void onResume() {
 @Override
 protected void onDestroy() {
     super.onDestroy();
-    if (isPlay) {
-        detailPlayer.getCurrentPlayer().release();
-    }
+    detailPlayer.getCurrentPlayer().release();
     if (orientationUtils != null)
         orientationUtils.releaseListener();
 }
@@ -448,24 +455,30 @@ PlayerFactory.setPlayManager(AliPlayerManager.class); // aliplay core mode
 ```java
 //ExoSourceManager.setCacheMaxSize(1024L * 1024L * 1024L); // exo cache size, set before Exo cache is created, default is 512 MB
 //CacheFactory.setCacheManager(ExoPlayerCacheManager.class); // exo cache mode, supports m3u8, only for exo
-//CacheFactory.setCacheManager(new ProxyCacheManager()); // proxy cache mode, supports all modes, does not support m3u8, etc.
+//CacheFactory.setCacheManager(ProxyCacheManager.class); // proxy cache mode, supports all modes, does not support m3u8, etc.
 ```
 
 #### Added `ExoMediaSourceInterceptListener` to facilitate the use of custom `MediaSource` in Exo mode.
 ```java
 ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptListener() {
-           /**
-            * @param dataSource  URL
-            * @param preview     Whether to include headers, defaults to true if headers are present
-            * @param cacheEnable Whether caching is needed
-            * @param isLooping   Whether to loop
-            * @param cacheDir    Custom cache directory
-            * @return If not null, the returned custom mediaSource will be used
-            */
-            @Override
-            public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping, File cacheDir) {
-                return null;
-            }
+    @Override
+    public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
+                                      boolean isLooping, File cacheDir) {
+        // Return a custom MediaSource or null to use the default.
+        return null;
+    }
+
+    @Override
+    public DataSource.Factory getHttpDataSourceFactory(String userAgent, TransferListener listener,
+            int connectTimeoutMillis, int readTimeoutMillis, Map<String, String> headers,
+            boolean allowCrossProtocolRedirects) {
+        return null;
+    }
+
+    @Override
+    public DataSink.Factory cacheWriteDataSinkFactory(String cachePath, String url) {
+        return null;
+    }
 });
 ```
 
@@ -501,7 +514,7 @@ GSYVideoType.setRenderType(GSYVideoType.GLSURFACE);
 
 ### v16.0.0 IJK integration
 
-Use the same version of GSY for every module and replace all three native libraries per ABI. See [v16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-26), and check [v15.0.0 notes](UPDATE_VERSION_EN.md#v1500-2026-12-16) for extensionless HLS playlists and MP4 rotation.
+Use the same version of GSY for every module and replace all three native libraries per ABI. See [v16.0.0 migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-27), and check [v15.0.0 notes](UPDATE_VERSION_EN.md#v1500-2026-12-16) for extensionless HLS playlists and MP4 rotation.
 
 ### v14.0.0 integration updates
 

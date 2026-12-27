@@ -4,13 +4,13 @@
 
 ### v16.0.0 原生播放接入
 
-- 默认 IJK 三 ABI 为 `arm64-v8a` / `armeabi-v7a` / `x86_64`；FFmpeg n6.1.7，OpenSSL 3.5.10。`ex_so` 不含旧版 `armeabi` / `x86` IJK 库。整包通过 Media3 引入的 RTMP 库还提供 `x86`，建议宿主[显式过滤到上述三种 ABI](UPDATE_VERSION.md#v1600-2026-12-26)。
+- 默认 IJK 三 ABI 为 `arm64-v8a` / `armeabi-v7a` / `x86_64`；FFmpeg n6.1.7，OpenSSL 3.5.10。`ex_so` 不含旧版 `armeabi` / `x86` IJK 库。整包通过 Media3 引入的 RTMP 库还提供 `x86`，建议宿主[显式过滤到上述三种 ABI](UPDATE_VERSION.md#v1600-2026-12-27)。
 - ARMv7 HTTPS 证书加载崩溃已修复，不需要删掉 ARMv7 或关闭证书校验。显式 `tls_verify` / `ca_file` 等配置会继承至 HLS 子资源；本版验证范围见[原生库清单](IJK_FFMPEG6_NATIVE.md)。
 - `soundtouch=1` 为 0.25×–4× 软件倍速；`soundtouch=0` 为设备相关平台倍速。切换引擎需要排空旧音频；超出范围或平台拒绝不能视为已经应用请求值。
 - RTSP FORMAT `timeout` 单位为微秒；PLAYER `rtsp-live-max-buffer-ms` 默认 `0`，仅接受 `0` 或 `500..60000` 毫秒。它用于 1× 直播队列恢复，会丢弃旧媒体，不是自动重连开关。
 - RTSP 重定向覆盖初始 OPTIONS/DESCRIBE/SETUP/PLAY，不覆盖播放中 REDIRECT 或任意跨端口多控制连接。终止错误后应 reset 或重新建播放器再 seek/start/pause。
 - Codec2 的补充选择只考虑 API 29+ 平台报告的普通硬件解码器，不把 `c2.android.*` 软件解码器宣传成硬件加速。
-- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见 [16.0.0 迁移说明](UPDATE_VERSION.md#v1600-2026-12-26)和[循环、断流与 SoundTouch 整数溢出修复](IJK_FFMPEG6_NATIVE.md)。
+- 无后缀 HLS 播放列表请返回 `application/vnd.apple.mpegurl`。带旋转信息的 MP4/MOV 请保持 `find_stream_info=1`。详见 [16.0.0 迁移说明](UPDATE_VERSION.md#v1600-2026-12-27)和[循环、断流与 SoundTouch 整数溢出修复](IJK_FFMPEG6_NATIVE.md)。
 
 
 #### ijkplayer模式的，你可能会需要的option大全 : [ff_ffplay_options.h](https://github.com/CarGuo/ijkplayer/blob/4af4d9f9712efac867eef7de28372c7676335388/ijkmedia/ijkplayer/ff_ffplay_options.h)

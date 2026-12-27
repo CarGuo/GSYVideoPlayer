@@ -38,7 +38,7 @@
 | [#4247](https://github.com/CarGuo/GSYVideoPlayer/issues/4247)、[#4252](https://github.com/CarGuo/GSYVideoPlayer/issues/4252) | IJK 智能回退、Exo 错误传递及终态次数 |
 | [#4270](https://github.com/CarGuo/GSYVideoPlayer/issues/4270)、[#4274](https://github.com/CarGuo/GSYVideoPlayer/issues/4274)、[#4280](https://github.com/CarGuo/GSYVideoPlayer/issues/4280) | 音频重开、软件倍速与原生整数采样。分开核查 [SoundTouch 原生补丁](../third_party/gsy-ijk/patches/soundtouch.patch)、倍速样本与终端音频效果 |
 
-### 开发版包含的改动
+### 16.0.0 包含的改动
 
 以下编号对应[基线问题清单](review-v15/FINDINGS.md)。表内“待验证”是尚缺的运行证据，不能按问题编号计算修复率。
 
@@ -139,14 +139,15 @@ python3 tests/r8-consumer/run-installed.py --compose --runs 2
 python3 tests/r8-consumer/run-installed.py --legacy --runs 2
 ```
 
-### 2026-12-26 的本地记录
+### 2026-12-26 至 27 日的本地记录
 
 工作树从 `9d37a8f8` 演进。以下为修复后的本地验收。使用 JDK 21、Android SDK 36、临时的本机 Maven 目录和 Robolectric API 33 JVM 测试资源。强制单测重跑，保持原有断言。构建期间未安装系统镜像或模拟器，未签正式包，未向外发布。
 
 | 验证 | 实际记录 |
 |---|---|
 | 主机会话 | 48 个历史用例和 40 个当前用例通过。含释放回执、队列已接收后退出、旧回调、连续定位、重播、预热取消、回退和输出归属 |
-| Debug 与 Release | 每种构建 245 项。Java 28、Media3 20、代理 18、投屏 18、Compose 与跨模块 126、示例 35。两轮共 490 次，失败和跳过均为 0 |
+| Debug 与 Release | 每种构建 260 项。Java 28、Media3 20、代理 18、投屏 18、Compose 与跨模块 141、示例 35。共 520 次，失败和跳过均为 0 |
+| Compose 起播与切源 | [回归用例](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/GSYPlayerLifecyclePauseTest.kt)覆盖 Builder 显式值、起播定位、清零、排队与延迟起播。PLP110 上使用 R8 构建跑了两轮，覆盖无后缀 HLS 预加载、DASH、MP4 切源及滑动窗口 HLS 直播。系统页大小为 4 KiB，16 KiB 仅核对文件对齐 |
 | 复核问题 | 额外原样重跑上轮 14 个失败用例和 6 个对照，20 项通过。当前契约测试还加入永久失焦，共 21 项。仓库回归覆盖[拒绝切源与 HTTP 收包](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/RequestHeaderTest.kt)、[延迟请求和宿主移交](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/ControllerHandoffTest.kt)、[初始化、音量与焦点](../gsyVideoPlayer-compose/src/test/java/com/shuyu/gsyvideoplayer/compose/native_/PlaybackAudioTest.java)、[清晰度](../app/src/test/java/com/example/gsyvideoplayer/video/QualitySourceTest.java)和[播放列表缓存](../app/src/test/java/com/example/gsyvideoplayer/exo/PlaylistSourceTest.java) |
 | 终态与并发 | 连续定位 2000、8300 时，旧完成事件或 ±38 不得结束第二次等待。代理回环验证跳读复用、截断恢复、未知长度和末块并发。请求头使用合成标记核对实际 HTTP 收包和缓存身份 |
 | 公开接口 | 使用同一工具链对照 v15 七库。236 个公开非合成类、2,797 个公开或受保护成员，未发现描述符丢失、访问收窄或可重写方法变为 final。泛型、合成方法及宿主对回调的强转需要独立核查 |

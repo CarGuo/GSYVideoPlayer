@@ -70,7 +70,7 @@ There are currently three hosting methods:
 
 #### [--- Recent Playback Features --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/master/doc/RECENT_FEATURES_EN.md).
 
-**v16.0.0** introduces playback sessions, request-scoped caches, Compose output handoff and bundled R8 rules. Review the [IJK callback, headers and Google Cast migration guide](doc/UPDATE_VERSION_EN.md#v1600-2026-12-26) and [native manifest](doc/IJK_FFMPEG6_NATIVE.md) before upgrading.
+**v16.0.0** introduces playback sessions, request-scoped caches, Compose output handoff and bundled R8 rules. Review the [IJK callback, headers and Google Cast migration guide](doc/UPDATE_VERSION_EN.md#v1600-2026-12-27) and [native manifest](doc/IJK_FFMPEG6_NATIVE.md) before upgrading.
 
 ### ABI and dependency selection in v16.0.0
 
@@ -164,11 +164,11 @@ implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
 
 The `gsyvideoplayer-compose` module is published with v13.1.0. It can be consumed from Maven Central / GitHub Packages like the other modules, or by depending on the source module directly with `implementation project(":gsyVideoPlayer-compose")` when working inside this repository.
 >
-> [Build and R8](doc/R8_ANALYZER_REPORT.md) · [Development status](doc/DEVELOPMENT_EN.md)
+> [Build and R8](doc/R8_ANALYZER_REPORT.md) · [Changes and verification](doc/DEVELOPMENT_EN.md)
 
 The new `gsyvideoplayer-compose` module exposes Compose entries on top of the existing kernels and UI without touching any legacy code:
 
-- **Wrapper mode**: a single Composable `GSYVideoPlayerView { ... }` embeds `StandardGSYVideoPlayer` into a Compose screen, with automatic Lifecycle bridge and `release` on dispose. An optional `setUpKey: Any?` parameter lets you trigger `setUp` again only when the data identity changes (idempotent).
+- **Wrapper mode**: a single Composable `GSYVideoPlayerView(setUp = { builder.build(it) })` embeds `StandardGSYVideoPlayer` into a Compose screen, with automatic Lifecycle bridge and `release` on dispose. An optional `setUpKey: Any?` parameter lets you trigger `setUp` again only when the data identity changes (idempotent).
 - **Native mode**: `GSYComposeHostPlayer + GSYPlayerController` exposes a `GSYPlayerSnapshot` state stream **plus** an `events: SharedFlow<GSYPlayerEvent>` of one-shot edge events (`Prepared` / `AutoComplete` / `Error`), so the control UI can be drawn entirely in Compose while the rendering pipeline still uses the GSY multi-kernel core. The legacy `setOnError / setOnComplete / setOnPrepared` setters are still supported but `@Deprecated` in favour of the Flow API.
 
 ```groovy
@@ -358,23 +358,16 @@ CacheFactory.setCacheManager(ProxyCacheManager.class);
 
 
 
-//Switch rendering mode
-GSYVideoType.setShowType(GSYVideoType.SCREEN_MATCH_FULL);
-//Default display ratio
-GSYVideoType.SCREEN_TYPE_DEFAULT = 0;
-//16:9
-GSYVideoType.SCREEN_TYPE_16_9 = 1;
-//4:3
-GSYVideoType.SCREEN_TYPE_4_3 = 2;
-//Full screen cropping display, for normal display CoverImageView it is recommended to use FrameLayout as the parent layout
-GSYVideoType.SCREEN_TYPE_FULL = 4;
-//Full screen stretching display, when using this attribute, it is recommended to use FrameLayout for surface_container
-GSYVideoType.SCREEN_MATCH_FULL = -4;
-/***
- * Custom display ratio under SCREEN_TYPE_CUSTOM
- * @param screenScaleRatio Aspect ratio, such as 16:9
- */
-public static void setScreenScaleRatio(float screenScaleRatio)
+// Choose one aspect ratio. Use a FrameLayout for surface_container when cropping or stretching.
+GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_DEFAULT);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_16_9);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_4_3);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_FULL);  // Crop
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_MATCH_FULL); // Stretch
+
+// For a custom ratio, set both the width-to-height ratio and the display mode.
+// GSYVideoType.setScreenScaleRatio(16f / 9f);
+// GSYVideoType.setShowType(GSYVideoType.SCREEN_TYPE_CUSTOM);
 
 
 //Switch drawing mode
@@ -390,8 +383,21 @@ IjkPlayerManager.setLogLevel(IjkMediaPlayer.IJK_LOG_SILENT);
 //exoplayer custom MediaSource
 ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptListener() {
     @Override
-    public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping, File cacheDir) {
-        //Customizable MediaSource
+    public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable,
+                                      boolean isLooping, File cacheDir) {
+        // Return a custom MediaSource or null to use the default.
+        return null;
+    }
+
+    @Override
+    public DataSource.Factory getHttpDataSourceFactory(String userAgent, TransferListener listener,
+            int connectTimeoutMillis, int readTimeoutMillis, Map<String, String> headers,
+            boolean allowCrossProtocolRedirects) {
+        return null;
+    }
+
+    @Override
+    public DataSink.Factory cacheWriteDataSinkFactory(String cachePath, String url) {
         return null;
     }
 });
@@ -481,8 +487,10 @@ Library APIs include `GSYVideoPreviewVttParser`, `GSYVideoPreviewProvider`, and 
 
 ## V. Recent Versions
 
-### v16.0.0 (2026-12-26)
+### v16.0.0 (2026-12-27)
 
+- Compose applies `setSeekOnStart` once per request. Explicit Builder options override the corresponding controller settings while unspecified options keep their values.
+- AliPlayer now reports `getNetSpeed()` in bytes per second (B/s). IJK can read `content://` pipes with a declared length without seeking.
 - Update all three [IJK libraries](doc/IJK_FFMPEG6_NATIVE.md) together. The build retains FFmpeg n6.1.7 and OpenSSL 3.5.10 and fixes excessive loop delays, truncated HTTP reads and SoundTouch integer overflow.
 - Completes the post-`v15.0.0` session refactoring (`PlaybackSession`, `PlaybackSnapshot`, `setPlaybackFactories`, custom-Looper `-193` release receipts, relative volume & audio-ducking policy).
 - Isolates proxy, streaming, and retained download cache directories (`gsy-proxy-v2`, `exo-v2`, `gsy-download-v2`) with strong ETag/Range/chunked validation, strict offline MP4 export verification, and 64 MiB GIF staging rollback.

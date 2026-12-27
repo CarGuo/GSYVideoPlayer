@@ -7,9 +7,9 @@
 - 全屏和小窗依赖公开的 (Context) 和 (Context, Boolean) 构造器。Boolean 使用装箱类型。
 - PlayerFactory 与 CacheFactory 用反射创建后端，需要公开无参构造器。
 - IJK、RTMP、Ali 的原生桥和 jUPnP 的注解、泛型、反射成员需要按各自的库验证。Media3 采用官方 AAR 的规则。
-- 使用基线 15.0.0 时，请保留[该版本的集成规则](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/README_CN.md#七混淆)。工作树的规则须由实际 AAR 提供，切换依赖后检查合并配置与映射。
+- 使用基线 15.0.0 时，请保留[该版本的集成规则](https://github.com/CarGuo/GSYVideoPlayer/blob/9d37a8f885c7c5d1de9390a0c1d0e62eb417b1e0/README_CN.md#七混淆)。16.0.0 的规则由 AAR 提供，切换依赖后检查合并配置与映射。
 
-### 开发版构建与验证
+### 16.0.0 构建与验证
 
 - `AGP 9.5.3` 与 `Gradle 9.6.0`，Wrapper 带 SHA-256 校验。使用内建 Kotlin 与 Compose 编译器 2.2.10，compileSdk 36，CI 采用 JDK 21。已移除手动覆盖 R8 的设置。当前映射文件记录 R8 9.5.29。
 - Demo 和精简消费者都使用优化版默认规则、代码压缩和资源压缩。资源 ID 采用非 final 模式。Java AAR 保护自定义工厂与两类窗口构造器，base AAR 保护 IJK JNI，RTMP 和投屏沿用各自规则。Compose 的 Host 构造由 Java 库覆盖。

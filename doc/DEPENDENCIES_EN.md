@@ -22,9 +22,9 @@ The `gsyvideoplayer` aggregate already includes Java, Exo2 and `ex_so`. For modu
 
 Migrated standalone modules and `ex_so` share codec/protocol configuration. Choose by ABI and package size, rather than the former standard/extended MPEG distinction. Add `compose`, `cast` and `aliplay` only as needed; `cast` requires API 26, while the core requires API 23. See [DECODERS_EN.md](DECODERS_EN.md) and [BUILD_SO_EN.md](BUILD_SO_EN.md).
 
-In the development build, the optional AliyunPlayer 7.5.0-full ships native playback libraries for `arm64-v8a` and `armeabi-v7a` only. Select another supported player on `x86_64`. R8 cannot supply missing native libraries. See the [artifact checks](DEVELOPMENT_EN.md).
+The optional AliyunPlayer 7.5.0-full ships native playback libraries for `arm64-v8a` and `armeabi-v7a` only. Select another supported player on `x86_64`. R8 cannot supply missing native libraries. See the [artifact checks](DEVELOPMENT_EN.md).
 
-When upgrading from 14.1.0, align all GSY modules on `16.0.0` and remove any older copies in your app's `jniLibs`. The three uncompressed IJK libraries grew by about 2.57 MiB on ARM64, 0.09 MiB on ARMv7 and 1.35 MiB on x86_64. Download size depends on compression and ABI splits. See the [hash manifest](IJK_FFMPEG6_NATIVE.md) and [migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-26).
+When upgrading from 14.1.0, align all GSY modules on `16.0.0` and remove any older copies in your app's `jniLibs`. The three uncompressed IJK libraries grew by about 2.57 MiB on ARM64, 0.09 MiB on ARMv7 and 1.35 MiB on x86_64. Download size depends on compression and ABI splits. See the [hash manifest](IJK_FFMPEG6_NATIVE.md) and [migration notes](UPDATE_VERSION_EN.md#v1600-2026-12-27).
 
 ### 1. MavenCentral Reference (Recommended)
 
