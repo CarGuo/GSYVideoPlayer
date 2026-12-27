@@ -1,0 +1,361 @@
+package tv.danmaku.ijk.media.exo2;
+
+import android.content.Context;
+import android.database.sqlite.SQLiteDatabase;
+import android.graphics.SurfaceTexture;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Surface;
+
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.datasource.ByteArrayDataSource;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.TransferListener;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.decoder.DecoderInputBuffer;
+import androidx.media3.exoplayer.BaseRenderer;
+import androidx.media3.exoplayer.FormatHolder;
+import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.RendererCapabilities;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
+
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
+import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
+
+import java.io.File;
+import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
+
+import static org.junit.Assert.*;
+
+/** Post-16.0.0. Real Media3 extractor, sample queues and playback thread, no hardware decoder. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 33, manifest = Config.NONE)
+public class Media3FeedBackendTest {
+    private static final File VIDEO = new File("../app/src/main/res/raw/test4.mp4");
+    private static final String URL = "https://fixture.invalid/video.mp4";
+    private final List<String> opens = new CopyOnWriteArrayList<>();
+    private final List<PlaybackItem> loaded = new ArrayList<>();
+    private final List<PlaybackItem> ready = new ArrayList<>();
+    private final AtomicInteger samples = new AtomicInteger();
+    private final AtomicInteger longItemBytes = new AtomicInteger();
+    private byte[] longVideo;
+    private VideoRendererEventListener rendererEvents;
+    private final CountDownLatch entered = new CountDownLatch(1);
+    private final CountDownLatch resume = new CountDownLatch(1);
+    private int frames;
+    private Throwable failure;
+    private Media3FeedBackend engine;
+
+    private PlaybackItem item(String account) {
+        return new PlaybackItem("shared-id", URL, Collections.singletonMap("X-Account", account),
+            false, null, null, false);
+    }
+
+    @Before public void setUp() throws Exception {
+        byte[] video = Files.readAllBytes(VIDEO.toPath());
+        Context context = RuntimeEnvironment.getApplication();
+        ExoSourceManager.setExoMediaSourceInterceptListener((ExoMediaSourceInterceptListener)
+            Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{ExoMediaSourceInterceptListener.class},
+                (proxy, method, args) -> {
+                    if (!method.getName().equals("getHttpDataSourceFactory")) return null;
+                    String account = (String) ((Map<?, ?>) args[4]).get("X-Account");
+                    if ("wait".equals(account)) {
+                        entered.countDown();
+                        if (!resume.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Timed out");
+                    }
+                    return (DataSource.Factory) () -> {
+                        ByteArrayDataSource input = new ByteArrayDataSource(uri -> {
+                            opens.add(account);
+                            return "long".equals(account) ? longVideo : video;
+                        });
+                        if ("long".equals(account)) input.addTransferListener(new TransferListener() {
+                            @Override public void onTransferInitializing(DataSource source, DataSpec spec, boolean network) {}
+                            @Override public void onTransferStart(DataSource source, DataSpec spec, boolean network) {}
+                            @Override public void onBytesTransferred(DataSource source, DataSpec spec, boolean network, int n) {
+                                longItemBytes.addAndGet(n);
+                            }
+                            @Override public void onTransferEnd(DataSource source, DataSpec spec, boolean network) {}
+                        });
+                        return input;
+                    };
+                }));
+        engine = new Media3FeedBackend(context, (h, v, a, t, m) -> {
+            rendererEvents = v;
+            return new Renderer[]{new SampleSink(samples)};
+        });
+        engine.setListener(new PlaybackEngine.Listener() {
+            @Override public void onReady(PlaybackItem item) { ready.add(item); }
+            @Override public void onPreloaded(PlaybackItem item) { loaded.add(item); }
+            @Override public void onFirstFrame(PlaybackItem item) { frames++; }
+            @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) {
+                failure = cause;
+            }
+        });
+    }
+
+    @After public void close() {
+        resume.countDown();
+        if (engine != null) engine.release();
+        ExoSourceManager.resetExoMediaSourceInterceptListener();
+    }
+
+    @Test public void selectedSourceConsumesPreloadedSamplesWithoutOpeningAgain() throws Exception {
+        PlaybackItem first = item("A");
+        engine.preload(first, 1, 1000);
+        await(() -> loaded.contains(first));
+        int warmed = opens.size();
+        assertTrue(warmed > 0);
+        assertEquals(0, samples.get());
+        engine.select(first, 1, false);
+        await(() -> ready.contains(first));
+        assertEquals(warmed, opens.size());
+        assertTrue(engine.getDuration() > 0);
+        assertEquals(1, samples.get());
+        assertEquals(0, frames);
+
+        // A cold request with the same identity must restart upstream. No disk cache is in use.
+        PlaybackItem cold = item("A");
+        engine.select(cold, 2, false);
+        await(() -> ready.contains(cold));
+        assertTrue(opens.size() > warmed);
+        assertEquals(2, samples.get());
+    }
+
+    @Test public void sameUrlAndIdCannotMixAccountsOrServeCancelledCandidate() throws Exception {
+        PlaybackItem selected = item("current");
+        PlaybackItem cancelled = item("cancelled");
+        PlaybackItem replacement = item("replacement");
+        engine.select(selected, 0, false);
+        await(() -> ready.contains(selected));
+        engine.preload(cancelled, 1, 1000);
+        await(() -> loaded.contains(cancelled));
+        engine.preload(null, -1, 0);
+        engine.preload(replacement, 1, 1000);
+        await(() -> loaded.contains(replacement));
+        int before = opens.size();
+        PlaybackItem differentAccount = item("new-account");
+        engine.select(differentAccount, 1, false);
+        await(() -> ready.contains(differentAccount));
+        assertTrue(opens.size() > before);
+        assertTrue(opens.contains("new-account"));
+        assertEquals(2, ready.size());
+        assertEquals(2, samples.get());
+    }
+
+    @Test public void selectingOneCandidateAndImmediatelyLoadingTheNextKeepsBothQueues() throws Exception {
+        PlaybackItem first = item("first");
+        PlaybackItem second = item("second");
+        PlaybackItem third = item("third");
+        engine.select(first, 0, false);
+        await(() -> ready.contains(first));
+        engine.preload(second, 1, 1500);
+        await(() -> loaded.contains(second));
+        int openedSecond = Collections.frequency(opens, "second");
+        assertTrue(openedSecond > 0);
+        engine.select(second, 1, false);
+        engine.preload(third, 2, 1500);
+        await(() -> ready.contains(second) && loaded.contains(third));
+        assertEquals(openedSecond, Collections.frequency(opens, "second"));
+        int openedThird = Collections.frequency(opens, "third");
+        assertTrue(openedThird > 0);
+        engine.select(third, 2, false);
+        await(() -> ready.contains(third));
+        assertEquals(openedThird, Collections.frequency(opens, "third"));
+        assertEquals(3, samples.get());
+        assertEquals(3, ready.size());
+        assertEquals(2, loaded.size());
+    }
+
+    @Test public void missingFileSignalsOnlyItsOwnFailureAndAllowsRetry() throws Exception {
+        PlaybackItem missing = new PlaybackItem("missing", VIDEO.toURI() + ".missing", null,
+            false, null, null, false);
+        engine.select(missing, 0, false);
+        for (int i = 0; i < 500 && failure == null; i++) {
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10));
+            Thread.sleep(5);
+        }
+        assertNotNull(failure);
+        assertTrue(ready.isEmpty());
+        failure = null;
+        PlaybackItem replacement = item("replacement");
+        engine.select(replacement, 1, false);
+        await(() -> ready.contains(replacement));
+        assertEquals(1, samples.get());
+    }
+
+    @Test public void supersededWorkCannotStartOrNotifyAndLocalFilePlays() throws Exception {
+        PlaybackItem stale = item("wait");
+        PlaybackItem local = new PlaybackItem("local", VIDEO.toURI().toString(), null, true, null, null, true);
+        engine.preload(stale, 1, 500);
+        assertTrue(entered.await(3, TimeUnit.SECONDS));
+        engine.select(local, 2, false);
+        resume.countDown();
+        await(() -> ready.contains(local));
+        assertTrue(loaded.isEmpty());
+        assertTrue(opens.isEmpty());
+        assertEquals(1, samples.get());
+        engine.release();
+        engine.release();
+        assertFalse(engine.isPlaying());
+    }
+
+    @Test public void firstFrameRequiresCurrentOutputAndSelectionIncludingReplay() throws Exception {
+        SurfaceTexture first = new SurfaceTexture(0);
+        SurfaceTexture second = new SurfaceTexture(0);
+        Surface a = new Surface(first), b = new Surface(second);
+        try {
+            PlaybackItem item = item("replay");
+            engine.setSurface(a);
+            engine.select(item, 0, false);
+            await(() -> ready.contains(item));
+            long originalFrame = SystemClock.elapsedRealtime();
+            // Synthetic renderer events test filtering only. No decoded frame is implied here.
+            rendererEvents.onRenderedFirstFrame(a, originalFrame);
+            assertEquals(1, frames);
+            engine.setSurface(a);
+            rendererEvents.onRenderedFirstFrame(a, originalFrame);
+            assertEquals(1, frames);
+            engine.setSurface(null);
+            engine.setSurface(b);
+            rendererEvents.onRenderedFirstFrame(a, SystemClock.elapsedRealtime());
+            assertEquals(1, frames);
+            rendererEvents.onRenderedFirstFrame(b, SystemClock.elapsedRealtime());
+            assertEquals(2, frames);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40));
+            engine.select(item, 0, false);
+            await(() -> ready.size() == 2);
+            rendererEvents.onRenderedFirstFrame(b, originalFrame);
+            assertEquals(2, frames);
+            rendererEvents.onRenderedFirstFrame(b, SystemClock.elapsedRealtime());
+            assertEquals(3, frames);
+            engine.release();
+            assertTrue(a.isValid());
+            assertTrue(b.isValid());
+        } finally {
+            engine.release();
+            a.release();
+            b.release();
+            first.release();
+            second.release();
+        }
+    }
+
+    @Test public void cachedHandoffAndReleaseDropEveryMedia3DiskLease() throws Exception {
+        // Post-16.0.0: the first SQLite open loads Robolectric's native libraries and fonts.
+        // Initialize the test runtime before the bounded playback wait. Media3 still opens
+        // its own database and a fresh, empty disk cache on the source worker.
+        SQLiteDatabase.create(null).close();
+        Context context = RuntimeEnvironment.getApplication();
+        File parent = new File(context.getCacheDir(), "feed-" + System.nanoTime());
+        File folder = new File(ExoSourceManager.getCachePath(context, parent));
+        PlaybackItem active = new PlaybackItem("active", URL, item("A").headers, true, parent, null, false);
+        PlaybackItem warm = new PlaybackItem("warm", URL, item("B").headers, true, parent, null, false);
+        engine.select(active, 0, false);
+        await(() -> ready.contains(active));
+        assertTrue(SimpleCache.isCacheFolderLocked(folder));
+        engine.preload(warm, 1, 1000);
+        await(() -> loaded.contains(warm));
+        assertTrue(opens.contains("A"));
+        assertTrue(opens.contains("B"));
+        engine.select(warm, 1, false);
+        await(() -> ready.contains(warm));
+        engine.preload(active, 0, 1000);
+        await(() -> loaded.contains(active));
+        assertTrue(SimpleCache.isCacheFolderLocked(folder));
+        engine.release();
+        await(() -> !SimpleCache.isCacheFolderLocked(folder));
+    }
+
+    @Test public void shortPreloadChecksItsBudgetBeforeReadingAMegabyteOfLowBitrateMp4() throws Exception {
+        longVideo = Files.readAllBytes(new File(VIDEO.getParentFile(), "test1.mp4").toPath());
+        PlaybackItem next = item("long");
+        engine.preload(next, 1, 1500);
+        await(() -> loaded.contains(next));
+        // Fixture-specific guard, not a general limit on segment sizes or HTTP traffic.
+        System.out.println("Progressive preload on test1.mp4 (1500 ms), bytes read = " + longItemBytes.get());
+        assertTrue("short preload read " + longItemBytes.get(),
+            longItemBytes.get() > 0 && longItemBytes.get() < 512 * 1024);
+    }
+
+    @Test public void candidateCanLoadWithoutFetchingEntireFiftySecondCurrentItem() throws Exception {
+        longVideo = Files.readAllBytes(new File(VIDEO.getParentFile(), "test1.mp4").toPath());
+        PlaybackItem first = item("long");
+        PlaybackItem second = item("next");
+        engine.select(first, 0, false);
+        await(() -> ready.contains(first));
+        assertTrue(engine.getDuration() > 45_000);
+        engine.preload(second, 1, 1500);
+        await(() -> loaded.contains(second));
+        assertTrue(longItemBytes.get() > 0);
+        assertTrue("upstream read " + longItemBytes.get() + " bytes out of " + longVideo.length,
+            longItemBytes.get() < longVideo.length);
+    }
+
+    private void await(BooleanSupplier condition) throws Exception {
+        for (int i = 0; i < 600 && !condition.getAsBoolean() && failure == null; i++) {
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10));
+            Thread.sleep(5);
+        }
+        if (failure != null) throw new AssertionError(failure);
+        assertTrue("opens=" + opens + " ready=" + ready.size() + " loaded=" + loaded.size()
+            + " samples=" + samples.get(), condition.getAsBoolean());
+    }
+
+    private static final class SampleSink extends BaseRenderer {
+        private final AtomicInteger samples;
+        private final DecoderInputBuffer input =
+            new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_NORMAL);
+        private final FormatHolder format = new FormatHolder();
+        private boolean received;
+
+        SampleSink(AtomicInteger samples) {
+            super(C.TRACK_TYPE_VIDEO);
+            this.samples = samples;
+        }
+
+        @Override public String getName() { return "SampleSink"; }
+        @Override public int supportsFormat(Format format) {
+            return RendererCapabilities.create((MimeTypes.VIDEO_H264.equals(format.sampleMimeType)
+                || MimeTypes.VIDEO_H265.equals(format.sampleMimeType))
+                ? C.FORMAT_HANDLED : C.FORMAT_UNSUPPORTED_TYPE);
+        }
+        @Override public boolean isReady() { return received; }
+        @Override public boolean isEnded() { return hasReadStreamToEnd(); }
+        @Override protected void onDisabled() { received = false; }
+
+        @Override public void render(long positionUs, long elapsedRealtimeUs) {
+            if (received) return;
+            input.clear();
+            int result = readSource(format, input, 0);
+            if (result == C.RESULT_FORMAT_READ) result = readSource(format, input, 0);
+            if (result == C.RESULT_BUFFER_READ && !input.isEndOfStream()
+                && input.data != null && input.data.position() > 0) {
+                received = true;
+                samples.incrementAndGet();
+            }
+        }
+    }
+}

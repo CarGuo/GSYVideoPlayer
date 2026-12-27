@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 
 import com.example.gsyvideoplayer.R;
+import com.example.gsyvideoplayer.adapter.ViewPagerAdapter;
 import com.example.gsyvideoplayer.databinding.ActivityDetailExoSubtitlePlayerBinding;
 import com.example.gsyvideoplayer.model.VideoModel;
 import com.example.gsyvideoplayer.utils.DemoVideoUrls;
@@ -24,6 +25,7 @@ import java.util.Map;
 public class RecyclerItemNormalHolder extends RecyclerItemBaseHolder {
 
     public final static String TAG = "RecyclerView2List";
+    private static final int[] PAGER_CLIPS = { R.raw.test5, R.raw.test, R.raw.test1, R.raw.test4 };
 
     protected Context context;
 
@@ -43,16 +45,12 @@ public class RecyclerItemNormalHolder extends RecyclerItemBaseHolder {
 
     public void onBind(final int position, VideoModel videoModel) {
 
-        String url;
-        String title;
-        if (position % 2 == 0) {
-            url = DemoVideoUrls.MP4_BBB;
-            title = "这是title";
-        } else {
-            url = DemoVideoUrls.MP4_BBB;
-            title = "哦？Title？";
+        String url = DemoVideoUrls.MP4_BBB;
+        if (getRecyclerBaseAdapter() instanceof ViewPagerAdapter) {
+            // 与 Compose 短视频示例使用相同的本地片源，其他列表仍演示网络播放。
+            url = "android.resource://" + context.getPackageName() + "/" + PAGER_CLIPS[position % PAGER_CLIPS.length];
         }
-
+        String title = position % 2 == 0 ? "这是title" : "哦？Title？";
 
         Map<String, String> header = new HashMap<>();
         header.put("ee", "33");

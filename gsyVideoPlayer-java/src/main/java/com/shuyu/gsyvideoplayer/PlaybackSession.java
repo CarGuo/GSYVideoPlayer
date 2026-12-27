@@ -37,6 +37,8 @@ final class PlaybackSession {
     boolean seeking;
     boolean playRequested = true;
     boolean awaitingViewStart;
+    // Post-16.0.0. Explicit transport intent is separate from a View's automatic first start.
+    boolean startWhenPrepared;
     boolean hardwareDecoderObserved;
     volatile boolean errorPending;
     boolean ended;

@@ -39,7 +39,7 @@ src = build / 'src'; classes = build / 'classes'
 src.mkdir(parents=True, exist_ok=True); classes.mkdir(parents=True, exist_ok=True)
 def put(path, value):
     f=src/path; f.parent.mkdir(parents=True,exist_ok=True); f.write_text(value)
-for suffix in ['PlaybackSession.java','PlaybackSnapshot.java','video/base/GSYVideoViewBridge.java','listener/GSYMediaPlayerListener.java','model/GSYModel.java','model/VideoOptionModel.java','player/IPlayerManager.java','player/BasePlayerManager.java','player/IPlayerInitSuccessListener.java','cache/ICacheManager.java','cache/CachePreparation.java']:
+for suffix in ['LegacyPlayerBinding.java','player/PlaybackStartGuard.java','PlaybackSession.java','PlaybackSnapshot.java','video/base/GSYVideoViewBridge.java','listener/GSYMediaPlayerListener.java','model/GSYModel.java','model/VideoOptionModel.java','player/IPlayerManager.java','player/BasePlayerManager.java','player/IPlayerInitSuccessListener.java','cache/ICacheManager.java','cache/CachePreparation.java']:
     reference = production_source(suffix)
     destination = src / ('com/shuyu/gsyvideoplayer/' + suffix)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -48,7 +48,7 @@ manager_copy = src / 'com/shuyu/gsyvideoplayer/GSYVideoBaseManager.java'
 shutil.copyfile(a.source, manager_copy)
 assert manager_copy.read_bytes() == a.source.read_bytes(), 'Production manager changed during copy'
 put('android/content/Context.java','package android.content; public class Context { public Context getApplicationContext() { return this; } }')
-put('android/media/MediaPlayer.java','package android.media; public class MediaPlayer { public static final int MEDIA_INFO_BUFFERING_START=701, MEDIA_INFO_BUFFERING_END=702; }')
+put('android/media/MediaPlayer.java','package android.media; public class MediaPlayer { public static final int MEDIA_INFO_VIDEO_RENDERING_START=3, MEDIA_INFO_BUFFERING_START=701, MEDIA_INFO_BUFFERING_END=702, MEDIA_INFO_NOT_SEEKABLE=801; }')
 put('android/os/SystemClock.java','package android.os; public class SystemClock { public static long elapsedRealtime(){return Looper.now;} }')
 put('android/os/Message.java','package android.os; public class Message { public int what, arg1, arg2; public Object obj; }')
 put('android/text/TextUtils.java','package android.text; public class TextUtils { public static boolean isEmpty(String s) { return s==null||s.isEmpty(); } }')

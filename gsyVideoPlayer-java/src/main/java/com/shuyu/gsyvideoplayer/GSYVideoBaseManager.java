@@ -23,6 +23,7 @@ import com.shuyu.gsyvideoplayer.player.IPlayerInitSuccessListener;
 import com.shuyu.gsyvideoplayer.player.IPlayerManager;
 import com.shuyu.gsyvideoplayer.player.IjkPlayerManager;
 import com.shuyu.gsyvideoplayer.player.PlayerFactory;
+import com.shuyu.gsyvideoplayer.player.PlaybackStartGuard;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoViewBridge;
 
@@ -426,6 +427,14 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         boolean accepts(PlaybackSession current);
     }
 
+    /** Post-16.0.0. Controllers consume current state. Legacy Views keep their event history
+     * across listener changes, including the handoff to a fullscreen window. */
+    protected boolean usesControllerCallbacks() {
+        return false;
+    }
+
+    private static final EventGuard ACTIVE = current -> !current.ended && !current.errorPending;
+
     private void postEvent(IMediaPlayer player, int generation, Runnable commit, Event event) {
         postEvent(player, generation, null, commit, event);
     }
@@ -457,7 +466,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             // 15.0.0 之后：终止错误已在收件时生效。迟到的准备、完成不能抢播或覆盖错误码。
             if (!isCurrentPlayer(mp, generation) || session.errorPending || session.ended) return;
             // 首次起播由 View 在业务 onPrepared 返回并复核意图之后执行，已播放的会话才自动恢复。
-            restart = smartMediaCodecFallbacking && isPlaybackRequested() && !session.awaitingViewStart;
+            restart = (smartMediaCodecFallbacking || session.startWhenPrepared)
+                && isPlaybackRequested() && !session.awaitingViewStart;
+            session.startWhenPrepared = false;
             prepared = session;
             if (!prepared.seeking && smartMediaCodecFallbacking && smartMediaCodecFallbackResumePosition > 0) {
                 prepared.requestSeek(smartMediaCodecFallbackResumePosition);
@@ -480,7 +491,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
                 }
             });
         }
-        postEvent(mp, generation, null, GSYMediaPlayerListener::onPrepared);
+        // A terminal event may already have arrived while onPrepared was waiting on main.
+        // A stale start here would increment playRound and eat the queued completion.
+        postEvent(mp, generation, usesControllerCallbacks() ? ACTIVE : null,
+            null, GSYMediaPlayerListener::onPrepared);
     }
 
     @Override
@@ -489,7 +503,8 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         if (!isCurrentPlayer(mp, generation) || session.errorPending || session.ended) return;
         // 在收件时结算，防止主线程尚未分发时重复入队。允许 start / seek 后再次到达结尾。
         finishWait(0, 0);
-        postEvent(mp, generation, null, GSYMediaPlayerListener::onAutoCompletion);
+        postEvent(mp, generation, usesControllerCallbacks() ? current -> current.ended : null,
+            null, GSYMediaPlayerListener::onAutoCompletion);
     }
 
     @Override
@@ -554,8 +569,24 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     public synchronized boolean onInfo(final IMediaPlayer mp, final int what, final int extra) {
         final int generation = activePlayerGeneration;
         if (!isCurrentPlayer(mp, generation)) return false;
+        // Android MediaPlayer may report a live/non-seekable stream without a seek receipt.
+        // Consume the outstanding request, but never synthesize a successful seek callback.
+        if (what == MediaPlayer.MEDIA_INFO_NOT_SEEKABLE && session.seeking) {
+            session.inFlightSeek = 0;
+            session.seeking = false;
+            refreshWatchdog();
+        }
         updateSmartMediaCodecDecodeState(mp);
-        postEvent(mp, generation, () -> {
+        EventGuard guard = null;
+        if (usesControllerCallbacks()) {
+            final int output = session.output;
+            // A detached and reattached Surface may even be the very same Java object.
+            guard = what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START
+                ? current -> ACTIVE.accepts(current) && current.output == output
+                    && currentSurface != null && currentSurface.isValid()
+                : ACTIVE;
+        }
+        postEvent(mp, generation, guard, () -> {
             if (session.errorPending || session.ended) return;
             if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                 session.buffering = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
@@ -571,7 +602,8 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         if (!isCurrentPlayer(mp, generation)) return;
         currentVideoWidth = width;
         currentVideoHeight = height;
-        postEvent(mp, generation, null, GSYMediaPlayerListener::onVideoSizeChanged);
+        postEvent(mp, generation, usesControllerCallbacks() ? ACTIVE : null,
+            null, GSYMediaPlayerListener::onVideoSizeChanged);
     }
 
     private boolean isCurrentPlayer(IMediaPlayer mp, int generation) {
@@ -811,10 +843,21 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             current.awaitingViewStart = false;
             current.restartIfEnded();
             setPlaybackRequested(true);
+            // A direct start may arrive before cache preparation has even created the backend.
+            // Legacy plugins that already accept start during prepare keep their existing behavior.
+            if (deferTransport(current)) {
+                current.startWhenPrepared = true;
+                return;
+            }
         }
         executePlayerCommand(current, player -> {
             if (isPlaybackRequested()) player.start();
         });
+    }
+
+    private boolean deferTransport(PlaybackSession current) {
+        return current.preparing && (activePlayer == null || activePlayerGeneration != current.generation
+            || playerManager instanceof PlaybackStartGuard);
     }
 
     @Override
@@ -826,8 +869,11 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             target.seeking = false;
             target.inFlightSeek = 0;
             setPlaybackRequested(false);
+            if (deferTransport(target)) return;
         }
-        executePlayerCommand(target, IPlayerManager::stop);
+        executePlayerCommand(target, player -> {
+            if (!target.errorPending) player.stop();
+        });
     }
 
     @Override
@@ -836,9 +882,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         synchronized (this) {
             target = session;
             setPlaybackRequested(false);
+            if (target == null || deferTransport(target)) return;
         }
         executePlayerCommand(target, player -> {
-            if (!isPlaybackRequested()) player.pause();
+            if (!target.errorPending && !isPlaybackRequested()) player.pause();
         });
     }
 
@@ -947,9 +994,15 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     /** 预加载、焦点等待和生命周期暂停也需要抑制超时及回退起播。 */
     public synchronized void setPlaybackRequested(boolean requested) {
-        if (session == null || session.playRequested == requested) return;
+        if (session == null) return;
+        if (!requested) session.startWhenPrepared = false;
+        if (session.playRequested == requested) return;
         session.playRequested = requested;
         refreshWatchdog();
+    }
+
+    private synchronized boolean mayStart(IMediaPlayer player, int generation) {
+        return isCurrentPlayer(player, generation) && !session.ended && isPlaybackRequested();
     }
 
     private synchronized boolean isPlaybackRequested() {
@@ -994,7 +1047,14 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             final IPlayerManager player = playerManager;
             if (player == null || session != target || target.attempt != attempt || activePlayer == null
                 || activePlayerGeneration != target.generation) return;
-            command.apply(player);
+            try {
+                command.apply(player);
+            } catch (IllegalStateException | IllegalArgumentException rejected) {
+                IMediaPlayer current = activePlayer;
+                if (session == target && target.attempt == attempt && playerManager == player) {
+                    onError(current, IMediaPlayer.MEDIA_ERROR_UNKNOWN, IMediaPlayer.MEDIA_ERROR_UNKNOWN);
+                }
+            }
         };
         if (owner.isCurrent() && activePlayerGeneration == target.generation) {
             task.run();
@@ -1451,35 +1511,20 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         try {
             initializing = target;
             playerManager = getPlayManager();
-            if (playerManager instanceof BasePlayerManager) {
-                ((BasePlayerManager) playerManager).setPlayerInitSuccessListener(initListenerForEngine());
-            }
-            playerManager.initVideoPlayer(context, msg, PlaybackSession.copyOptions(target.options), cacheManager);
+            IMediaPlayer mediaPlayer = LegacyPlayerBinding.initialize(playerManager, context, msg,
+                target, cacheManager, initListenerForEngine());
             if (target != session || target.errorPending) return;
-            IMediaPlayer mediaPlayer = playerManager.getMediaPlayer();
             if (mediaPlayer == null) {
                 notifyPrepareError(generation);
                 return;
-            }
-            // 16.0.0: 仅在明确静音或降音时覆写音量，避免覆盖 onPlayerInitSuccess 中设置的自定义音量。
-            if (playerManager instanceof BasePlayerManager.WithVolume) {
-                ((BasePlayerManager.WithVolume) playerManager).bindVolume(target.volume, isNeedMute(), audioDucked);
-            } else if (isNeedMute()) {
-                playerManager.setNeedMute(true);
             }
             synchronized (this) {
                 if (generation != playbackGeneration || target.errorPending) return;
                 activePlayerGeneration = generation;
                 activePlayer = mediaPlayer;
             }
-            mediaPlayer.setOnCompletionListener(this);
-            mediaPlayer.setOnBufferingUpdateListener(this);
-            mediaPlayer.setScreenOnWhilePlaying(true);
-            mediaPlayer.setOnPreparedListener(this);
-            mediaPlayer.setOnSeekCompleteListener(this);
-            mediaPlayer.setOnErrorListener(this);
-            mediaPlayer.setOnInfoListener(this);
-            mediaPlayer.setOnVideoSizeChangedListener(this);
+            LegacyPlayerBinding.bind(playerManager, mediaPlayer, this, target, isNeedMute(), audioDucked,
+                () -> mayStart(mediaPlayer, generation));
             Message display = null;
             synchronized (this) {
                 if (target != session) return;

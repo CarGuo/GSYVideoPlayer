@@ -2,40 +2,49 @@ package com.example.gsyvideoplayer.compose.host
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
-import com.shuyu.gsyvideoplayer.compose.native_.GSYDefaultControls
-import com.shuyu.gsyvideoplayer.compose.native_.GSYPlayerSurface
-import com.shuyu.gsyvideoplayer.compose.native_.rememberGSYPlayerController
-import kotlinx.coroutines.flow.distinctUntilChanged
+import androidx.compose.ui.unit.sp
+import com.example.gsyvideoplayer.R
+import com.shuyu.gsyvideoplayer.core.PlaybackController
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import java.util.Locale
 
 class VerticalShortVideoComposeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    VerticalShortVideoScreen()
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                var options by remember { mutableStateOf(FeedOptions()) }
+                key(options.urls) {
+                    FeedScreen(this, options) { options = it }
                 }
             }
         }
@@ -43,68 +52,232 @@ class VerticalShortVideoComposeActivity : ComponentActivity() {
 }
 
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun VerticalShortVideoScreen() {
-    val items = remember { DemoSamples.SAMPLE_LIST }
-    val controller = rememberGSYPlayerController()
-    val snap by controller.snapshot
+@OptIn(ExperimentalFoundationApi::class)
+private fun FeedScreen(host: ComponentActivity, options: FeedOptions, apply: (FeedOptions) -> Unit) {
+    var snapshot by remember { mutableStateOf<FeedResume?>(null) }
+    val playback = remember(options.engine, options.cache, options.autoAdvance) {
+        ShortFeedPlayback(host, options, snapshot)
+    }
+    val controller = playback.controller
+    DisposableEffect(playback) {
+        host.lifecycle.addObserver(playback)
+        onDispose {
+            host.lifecycle.removeObserver(playback)
+            playback.close()
+        }
+    }
+    val pager = rememberPagerState(pageCount = { playback.count })
+    val state = playback.state
+    var settings by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    var fit by remember { mutableStateOf(false) }
+    var fast by remember(playback) { mutableStateOf(false) }
+    val likes = remember { mutableStateMapOf<Int, Boolean>() }
 
-    val pagerState = rememberPagerState(pageCount = { items.size })
-
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }
-            .distinctUntilChanged()
-            .collect { page ->
-                val entry = items[page]
-                val builder = GSYVideoOptionBuilder()
-                    .setUrl(entry.url)
-                    .setVideoTitle(entry.title)
-                    .setLooping(true)
-                    .setCacheWithPlay(true)
-                controller.setUp(builder, autoPlay = true)
-            }
+    LaunchedEffect(pager, playback) {
+        snapshotFlow { pager.settledPage }.collect { playback.select(it) }
+    }
+    LaunchedEffect(pager, playback) {
+        snapshotFlow { pager.targetPage }.collect { controller.anticipate(it) }
+    }
+    LaunchedEffect(playback, state.ended, state.selection, playback.foreground) {
+        if (state.ended && options.autoAdvance && playback.foreground && state.requested) {
+            snapshotFlow { pager.isScrollInProgress }.first { !it }
+            if (pager.settledPage != state.index || playback.state.selection != state.selection) return@LaunchedEffect
+            val next = (state.index + 1) % playback.count
+            if (next == 0) {
+                pager.scrollToPage(0)
+                if (playback.count == 1) playback.select(0)
+            } else pager.animateScrollToPage(next)
+        }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        VerticalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            val entry = items[page]
-            val isCurrent = page == pagerState.currentPage
-            Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isCurrent) {
-                    GSYPlayerSurface(controller = controller, modifier = Modifier.fillMaxSize())
-                    GSYDefaultControls(controller = controller, modifier = Modifier.fillMaxSize())
-                } else {
-                    Text(
-                        "#${page + 1}\n${entry.title}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 1) { page ->
+            key(playback) {
+                Box(Modifier.fillMaxSize().pointerInput(page) {
+                    detectTapGestures(
+                        onTap = { if (page == playback.state.index) playback.togglePlay() },
+                        onDoubleTap = { likes[page] = true },
+                        onLongPress = {
+                            if (page == playback.state.index && playback.state.active) {
+                                fast = true
+                                controller.setSpeed(2f)
+                            }
+                        },
+                        onPress = {
+                            try { tryAwaitRelease() } finally {
+                                if (fast) {
+                                    fast = false
+                                    playback.resetSpeed()
+                                }
+                            }
+                        }
                     )
-                }
+                }) { FeedOutput(playback, page, fit) }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-        ) {
-            Text(
-                "竖屏短视频 (Compose VerticalPager)",
-                color = Color.White,
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                "对齐 Java ViewPager2Activity：垂直滑动逐条切换；同一 controller 跨页 setUp，" +
-                    "不释放、不 saveState；当前 ${pagerState.currentPage + 1}/${items.size} | ${snap.state}",
-                color = Color.White,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        Box(Modifier.fillMaxWidth().height(144.dp).background(
+            Brush.verticalGradient(listOf(Color.Black.copy(.64f), Color.Transparent))))
+        Box(Modifier.fillMaxWidth().height(210.dp).align(Alignment.BottomCenter).background(
+            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.80f)))))
+
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = host::finish) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.feed_back), tint = Color.White)
+            }
+            Text(stringResource(if (options.urls.isEmpty()) R.string.feed_local else R.string.feed_remote),
+                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { details = !details }) {
+                Icon(Icons.Default.Speed, stringResource(R.string.feed_diagnostics),
+                    tint = if (details) Color(0xFFFFCE75) else Color.White)
+            }
+            IconButton(onClick = { settings = true; playback.interrupt(true) }) {
+                Icon(Icons.Default.Tune, stringResource(R.string.feed_settings), tint = Color.White)
+            }
         }
+        if (details && !fast) {
+            Column(Modifier.statusBarsPadding().padding(start = 20.dp, top = 70.dp)
+                .background(Color.Black.copy(.64f)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Metrics(state, options.engine)
+            }
+        }
+        if (fast) {
+            Text(stringResource(R.string.feed_speed), Modifier.align(Alignment.TopCenter)
+                .statusBarsPadding().padding(top = 72.dp)
+                .background(Color.Black.copy(.64f), CircleShape).padding(horizontal = 16.dp, vertical = 6.dp),
+                color = Color.White, fontWeight = FontWeight.Bold)
+        }
+        if (state.error != null) {
+            Button(onClick = { playback.select(state.index) }, modifier = Modifier.align(Alignment.Center)) {
+                Text(stringResource(R.string.feed_retry))
+            }
+        } else if (!state.requested) {
+            IconButton(onClick = playback::togglePlay, modifier = Modifier.align(Alignment.Center).size(92.dp)) {
+                Icon(Icons.Default.PlayArrow, stringResource(R.string.feed_play),
+                    Modifier.size(82.dp), tint = Color.White.copy(.9f))
+            }
+        } else if (state.buffering || !state.ready) {
+            DelayedSpinner(Modifier.align(Alignment.Center))
+        }
+
+        Column(Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 8.dp, bottom = 110.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val liked = likes[state.index] == true
+            IconButton(onClick = { likes[state.index] = !liked }) {
+                Icon(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                    stringResource(if (liked) R.string.feed_unlike else R.string.feed_like),
+                    Modifier.size(33.dp), tint = if (liked) Color(0xFFFF355B) else Color.White)
+            }
+            IconButton(onClick = playback::toggleAudio) {
+                Icon(if (state.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    stringResource(if (state.muted) R.string.feed_unmute else R.string.feed_mute),
+                    Modifier.size(30.dp), tint = Color.White)
+            }
+            IconButton(onClick = { fit = !fit }) {
+                Icon(if (fit) Icons.Default.Fullscreen else Icons.Default.FullscreenExit,
+                    stringResource(if (fit) R.string.feed_fill else R.string.feed_fit),
+                    Modifier.size(34.dp), tint = Color.White)
+            }
+        }
+        if (state.index >= 0) {
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding()
+                .padding(horizontal = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.feed_source_no, state.index + 1, playback.count),
+                        color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text("  ·  " + engineLabel(options.engine), color = Color.White.copy(.82f), fontSize = 14.sp)
+                }
+                Text(stringResource(R.string.feed_gestures), color = Color.White.copy(.90f),
+                    fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                key(playback) { PlaybackBar(playback, state) }
+            }
+        }
+        if (settings) {
+            FeedSettings(options, dismiss = { settings = false; playback.interrupt(false) },
+                apply = {
+                    settings = false
+                    val sameList = options.urls == it.urls
+                    if (sameList && it.engine == options.engine && it.cache == options.cache &&
+                        it.autoAdvance == options.autoAdvance) {
+                        playback.setPreloading(it.preload, it.unmetered)
+                        playback.interrupt(false)
+                    } else if (sameList) {
+                        snapshot = playback.snapshot()
+                    }
+                    apply(it)
+                })
+        }
+    }
+}
+
+@Composable
+private fun Metrics(s: PlaybackController.State, type: FeedEngine) {
+    val timing = when {
+        s.error != null -> stringResource(R.string.feed_error)
+        s.firstFrameMs < 0 -> stringResource(R.string.feed_preparing)
+        else -> stringResource(R.string.feed_ttff, s.firstFrameMs)
+    }
+    val source = stringResource(if (s.warmSelection) R.string.feed_warm else R.string.feed_cold)
+    Text(engineLabel(type) + "  ·  " + timing + "  ·  " + source, fontSize = 13.sp, color = Color.White)
+    val pending = when {
+        s.preloadError != null -> stringResource(R.string.feed_failed)
+        s.preloaded -> stringResource(R.string.feed_loaded, s.preloadIndex + 1)
+        s.preloadIndex >= 0 -> stringResource(R.string.feed_loading, s.preloadIndex + 1)
+        else -> stringResource(R.string.feed_idle)
+    }
+    Text(pending, fontSize = 13.sp, color = Color.White)
+}
+
+@Composable
+private fun DelayedSpinner(modifier: Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(350); visible = true }
+    if (visible) CircularProgressIndicator(modifier.size(32.dp), color = Color.White, strokeWidth = 2.dp)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaybackBar(playback: ShortFeedPlayback, s: PlaybackController.State) {
+    var position by remember(s.selection) { mutableLongStateOf(0) }
+    var duration by remember(s.selection) { mutableLongStateOf(0) }
+    var drag by remember(s.selection) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(s.selection, s.active, s.ready) {
+        if (s.ready) do {
+            duration = playback.controller.duration.coerceAtLeast(0)
+            position = playback.controller.currentPosition.coerceAtLeast(0)
+            delay(250)
+        } while (s.active)
+    }
+    val shown = drag?.let { (duration * it).toLong() } ?: position
+    val desc = stringResource(if (s.requested) R.string.feed_pause else R.string.feed_play)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        IconButton(onClick = playback::togglePlay,
+            modifier = Modifier.size(42.dp).semantics { contentDescription = desc }) {
+            Icon(if (s.requested) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White)
+        }
+        Slider(value = drag ?: (position.toFloat() / duration.coerceAtLeast(1L)).coerceIn(0f, 1f),
+            onValueChange = { drag = it },
+            onValueChangeFinished = {
+                drag?.let { position = (it * duration).toLong(); playback.controller.seekTo(position) }
+                drag = null
+            }, enabled = duration > 0, modifier = Modifier.weight(1f),
+            thumb = {
+                Box(Modifier.size(if (drag == null) 9.dp else 16.dp).background(Color.White, CircleShape))
+            },
+            track = { slider ->
+                Box(Modifier.fillMaxWidth().height(if (drag == null) 3.dp else 5.dp)
+                    .background(Color.White.copy(.35f), CircleShape)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(slider.value.coerceIn(0f, 1f))
+                        .background(Color.White, CircleShape))
+                }
+            })
+        fun time(ms: Long) = String.format(Locale.ROOT, "%d:%02d", ms / 60000, (ms / 1000) % 60)
+        Text(time(shown) + " / " + time(duration), color = Color.White,
+            fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
     }
 }

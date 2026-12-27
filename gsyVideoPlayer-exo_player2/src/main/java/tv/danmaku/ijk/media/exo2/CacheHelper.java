@@ -26,6 +26,14 @@ import android.os.Handler;
 import android.os.Looper;
 
 import androidx.annotation.WorkerThread;
+import androidx.media3.common.C;
+import androidx.media3.common.util.Util;
+import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist;
+import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist;
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylist;
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser;
+import androidx.media3.exoplayer.offline.DownloadCursor;
+import androidx.media3.exoplayer.upstream.ParsingLoadable;
 import androidx.media3.exoplayer.offline.Download;
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex;
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory;
@@ -87,7 +95,6 @@ public class CacheHelper {
                               boolean preview, String uerAgent, Map<String, String> mapHeadData,
                               long length, CacheWriter.ProgressListener progressListener)
         throws IOException {
-        CacheDataSource.Factory factory = new CacheDataSource.Factory();
         DataSpec dataSpec = new DataSpec(uri, /* position= */ 0, length);
         long generation;
         synchronized (this) {
@@ -97,10 +104,8 @@ public class CacheHelper {
         CacheWriter writer = null;
         Cache cache = ExoSourceManager.acquireCacheSingleInstance(context, cacheDir);
         try {
-            factory.setCache(cache)
-                .setCacheKeyFactory(ExoSourceManager.keysFor(snapshot))
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                .setUpstreamDataSourceFactory(getDataSourceFactory(context, preview, uerAgent, snapshot));
+            CacheDataSource.Factory factory = Media3DataSourceRouter.streaming(cache, snapshot,
+                getDataSourceFactory(context, preview, uerAgent, snapshot));
 
             // 16.0.0: overlapping preloads must never run or cancel another
             // invocation's writer. Cancellation also covers cache initialization.
@@ -179,7 +184,7 @@ public class CacheHelper {
         }
     }
 
-    private static String indexName(Context context, File dir, Map<String, String> headers) {
+    static String indexName(Context context, File dir, Map<String, String> headers) {
         String root = (dir == null ? ExoSourceManager.filesRoot(context) : dir).getAbsolutePath();
         return "gsy" + ExoSourceManager.cacheScope(
             Collections.singletonMap(root, ExoSourceManager.cacheScope(headers))).substring(0, 64);
@@ -217,8 +222,7 @@ public class CacheHelper {
             try {
                 DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(app),
                     indexName(app, root, snapshot));
-                CacheDataSource.Factory local = new CacheDataSource.Factory()
-                    .setCache(holder.cache).setCacheWriteDataSinkFactory(null);
+                CacheDataSource.Factory local = Media3DataSourceRouter.readOnly(holder.cache);
                 DefaultDownloaderFactory factory = new DefaultDownloaderFactory(local);
                 if (contentId != null) {
                     Download record = index.getDownload(contentId);
@@ -262,6 +266,73 @@ public class CacheHelper {
         index.removeDownload(record.request.id);
     }
 
+    // Post-16.0.0. Only an explicitly completed download can supply a whole
+    // adaptive presentation. An unfinished download must not shadow a live URL.
+    @WorkerThread
+    static DownloadRequest completedAdaptive(Context context, File dir, Map<String, String> headers,
+                                             String url, int type, Cache cache) {
+        if (type != C.CONTENT_TYPE_HLS && type != C.CONTENT_TYPE_DASH && type != C.CONTENT_TYPE_SS) return null;
+        if (!ExoSourceManager.complete(cache, ExoSourceManager.buildCacheKey(url))) return null;
+        DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(context),
+            indexName(context, dir, headers));
+        try (DownloadCursor cursor = index.getDownloads(Download.STATE_COMPLETED)) {
+            while (cursor.moveToNext()) {
+                DownloadRequest request = cursor.getDownload().request;
+                if (!url.equals(request.uri.toString()) || request.timeRange != null || request.byteRange != null
+                    || type != Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType)) continue;
+                CacheDataSource.Factory local = Media3DataSourceRouter.readOnly(cache);
+                if (offlineReady(local, request)) return request;
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (IOException | RuntimeException unavailable) {
+            // An outdated index, a removed segment or an unreadable playlist
+            // must leave the entire online source in control.
+            android.util.Log.w("GSYDownload", "Offline presentation unavailable");
+        }
+        return null;
+    }
+
+    private static boolean offlineReady(CacheDataSource.Factory local, DownloadRequest request)
+        throws IOException, InterruptedException {
+        if (Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType) != C.CONTENT_TYPE_HLS
+            || request.timeRange != null) {
+            new DefaultDownloaderFactory(local).createDownloader(request).download(null);
+            return true;
+        }
+        HlsPlaylist root = ParsingLoadable.load(local.createDataSource(), new HlsPlaylistParser(),
+            request.uri, C.DATA_TYPE_MANIFEST);
+        if (root instanceof HlsMediaPlaylist) return available(local.getCache(), (HlsMediaPlaylist) root);
+        HlsMultivariantPlaylist master = (HlsMultivariantPlaylist) root;
+        if (!request.streamKeys.isEmpty()) master = master.copy(request.streamKeys);
+        for (Uri uri : master.mediaPlaylistUrls) {
+            HlsPlaylist child = ParsingLoadable.load(local.createDataSource(), new HlsPlaylistParser(master, null),
+                uri, C.DATA_TYPE_MANIFEST);
+            if (!(child instanceof HlsMediaPlaylist) || !available(local.getCache(), (HlsMediaPlaylist) child)) return false;
+        }
+        return !master.mediaPlaylistUrls.isEmpty();
+    }
+
+    // Avoid Media3's blocking download path for HLS: playback must not wait on
+    // another writer holding a hole in a stale, previously completed download.
+    private static boolean available(Cache cache, HlsMediaPlaylist playlist) {
+        if (!playlist.hasEndTag || playlist.segments.isEmpty()) return false;
+        for (HlsMediaPlaylist.Segment segment : playlist.segments) {
+            if (!covered(cache, playlist.baseUri, segment)
+                || (segment.initializationSegment != null
+                    && !covered(cache, playlist.baseUri, segment.initializationSegment))) return false;
+        }
+        return true;
+    }
+
+    private static boolean covered(Cache cache, String base, HlsMediaPlaylist.Segment segment) {
+        if (segment.fullSegmentEncryptionKeyUri != null && !ExoSourceManager.complete(cache,
+            androidx.media3.common.util.UriUtil.resolve(base, segment.fullSegmentEncryptionKeyUri))) return false;
+        String key = androidx.media3.common.util.UriUtil.resolve(base, segment.url);
+        return segment.byteRangeLength == C.LENGTH_UNSET ? ExoSourceManager.complete(cache, key)
+            : cache.isCached(key, segment.byteRangeOffset, segment.byteRangeLength);
+    }
+
     public enum Availability { UNKNOWN, PARTIAL, COMPLETE, OFFLINE_READY }
 
     /**
@@ -275,17 +346,16 @@ public class CacheHelper {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("Use a worker thread");
         Map<String, String> snapshot = snapshotHeaders(headers);
         try (ExoSourceManager.PreparedCache caches =
-                 new ExoSourceManager.PreparedCache(context, dir, url, null, snapshot)) {
+                 new ExoSourceManager.PreparedCache(context, dir, url, null, snapshot, false)) {
             if (caches.downloads != null && contentId != null) {
                 DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(context),
                     indexName(context, dir, snapshot));
                 Download record = index.getDownload(contentId);
                 if (record != null && record.request.uri.toString().equals(url)) {
                     if (record.state != Download.STATE_COMPLETED) return Availability.PARTIAL;
-                    CacheDataSource.Factory local = new CacheDataSource.Factory().setCache(caches.downloads.cache)
-                        .setCacheWriteDataSinkFactory(null);
+                    CacheDataSource.Factory local = Media3DataSourceRouter.readOnly(caches.downloads.cache);
                     try {
-                        new DefaultDownloaderFactory(local).createDownloader(record.request).download(null);
+                        if (!offlineReady(local, record.request)) return Availability.PARTIAL;
                         return record.request.keySetId == null ? Availability.OFFLINE_READY : Availability.COMPLETE;
                     } catch (IOException missing) {
                         return Availability.PARTIAL;

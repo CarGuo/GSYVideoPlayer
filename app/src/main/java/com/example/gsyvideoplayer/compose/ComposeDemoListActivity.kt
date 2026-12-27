@@ -69,7 +69,7 @@ private data class DemoEntry(
     val target: Class<*>,
 )
 
-private val DEMO_ENTRIES = listOf(
+private fun demoEntries(context: android.content.Context) = listOf(
     DemoEntry(
         title = "P0 · Wrapper 基础",
         subtitle = "AndroidView 包装 StandardGSYVideoPlayer，复用全部内置 UI（手势/全屏/旋转）",
@@ -151,8 +151,8 @@ private val DEMO_ENTRIES = listOf(
         target = MultiWindowParallelComposeActivity::class.java,
     ),
     DemoEntry(
-        title = "P5-2 · 竖屏短视频 (VerticalPager)",
-        subtitle = "对齐 Java ViewPager2Activity：VerticalPager + 单 controller 跨页 setUp，循环播放",
+        title = context.getString(com.example.gsyvideoplayer.R.string.feed_demo),
+        subtitle = context.getString(com.example.gsyvideoplayer.R.string.feed_gestures),
         target = VerticalShortVideoComposeActivity::class.java,
     ),
     DemoEntry(
@@ -206,6 +206,7 @@ private fun DemoListScreen() {
         }
     ) { padding ->
         val context = LocalContext.current
+        val entries = androidx.compose.runtime.remember(context) { demoEntries(context) }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -213,7 +214,7 @@ private fun DemoListScreen() {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(DEMO_ENTRIES) { entry ->
+            items(entries) { entry ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()

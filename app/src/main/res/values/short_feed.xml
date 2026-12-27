@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feed_demo">Short videos · Preload</string>
+    <string name="feed_gestures">Swipe to switch · Tap to pause · Hold for 2×</string>
+    <string name="feed_settings">Playback settings</string>
+    <string name="feed_source">Video URLs</string>
+    <string name="feed_source_help">One HTTP(S) video URL per line. Leave empty for bundled clips.</string>
+    <string name="feed_invalid">Enter valid HTTP(S) video URLs</string>
+    <string name="feed_apply">Apply</string>
+    <string name="feed_cancel">Cancel</string>
+    <string name="feed_engine">Engine</string>
+    <string name="feed_system">System</string>
+    <string name="feed_preload">Preload next video</string>
+    <string name="feed_disk">Cache while playing</string>
+    <string name="feed_data">Preload only on unmetered networks</string>
+    <string name="feed_diagnostics">Show playback metrics</string>
+    <string name="feed_local">Local clips</string>
+    <string name="feed_remote">Online videos</string>
+    <string name="feed_back">Back</string>
+    <string name="feed_error">Playback failed</string>
+    <string name="feed_retry">Playback failed. Tap to retry</string>
+    <string name="feed_speed">Playing at 2×</string>
+    <string name="feed_mute">Mute</string>
+    <string name="feed_unmute">Unmute</string>
+    <string name="feed_like">Like</string>
+    <string name="feed_unlike">Unlike</string>
+    <string name="feed_play">Play</string>
+    <string name="feed_pause">Pause</string>
+    <string name="feed_source_no">Video %1$d / %2$d</string>
+    <string name="feed_ttff">First frame %1$d ms</string>
+    <string name="feed_preparing">Preparing</string>
+    <string name="feed_warm">Preload reused</string>
+    <string name="feed_cold">Normal load</string>
+    <string name="feed_failed">Preload failed</string>
+    <string name="feed_loaded">Video %1$d ready</string>
+    <string name="feed_loading">Preloading video %1$d</string>
+    <string name="feed_idle">Preload idle</string>
+    <string name="feed_focus">Audio focus unavailable</string>
+    <string name="feed_fit">Fit video</string>
+    <string name="feed_fill">Fill screen</string>
+    <string name="feed_auto">Advance after playback</string>
+    <string name="feed_switch">Switch video</string>
+</resources>

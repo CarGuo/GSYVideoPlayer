@@ -12,6 +12,7 @@ import android.widget.Button;
 import com.example.gsyvideoplayer.databinding.ActivityListVideoBinding;
 import com.example.gsyvideoplayer.databinding.ActivityMainBinding;
 import com.example.gsyvideoplayer.compose.ComposeDemoListActivity;
+import com.example.gsyvideoplayer.compose.host.VerticalShortVideoComposeActivity;
 import com.example.gsyvideoplayer.simple.SimpleActivity;
 import com.example.gsyvideoplayer.utils.JumpUtils;
 import com.shuyu.gsyvideoplayer.GSYVideoManager;
@@ -83,6 +84,8 @@ public class MainActivity extends AppCompatActivity implements View.OnClickListe
         binding.detailSubtitleActivity.setOnClickListener(this);
         binding.detailSubtitleCommonActivity.setOnClickListener(this);
         binding.changeCore.setOnClickListener(this);
+        binding.shortFeed.setOnClickListener(v ->
+            startActivity(new Intent(this, VerticalShortVideoComposeActivity.class)));
         binding.viewPager2Activity.setOnClickListener(this);
         binding.viewPagerDemoActivity.setOnClickListener(this);
         binding.changeCache.setOnClickListener(this);

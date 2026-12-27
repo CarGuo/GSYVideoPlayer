@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="feed_demo">竖滑短视频 · 预加载</string>
+    <string name="feed_gestures">上下滑动切换 · 单击暂停 · 长按 2 倍速</string>
+    <string name="feed_settings">播放设置</string>
+    <string name="feed_source">点播地址</string>
+    <string name="feed_source_help">每行一个 HTTP(S) 点播地址，留空播放内置样片。</string>
+    <string name="feed_invalid">请填写有效的 HTTP(S) 点播地址</string>
+    <string name="feed_apply">应用</string>
+    <string name="feed_cancel">取消</string>
+    <string name="feed_engine">内核</string>
+    <string name="feed_system">系统</string>
+    <string name="feed_preload">预加载下一条</string>
+    <string name="feed_disk">播放时写入缓存</string>
+    <string name="feed_data">仅在非计费网络预加载</string>
+    <string name="feed_diagnostics">显示播放指标</string>
+    <string name="feed_local">内置样片</string>
+    <string name="feed_remote">网络视频</string>
+    <string name="feed_back">返回</string>
+    <string name="feed_error">播放失败</string>
+    <string name="feed_retry">播放失败，点击重试</string>
+    <string name="feed_speed">2 倍速播放</string>
+    <string name="feed_mute">静音</string>
+    <string name="feed_unmute">开启声音</string>
+    <string name="feed_like">喜欢</string>
+    <string name="feed_unlike">取消喜欢</string>
+    <string name="feed_play">播放</string>
+    <string name="feed_pause">暂停</string>
+    <string name="feed_source_no">视频 %1$d / %2$d</string>
+    <string name="feed_ttff">首帧 %1$d ms</string>
+    <string name="feed_preparing">正在准备</string>
+    <string name="feed_warm">已接管预加载</string>
+    <string name="feed_cold">普通加载</string>
+    <string name="feed_failed">预加载失败</string>
+    <string name="feed_loaded">第 %1$d 条已就绪</string>
+    <string name="feed_loading">正在预加载第 %1$d 条</string>
+    <string name="feed_idle">未预加载</string>
+    <string name="feed_focus">未获音频焦点</string>
+    <string name="feed_fit">显示完整画面</string>
+    <string name="feed_fill">铺满屏幕</string>
+    <string name="feed_auto">播放结束后自动切换</string>
+    <string name="feed_switch">切换视频</string>
+</resources>

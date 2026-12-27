@@ -2,7 +2,6 @@ package com.shuyu.gsyvideoplayer.player;
 
 import android.content.Context;
 import android.media.AudioManager;
-import android.media.PlaybackParams;
 import android.net.TrafficStats;
 import android.net.Uri;
 import android.os.Handler;
@@ -14,39 +13,25 @@ import com.shuyu.gsyvideoplayer.cache.ICacheManager;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
 import com.shuyu.gsyvideoplayer.model.VideoOptionModel;
 import com.shuyu.gsyvideoplayer.placeholder.PlaceholderSurface;
+import com.shuyu.gsyvideoplayer.utils.Debuger;
+import com.shuyu.gsyvideoplayer.utils.StreamDataSourceProvider;
 
+import java.io.IOException;
 import java.util.List;
 
-import tv.danmaku.ijk.media.player.AndroidMediaPlayer;
 import tv.danmaku.ijk.media.player.IMediaPlayer;
 
 /**
- * 系统播放器，总觉得不好用
+ * Android 系统播放器适配。设备状态与异步重备由 SystemMediaPlayer 管理。
  * Created by guoshuyu on 2018/1/11.
  */
 
-public class SystemPlayerManager extends BasePlayerManager.WithVolume {
+public class SystemPlayerManager extends BasePlayerManager.WithVolume implements PlaybackStartGuard {
 
     private Context context;
 
-    private AndroidMediaPlayer mediaPlayer;
-
-    private static final class SystemPlayer extends AndroidMediaPlayer implements Controlled {
-        private WithVolume manager;
-
-        @Override public void setVolumeManager(WithVolume manager) {
-            this.manager = manager;
-        }
-
-        @Override public void setVolume(float left, float right) {
-            if (manager != null) manager.onPlayerVolume(this, left, right);
-            else super.setVolume(left, right);
-        }
-
-        @Override public void setOutputVolume(float left, float right) {
-            super.setVolume(left, right);
-        }
-    }
+    private SystemMediaPlayer mediaPlayer;
+    private StreamDataSourceProvider stream;
 
     private Surface surface;
 
@@ -56,14 +41,14 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
 
     private long lastTimeStamp = 0;
 
-    private boolean isPlaying = false;
-    private boolean started;
-    private float requestedSpeed = 1f;
-    private float appliedSpeed = 1f;
-
     private PlaceholderSurface dummySurface;
     private boolean outputDetached;
 
+
+    @Override
+    public void bindStartPermission(Permission permission) {
+        if (mediaPlayer != null) mediaPlayer.bindStartPermission(permission);
+    }
 
     @Override
     public IMediaPlayer getMediaPlayer() {
@@ -73,13 +58,13 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
     @Override
     public void initVideoPlayer(Context context, Message msg, List<VideoOptionModel> optionModelList, ICacheManager cacheManager) {
         this.context = context.getApplicationContext();
-        mediaPlayer = new SystemPlayer();
+        mediaPlayer = new SystemMediaPlayer();
         outputDetached = false;
         surface = null;
         if (dummySurface == null) {
             // Post-15.0.0 / R02: create on EGL's owner without blocking prepare. A late
             // placeholder must not replace a real output or revive a released player.
-            AndroidMediaPlayer owner = mediaPlayer;
+            SystemMediaPlayer owner = mediaPlayer;
             Looper looper = Looper.myLooper();
             PlaceholderSurface.createAsync(new Handler(looper != null ? looper : Looper.getMainLooper()), ready -> {
                 if (ready == null) return;
@@ -88,26 +73,29 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
                     return;
                 }
                 dummySurface = ready;
-                if (outputDetached) bindOutput(ready);
+                if (outputDetached) mediaPlayer.setSurface(ready);
             });
         }
         mediaPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
         release = false;
-        started = isPlaying = false;
-        requestedSpeed = appliedSpeed = 1f;
         GSYModel gsyModel = (GSYModel) msg.obj;
         try {
-            if (gsyModel.isCache() && cacheManager != null) {
+            // Post-16.0.0: stream requests have no URL. Read on demand through
+            // Android MediaDataSource, bypassing both URI parsing and the HTTP proxy.
+            if (gsyModel.getVideoBufferedInputStream() != null) {
+                stream = new StreamDataSourceProvider(gsyModel.getVideoBufferedInputStream(), this.context.getCacheDir());
+                mediaPlayer.setDataSource(stream);
+            } else if (gsyModel.isCache() && cacheManager != null) {
                 cacheManager.doCacheLogic(context, mediaPlayer, gsyModel.getUrl(), gsyModel.getMapHeadData(), gsyModel.getCachePath());
             } else {
                 mediaPlayer.setDataSource(context, Uri.parse(gsyModel.getUrl()), gsyModel.getMapHeadData());
             }
             mediaPlayer.setLooping(gsyModel.isLooping());
             if (gsyModel.getSpeed() != 1 && gsyModel.getSpeed() > 0) {
-                setSpeed(gsyModel.getSpeed());
+                mediaPlayer.setSpeed(gsyModel.getSpeed());
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            Debuger.printfWarning("System data source failed: " + e.getClass().getSimpleName());
             release();
             return;
         }
@@ -120,20 +108,12 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
         Surface requested = (Surface) msg.obj;
         outputDetached = requested == null || !requested.isValid();
         surface = outputDetached ? null : requested;
-        bindOutput(outputDetached ? dummySurface : surface);
-    }
-
-    private void bindOutput(Surface output) {
-        mediaPlayer.setSurface(output);
-        /// 目前setSurface会导致暂时失效然后出现播放的情况，关联 #3649
-        if (started && !isPlaying && mediaPlayer != null && mediaPlayer.isPlaying()) {
-            pause();
-        }
+        mediaPlayer.setSurface(outputDetached ? dummySurface : surface);
     }
 
     @Override
     public void setSpeed(float speed, boolean soundTouch) {
-        setSpeed(speed);
+        if (mediaPlayer != null) mediaPlayer.setSpeed(speed);
     }
 
     @Override
@@ -158,17 +138,30 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
     public void release() {
         outputDetached = false;
         surface = null;
-        if (mediaPlayer != null) {
-            release = true;
-            mediaPlayer.release();
-            mediaPlayer = null;
+        release = true;
+        try {
+            // Let an outstanding readAt exit before native release waits for its reader.
+            if (stream != null) {
+                try {
+                    stream.close();
+                } catch (IOException e) {
+                    Debuger.printfWarning("System stream close failed");
+                }
+            }
+        } finally {
+            stream = null;
+            try {
+                if (mediaPlayer != null) mediaPlayer.release();
+            } finally {
+                mediaPlayer = null;
+                if (dummySurface != null) {
+                    dummySurface.release();
+                    dummySurface = null;
+                }
+                lastTotalRxBytes = 0;
+                lastTimeStamp = 0;
+            }
         }
-        if (dummySurface != null) {
-            dummySurface.release();
-            dummySurface = null;
-        }
-        lastTotalRxBytes = 0;
-        lastTimeStamp = 0;
     }
 
     @Override
@@ -186,7 +179,7 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
 
     @Override
     public void setSpeedPlaying(float speed, boolean soundTouch) {
-        setSpeed(speed);
+        if (mediaPlayer != null) mediaPlayer.setSpeed(speed);
     }
 
 
@@ -194,8 +187,6 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
     public void start() {
         if (mediaPlayer != null) {
             mediaPlayer.start();
-            started = isPlaying = true;
-            setSpeed(requestedSpeed);
         }
     }
 
@@ -203,8 +194,6 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
     public void stop() {
         if (mediaPlayer != null) {
             mediaPlayer.stop();
-            started = false;
-            isPlaying = false;
         }
     }
 
@@ -212,7 +201,6 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
     public void pause() {
         if (mediaPlayer != null) {
             mediaPlayer.pause();
-            isPlaying = false;
         }
     }
 
@@ -282,23 +270,6 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume {
     @Override
     public boolean isSurfaceSupportLockCanvas() {
         return false;
-    }
-
-    private void setSpeed(float speed) {
-        // Post-15.0.0 / #3649: nonzero PlaybackParams can restart a paused MediaPlayer.
-        if (release || !GSYModel.isValidSpeed(speed)) return;
-        requestedSpeed = speed;
-        if (!isPlaying || speed == appliedSpeed) return;
-        if (mediaPlayer != null && mediaPlayer.getInternalMediaPlayer() != null && mediaPlayer.isPlayable()) {
-            try {
-                PlaybackParams playbackParams = new PlaybackParams();
-                playbackParams.setSpeed(speed);
-                mediaPlayer.getInternalMediaPlayer().setPlaybackParams(playbackParams);
-                appliedSpeed = speed;
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
     }
 
     private long getNetSpeed(Context context) {

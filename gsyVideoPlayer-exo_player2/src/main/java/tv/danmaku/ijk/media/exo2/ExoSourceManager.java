@@ -21,7 +21,6 @@ import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.RawResourceDataSource;
 import androidx.media3.datasource.cache.Cache;
-import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.CacheEvictor;
 import androidx.media3.datasource.cache.CacheSpan;
 import androidx.media3.datasource.cache.CacheKeyFactory;
@@ -33,6 +32,7 @@ import androidx.media3.datasource.rtmp.RtmpDataSource;
 import androidx.media3.exoplayer.dash.DashMediaSource;
 import androidx.media3.exoplayer.dash.DefaultDashChunkSource;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.offline.DownloadRequest;
 import androidx.media3.exoplayer.rtsp.RtspMediaSource;
 import androidx.media3.exoplayer.smoothstreaming.DefaultSsChunkSource;
 import androidx.media3.exoplayer.smoothstreaming.SsMediaSource;
@@ -104,8 +104,6 @@ public class ExoSourceManager {
 
     private Map<String, String> mMapHeadData;
 
-    private String mDataSource;
-
     private static volatile ExoMediaSourceInterceptListener sExoMediaSourceInterceptListener;
     private static volatile DatabaseProvider sDatabaseProvider;
     private static DatabaseProvider defaultDatabase;
@@ -136,6 +134,11 @@ public class ExoSourceManager {
      * @param cacheDir    自定义缓存目录
      */
     public MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping, File cacheDir, @Nullable String overrideExtension) {
+        return getMediaSource(dataSource, preview, cacheEnable, isLooping, cacheDir, overrideExtension, false);
+    }
+
+    MediaSource getMediaSource(String dataSource, boolean preview, boolean cacheEnable, boolean isLooping,
+                               File cacheDir, @Nullable String overrideExtension, boolean shortVideo) {
         isCached = false;
         MediaSource mediaSource = null;
         ExoMediaSourceInterceptListener interceptor = sExoMediaSourceInterceptListener;
@@ -145,7 +148,6 @@ public class ExoSourceManager {
         if (mediaSource != null) {
             return mediaSource;
         }
-        mDataSource = dataSource;
         Uri contentUri = Uri.parse(dataSource);
         if ("assets".equals(contentUri.getScheme())) {
             contentUri = assetUri(contentUri);
@@ -153,10 +155,8 @@ public class ExoSourceManager {
         MediaItem mediaItem = MediaItem.fromUri(contentUri);
         int contentType = inferContentType(dataSource, overrideExtension);
 
-        String uerAgent = null;
-        if (mMapHeadData != null) {
-            uerAgent = mMapHeadData.get("User-Agent");
-        }
+        Map<String, String> headers = mMapHeadData == null ? null : CacheHelper.snapshotHeaders(mMapHeadData);
+        String userAgent = headers == null ? null : headers.get("User-Agent");
         if ("android.resource".equals(contentUri.getScheme())) {
             DataSource.Factory factory = new DataSource.Factory() {
                 @Override
@@ -186,43 +186,46 @@ public class ExoSourceManager {
             return new ProgressiveMediaSource.Factory(factory).createMediaSource(mediaItem);
         }
 
+        if (contentType == C.CONTENT_TYPE_RTSP) {
+            RtspMediaSource.Factory rtsp = new RtspMediaSource.Factory();
+            if (userAgent != null) rtsp.setUserAgent(userAgent);
+            // Keep the legacy connect timeout as fallback for existing callers.
+            int timeout = sRtspTimeout > 0 ? sRtspTimeout : sHttpConnectTimeout;
+            if (timeout > 0) rtsp.setTimeoutMs(timeout);
+            return rtsp.setForceUseRtpTcp(isForceRtspTcp).createMediaSource(mediaItem);
+        }
+        if (contentType == TYPE_RTMP) {
+            return new ProgressiveMediaSource.Factory(transferRate.observe(new RtmpDataSource.Factory()),
+                new DefaultExtractorsFactory()).createMediaSource(mediaItem);
+        }
+
+        PreparedCache prepared = cacheEnable ? preparedCache : null;
+        if (prepared != null && !prepared.matches(dataSource, cacheDir, contentType, headers)) {
+            // A changed URL or account must not inherit the previous download or its selected tracks.
+            prepared = null;
+            cacheEnable = false;
+        }
+        if (prepared != null && prepared.adaptiveDownload != null) {
+            mediaItem = mediaItem.buildUpon().setStreamKeys(prepared.adaptiveDownload.streamKeys).build();
+        }
+        Media3DataSourceRouter route = route(dataSource, cacheEnable, preview, cacheDir, headers, contentType, prepared);
         switch (contentType) {
             case C.CONTENT_TYPE_SS:
-                mediaSource = new SsMediaSource.Factory(new DefaultSsChunkSource.Factory(getDataSourceFactoryCache(mAppContext, cacheEnable, preview, cacheDir, uerAgent)),
-                    withDownloads(getDataSourceFactory(mAppContext, preview, uerAgent, mMapHeadData)))
+                return new SsMediaSource.Factory(new DefaultSsChunkSource.Factory(route.media), route.manifest)
                     .createMediaSource(mediaItem);
-                break;
-
-            case C.CONTENT_TYPE_RTSP:
-                RtspMediaSource.Factory rtspFactory = new RtspMediaSource.Factory();
-                if (uerAgent != null) {
-                    rtspFactory.setUserAgent(uerAgent);
-                }
-                // Keep the legacy connect timeout as fallback for existing callers.
-                int rtspTimeout = sRtspTimeout > 0 ? sRtspTimeout : sHttpConnectTimeout;
-                if (rtspTimeout > 0) rtspFactory.setTimeoutMs(rtspTimeout);
-                rtspFactory.setForceUseRtpTcp(isForceRtspTcp);
-                mediaSource = rtspFactory.createMediaSource(mediaItem);
-                break;
-
             case C.CONTENT_TYPE_DASH:
-                mediaSource = new DashMediaSource.Factory(new DefaultDashChunkSource.Factory(getDataSourceFactoryCache(mAppContext, cacheEnable, preview, cacheDir, uerAgent)),
-                    withDownloads(getDataSourceFactory(mAppContext, preview, uerAgent, mMapHeadData)))
+                return new DashMediaSource.Factory(new DefaultDashChunkSource.Factory(route.media), route.manifest)
                     .createMediaSource(mediaItem);
-                break;
             case C.CONTENT_TYPE_HLS:
-                mediaSource = new HlsMediaSource.Factory(getDataSourceFactoryCache(mAppContext, cacheEnable, preview, cacheDir, uerAgent)).setAllowChunklessPreparation(true).createMediaSource(mediaItem);
-                break;
-            case TYPE_RTMP:
-                RtmpDataSource.Factory rtmpDataSourceFactory = new RtmpDataSource.Factory();
-                mediaSource = new ProgressiveMediaSource.Factory(transferRate.observe(rtmpDataSourceFactory), new DefaultExtractorsFactory()).createMediaSource(mediaItem);
-                break;
-            case C.CONTENT_TYPE_OTHER:
+                return new HlsMediaSource.Factory(route).setAllowChunklessPreparation(true).createMediaSource(mediaItem);
             default:
-                mediaSource = new ProgressiveMediaSource.Factory(getDataSourceFactoryCache(mAppContext, cacheEnable, preview, cacheDir, uerAgent), new DefaultExtractorsFactory()).createMediaSource(mediaItem);
-                break;
+                ProgressiveMediaSource.Factory progressive =
+                    new ProgressiveMediaSource.Factory(route.media, new DefaultExtractorsFactory());
+                // Post-16.0.0. Check after an allocator segment instead of a full MiB for short
+                // progressive feeds. Keep regular playback and adaptive protocol defaults intact.
+                if (shortVideo) progressive.setContinueLoadingCheckIntervalBytes(C.DEFAULT_BUFFER_SEGMENT_SIZE);
+                return progressive.createMediaSource(mediaItem);
         }
-        return mediaSource;
     }
 
     // 16.0.0: IJK treats the authority of assets://dir/clip as part of the asset
@@ -338,6 +341,7 @@ public class ExoSourceManager {
     }
 
     synchronized void attach(PreparedCache prepared) {
+        if (preparedCache != null && preparedCache != prepared) preparedCache.close();
         preparedCache = prepared;
     }
 
@@ -669,43 +673,38 @@ public class ExoSourceManager {
         ExoSourceManager.isForceRtspTcp = isForceRtspTcp;
     }
 
-    /**
-     * 获取SourceFactory，是否带Cache
-     */
-    private DataSource.Factory getDataSourceFactoryCache(Context context, boolean cacheEnable, boolean preview, File cacheDir, String uerAgent) {
-        if (cacheEnable) {
-            if (preparedCache != null) isCached = preparedCache.complete;
-            CacheHolder cacheHolder = preparedCache != null ? preparedCache.streaming : acquireCacheHolder(context, cacheDir);
-            if (cacheHolder != null && cacheHolder.cache != null) {
-                Cache cache = cacheHolder.cache;
-                DataSink.Factory cacheSinkFactory = null;
-                ExoMediaSourceInterceptListener interceptor = sExoMediaSourceInterceptListener;
-                if (interceptor != null) {
-                    cacheSinkFactory = interceptor.cacheWriteDataSinkFactory(cacheHolder.cachePath, mDataSource);
-                }
-                if (preparedCache == null) {
-                    isCached = isProgressive(mDataSource, null) && complete(cache, buildCacheKey(mDataSource, mMapHeadData));
-                }
-                CacheDataSource.Factory factory = new CacheDataSource.Factory();
-                CacheDataSource.Factory dataSourceFactory = factory.setCache(cache)
-                    .setCacheKeyFactory(keysFor(mMapHeadData))
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-                    .setUpstreamDataSourceFactory(getDataSourceFactory(context, preview, uerAgent, mMapHeadData));
-                if (cacheSinkFactory != null) {
-                    dataSourceFactory.setCacheWriteDataSinkFactory(cacheSinkFactory);
-                }
-                return withDownloads(dataSourceFactory);
-            }
-        }
-        return withDownloads(getDataSourceFactory(context, preview, uerAgent, mMapHeadData));
+    static boolean supportsHttpCache(String url, @Nullable String overrideExtension) {
+        if (TextUtils.isEmpty(url)) return false;
+        Uri uri = Uri.parse(url);
+        if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        int type = inferContentType(url, overrideExtension);
+        return type == C.CONTENT_TYPE_OTHER || type == C.CONTENT_TYPE_HLS
+            || type == C.CONTENT_TYPE_DASH || type == C.CONTENT_TYPE_SS;
     }
 
-    private DataSource.Factory withDownloads(DataSource.Factory upstream) {
-        if (preparedCache != null && preparedCache.downloads != null && !preparedCache.useStreamingOnly) {
-            upstream = new CacheDataSource.Factory().setCache(preparedCache.downloads.cache)
-                .setCacheWriteDataSinkFactory(null).setUpstreamDataSourceFactory(upstream);
+    private Media3DataSourceRouter route(String url, boolean cacheEnable, boolean preview, File dir,
+                                         Map<String, String> headers, int contentType, PreparedCache prepared) {
+        CacheHolder stream = null;
+        DataSink.Factory sink = null;
+        if (cacheEnable) {
+            if (prepared != null) {
+                isCached = prepared.complete;
+                if (prepared.useDownloads()) {
+                    return Media3DataSourceRouter.offline(prepared.downloads.cache);
+                }
+                stream = prepared.streaming;
+            } else {
+                stream = acquireCacheHolder(mAppContext, dir);
+                isCached = contentType == C.CONTENT_TYPE_OTHER && stream != null
+                    && complete(stream.cache, buildCacheKey(url, headers));
+            }
+            ExoMediaSourceInterceptListener interceptor = sExoMediaSourceInterceptListener;
+            if (stream != null && interceptor != null) {
+                sink = interceptor.cacheWriteDataSinkFactory(stream.cachePath, url);
+            }
         }
-        return transferRate.observe(upstream);
+        return Media3DataSourceRouter.online(getDataSourceFactory(mAppContext, preview, null, headers),
+            stream == null ? null : stream.cache, headers, sink, transferRate);
     }
 
     private synchronized CacheHolder acquireCacheHolder(Context context, File cacheDir) {
@@ -900,9 +899,33 @@ public class ExoSourceManager {
         final CacheHolder downloads;
         final boolean complete;
         final boolean useStreamingOnly;
+        final DownloadRequest adaptiveDownload;
+        private final String source;
+        private final File directory;
+        private final int contentType;
+        private final String scope;
         private boolean closed;
 
+        boolean matches(String url, File dir, int type, Map<String, String> headers) {
+            return url.equals(source) && type == contentType && java.util.Objects.equals(directory, dir)
+                && scope.equals(cacheScope(headers));
+        }
+
+        boolean useDownloads() {
+            return (complete && !useStreamingOnly) || adaptiveDownload != null;
+        }
+
         PreparedCache(Context context, File dir, String url, String type, Map<String, String> headers) {
+            this(context, dir, url, type, headers, true);
+        }
+
+        PreparedCache(Context context, File dir, String url, String type, Map<String, String> headers,
+                      boolean forPlayback) {
+            headers = CacheHelper.snapshotHeaders(headers);
+            source = url;
+            directory = dir;
+            scope = cacheScope(headers);
+            contentType = TextUtils.isEmpty(url) ? C.CONTENT_TYPE_OTHER : inferContentType(url, type);
             CacheHolder stream = null;
             CacheHolder retained = null;
             try {
@@ -915,6 +938,8 @@ public class ExoSourceManager {
                 useStreamingOnly = progressive && !downloaded && stream != null
                     && refreshCompletion(stream.cache, stream.cachePath, buildCacheKey(url, headers));
                 complete = downloaded || useStreamingOnly;
+                adaptiveDownload = forPlayback && !progressive && retained != null && !TextUtils.isEmpty(url)
+                    ? CacheHelper.completedAdaptive(context, dir, headers, url, contentType, retained.cache) : null;
                 streaming = stream;
                 downloads = retained;
             } catch (RuntimeException e) {
