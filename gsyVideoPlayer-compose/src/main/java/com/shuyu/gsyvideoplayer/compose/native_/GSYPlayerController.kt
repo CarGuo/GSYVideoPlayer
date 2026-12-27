@@ -7,6 +7,7 @@ import com.shuyu.gsyvideoplayer.GSYVideoManager
 import com.shuyu.gsyvideoplayer.GSYVideoBaseManager
 import com.shuyu.gsyvideoplayer.PlaybackSnapshot
 import com.shuyu.gsyvideoplayer.utils.CommonUtil
+import com.shuyu.gsyvideoplayer.builder.ControllerOptions
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack
 import com.shuyu.gsyvideoplayer.listener.VideoAllCallBack
@@ -101,6 +102,7 @@ class GSYPlayerController internal constructor() {
         val builder: GSYVideoOptionBuilder,
         var play: Boolean,
         var previousSource: Any?,
+        var seekOverride: Long? = null,
     )
 
     private var request: Setup? = null
@@ -181,7 +183,11 @@ class GSYPlayerController internal constructor() {
     private val internalDispatcher: VideoAllCallBack = object : GSYSampleCallBack() {
         override fun onStartPrepared(url: String?, vararg objects: Any?) {
             lastError = null
-            activeHost()?.let { syncFromHost(it) }
+            activeHost()?.let { player ->
+                // 16.0.0: lazy 在真正准备时会重新绑定。业务回调中设置的位置仍属于本次起播。
+                if (objects.lastOrNull() === player) admittedSource = player.sourceBinding()
+                syncFromHost(player)
+            }
             _events.tryEmit(GSYPlayerEvent.StartPrepared)
             try { userCallback?.onStartPrepared(url, *objects) } catch (_: Throwable) {}
         }
@@ -305,24 +311,17 @@ class GSYPlayerController internal constructor() {
         }
     }
 
-    private fun submitSetup(builder: GSYVideoOptionBuilder, autoPlay: Boolean) {
+    fun setUp(builder: GSYVideoOptionBuilder, autoPlay: Boolean = false) {
         if (released) return
         cancelStart()
         cancelSetup()
         // 16.0.0: 等待退出窗口时也要冻结本次请求，禁止下一条 URL 借用上一条的鉴权头。
-        val frozen = builder.snapshotForPlayback()
+        val frozen = options.snapshot(builder)
         pendingCachePath?.let { frozen.setCachePath(it) }
         pendingHeaders?.let { frozen.setMapHeadData(it) }
         pendingHeaders = null
         this.request = Setup(frozen, autoPlay, host?.activeWindow()?.sourceBinding())
         activeHost()?.let(::configureHost)
-    }
-
-    fun setUp(builder: GSYVideoOptionBuilder, autoPlay: Boolean = false) {
-        if (released) return
-        // Explicit Builder options take precedence over earlier direct controller setters.
-        clearPendingSetters()
-        submitSetup(builder, autoPlay)
     }
 
     fun setUp(
@@ -336,16 +335,7 @@ class GSYPlayerController internal constructor() {
             .setUrl(url)
             .setCacheWithPlay(cacheWithPlay)
             .setVideoTitle(title)
-        pendingLooping?.let(b::setLooping)
-        pendingStartAfterPrepared?.let(b::setStartAfterPrepared)
-        pendingOverrideExtension?.let(b::setOverrideExtension)
-        pendingShowPauseCover?.let(b::setShowPauseCover)
-        pendingReleaseWhenLossAudio?.let(b::setReleaseWhenLossAudio)
-        if (pendingSeekOnStart >= 0L) {
-            b.setSeekOnStart(pendingSeekOnStart)
-            pendingSeekOnStart = -1L
-        }
-        submitSetup(b, autoPlay)
+        setUp(b, autoPlay)
     }
 
     @Deprecated(
@@ -466,7 +456,7 @@ class GSYPlayerController internal constructor() {
             configureHost(current)
             if (!hostPaused && activeHost() === current) current.onHostResume()
         } else {
-            if (!move && old !== player) reapplyPendingSetters(current)
+            if (!move && old !== player) options.applyTo(current)
             if (!hostPaused) {
                 if (move) current.resumeInline() else current.onHostResume()
             }
@@ -574,8 +564,9 @@ class GSYPlayerController internal constructor() {
             return
         }
         request = null
-        pendingSeekOnStart = -1L
         admittedSource = player.sourceBinding()
+        // build 触发的同步状态回调也能更改进度，此时 Builder 可能已把原值交给 View。
+        setup.seekOverride?.let(player::setSeekOnStart)
         lastError = null
         installInternalCallback(player)
         installLowLevelHooks(player)
@@ -811,12 +802,7 @@ class GSYPlayerController internal constructor() {
 
     private var pendingHeaders: Map<String, String>? = null
     private var pendingCachePath: java.io.File? = null
-    private var pendingSeekOnStart: Long = -1L
-    private var pendingLooping: Boolean? = null
-    private var pendingStartAfterPrepared: Boolean? = null
-    private var pendingOverrideExtension: String? = null
-    private var pendingShowPauseCover: Boolean? = null
-    private var pendingReleaseWhenLossAudio: Boolean? = null
+    private val options = ControllerOptions()
 
     private fun requireMainThread(name: String) {
         if (Looper.myLooper() !== Looper.getMainLooper()) {
@@ -849,14 +835,19 @@ class GSYPlayerController internal constructor() {
 
     /**
      * 设置 prepared 之后自动 seek 到的位置，对应 [com.shuyu.gsyvideoplayer.video.base.GSYVideoView.setSeekOnStart]。
-     * 列表分页 / 历史进度恢复场景常用。
+     * 仅对一次起播生效，传 0 可取消。等待配置或尚未起播时属于该媒体，已起播后留给下一次 setUp。
      */
     fun setSeekOnStart(positionMs: Long) {
         requireMainThread("setSeekOnStart")
         if (released) return
-        pendingSeekOnStart = positionMs
-        request?.builder?.setSeekOnStart(positionMs)
-        activeHost()?.setSeekOnStart(positionMs)
+        // 16.0.0: 起播位置只交给一个请求。退窗时新请求不能写到旧 View，已接纳的请求也不能再传给下一条。
+        val player = host?.activeWindow()
+        val waiting = currentRequest(player)
+        when {
+            waiting != null -> waiting.seekOverride = positionMs
+            player != null && player.awaitingStart(admittedSource) -> player.setSeekOnStart(positionMs)
+            else -> options.seekOnStart = positionMs
+        }
     }
 
     /**
@@ -865,7 +856,7 @@ class GSYPlayerController internal constructor() {
     fun setLooping(looping: Boolean) {
         requireMainThread("setLooping")
         if (released) return
-        pendingLooping = looping
+        options.looping = looping
         request?.builder?.setLooping(looping)
         activeHost()?.setLooping(looping)
     }
@@ -877,7 +868,7 @@ class GSYPlayerController internal constructor() {
     fun setStartAfterPrepared(startAfterPrepared: Boolean) {
         requireMainThread("setStartAfterPrepared")
         if (released) return
-        pendingStartAfterPrepared = startAfterPrepared
+        options.startAfterPrepared = startAfterPrepared
         request?.builder?.setStartAfterPrepared(startAfterPrepared)
         activeHost()?.setStartAfterPrepared(startAfterPrepared)
     }
@@ -890,7 +881,7 @@ class GSYPlayerController internal constructor() {
     fun setOverrideExtension(overrideExtension: String?) {
         requireMainThread("setOverrideExtension")
         if (released) return
-        pendingOverrideExtension = overrideExtension
+        options.overrideExtension = overrideExtension
         request?.builder?.setOverrideExtension(overrideExtension)
         activeHost()?.setOverrideExtension(overrideExtension)
     }
@@ -901,7 +892,7 @@ class GSYPlayerController internal constructor() {
     fun setShowPauseCover(showPauseCover: Boolean) {
         requireMainThread("setShowPauseCover")
         if (released) return
-        pendingShowPauseCover = showPauseCover
+        options.showPauseCover = showPauseCover
         request?.builder?.setShowPauseCover(showPauseCover)
         activeHost()?.setShowPauseCover(showPauseCover)
     }
@@ -913,31 +904,9 @@ class GSYPlayerController internal constructor() {
     fun setReleaseWhenLossAudio(releaseWhenLossAudio: Boolean) {
         requireMainThread("setReleaseWhenLossAudio")
         if (released) return
-        pendingReleaseWhenLossAudio = releaseWhenLossAudio
+        options.releaseWhenLossAudio = releaseWhenLossAudio
         request?.builder?.setReleaseWhenLossAudio(releaseWhenLossAudio)
         activeHost()?.setReleaseWhenLossAudio(releaseWhenLossAudio)
-    }
-
-    private fun clearPendingSetters() {
-        pendingSeekOnStart = -1L
-        pendingLooping = null
-        pendingStartAfterPrepared = null
-        pendingOverrideExtension = null
-        pendingShowPauseCover = null
-        pendingReleaseWhenLossAudio = null
-    }
-
-    /**
-     * 把 [P1-5] 缓存的 setter 值在 attach 新 host（含全屏克隆体）时一次性 reapply。
-     * 由 [attachHost] 内部调用，对外不暴露。
-     */
-    private fun reapplyPendingSetters(player: GSYComposeHostPlayer) {
-        if (pendingSeekOnStart >= 0) player.setSeekOnStart(pendingSeekOnStart)
-        pendingLooping?.let { player.setLooping(it) }
-        pendingStartAfterPrepared?.let { player.setStartAfterPrepared(it) }
-        pendingOverrideExtension?.let { player.setOverrideExtension(it) }
-        pendingShowPauseCover?.let { player.setShowPauseCover(it) }
-        pendingReleaseWhenLossAudio?.let { player.setReleaseWhenLossAudio(it) }
     }
 
     private fun releaseHost(root: GSYComposeHostPlayer) {
@@ -959,7 +928,7 @@ class GSYPlayerController internal constructor() {
         request = null
         admittedSource = null
         pendingHeaders = null
-        pendingSeekOnStart = -1L
+        options.seekOnStart = null
         stopTicking()
         host?.let { old ->
             try {

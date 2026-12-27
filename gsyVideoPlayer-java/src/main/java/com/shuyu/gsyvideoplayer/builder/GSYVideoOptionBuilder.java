@@ -40,6 +40,40 @@ public class GSYVideoOptionBuilder implements Cloneable {
     }
 
 
+    // 16.0.0: Compose 只补齐未指定的选项。显式 false、null、0 也必须覆盖控制器默认值。
+    // 基本类型随 snapshotForPlayback 一起复制，复用 Builder 不会改变已经排队的请求。
+    private boolean loopingSet;
+    private boolean startAfterPreparedSet;
+    private boolean overrideExtensionSet;
+    private boolean showPauseCoverSet;
+    private boolean releaseWhenLossAudioSet;
+    private boolean seekOnStartSet;
+
+    // 兼容在子类中直接配置受保护字段的 Builder。
+    boolean hasLooping() {
+        return loopingSet || mLooping;
+    }
+
+    boolean hasStartAfterPrepared() {
+        return startAfterPreparedSet || !mStartAfterPrepared;
+    }
+
+    boolean hasOverrideExtension() {
+        return overrideExtensionSet || mOverrideExtension != null;
+    }
+
+    boolean hasShowPauseCover() {
+        return showPauseCoverSet || !mShowPauseCover;
+    }
+
+    boolean hasReleaseWhenLossAudio() {
+        return releaseWhenLossAudioSet || !mReleaseWhenLossAudio;
+    }
+
+    boolean hasSeekOnStart() {
+        return seekOnStartSet || mSeekOnStart >= 0;
+    }
+
     //退出全屏显示的案件图片
     protected int mShrinkImageRes = -1;
 
@@ -213,6 +247,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 设置循环
      */
     public GSYVideoOptionBuilder setLooping(boolean looping) {
+        loopingSet = true;
         this.mLooping = looping;
         return this;
     }
@@ -325,6 +360,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param showPauseCover 默认true
      */
     public GSYVideoOptionBuilder setShowPauseCover(boolean showPauseCover) {
+        showPauseCoverSet = true;
         this.mShowPauseCover = showPauseCover;
         return this;
     }
@@ -377,6 +413,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * 需要在startPlayLogic之前，即播放开始之前
      */
     public GSYVideoOptionBuilder setSeekOnStart(long seekOnStart) {
+        seekOnStartSet = true;
         this.mSeekOnStart = seekOnStart;
         return this;
     }
@@ -417,6 +454,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param startAfterPrepared 默认true，false的时候需要在prepared后调用startAfterPrepared()
      */
     public GSYVideoOptionBuilder setStartAfterPrepared(boolean startAfterPrepared) {
+        startAfterPreparedSet = true;
         this.mStartAfterPrepared = startAfterPrepared;
         return this;
     }
@@ -428,6 +466,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param releaseWhenLossAudio 默认true，false的时候只会暂停
      */
     public GSYVideoOptionBuilder setReleaseWhenLossAudio(boolean releaseWhenLossAudio) {
+        releaseWhenLossAudioSet = true;
         this.mReleaseWhenLossAudio = releaseWhenLossAudio;
         return this;
     }
@@ -572,6 +611,7 @@ public class GSYVideoOptionBuilder implements Cloneable {
      * @param overrideExtension 比如传入 m3u8,mp4,avi 等类型
      */
     public GSYVideoOptionBuilder setOverrideExtension(String overrideExtension) {
+        overrideExtensionSet = true;
         this.mOverrideExtension = overrideExtension;
         return this;
     }
@@ -670,7 +710,8 @@ public class GSYVideoOptionBuilder implements Cloneable {
         gsyVideoPlayer.setDismissControlTime(mDismissControlTime);
 
 
-        if (mSeekOnStart > 0) {
+        // 16.0.0: 允许显式清零。普通 Java Builder 未指定时，保留 View 直接设置的位置。
+        if (hasSeekOnStart()) {
             gsyVideoPlayer.setSeekOnStart(mSeekOnStart);
         }
 

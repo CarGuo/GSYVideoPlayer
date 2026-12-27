@@ -4,9 +4,12 @@ import android.content.Context
 import android.media.MediaPlayer
 import android.os.Looper
 import android.view.ContextThemeWrapper
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.shuyu.gsyvideoplayer.GSYVideoBaseManager
 import com.shuyu.gsyvideoplayer.GSYVideoManager
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
+import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoView
 import com.shuyu.gsyvideoplayer.video.base.GSYVideoViewBridge
 import org.junit.After
@@ -21,6 +24,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import tv.danmaku.ijk.media.exo2.ExoSourceManager
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -248,6 +252,218 @@ class GSYPlayerLifecyclePauseTest {
         } finally {
             controller.dispose()
         }
+    }
+
+    // 16.0.0: A URL-only Builder must preserve controller options regardless of Surface timing.
+    @Test
+    fun extensionlessHlsUsesControllerOverride() = checkExtensionlessSource("m3u8", HlsMediaSource::class.java)
+
+    @Test
+    fun extensionlessDashUsesControllerOverride() = checkExtensionlessSource("mpd", DashMediaSource::class.java)
+
+    private fun checkExtensionlessSource(
+        extension: String,
+        expected: Class<*>,
+    ) = withController(attach = false) { controller ->
+        controller.setOverrideExtension(extension)
+        controller.setUp(GSYVideoOptionBuilder().setUrl("https://media.invalid/play?id=1"), autoPlay = true)
+        controller.attachHost(player)
+        shadowOf(Looper.getMainLooper()).idle()
+        val item = backend.sources.single()
+        val manager = ExoSourceManager.newInstance(player.context, null)
+        try {
+            val source = manager.getMediaSource(item.url, false, item.cache, item.loop, item.path, item.extension)
+            assertEquals(expected, source.javaClass)
+        } finally {
+            manager.release()
+        }
+    }
+
+    @Test
+    fun urlOnlyBuilderPreservesPreload() = withController { controller ->
+        controller.setStartAfterPrepared(false)
+        controller.setUp(GSYVideoOptionBuilder().setUrl("file:///preload"), autoPlay = true)
+        completePreparation()
+        assertEquals(GSYVideoView.CURRENT_STATE_PAUSE, player.currentState)
+        assertEquals(0, backend.startCalls)
+    }
+
+    @Test
+    fun urlOnlyBuilderPreservesSeekBeforeAttach() = withController(attach = false) { controller ->
+        controller.setSeekOnStart(1_250L)
+        controller.setUp(GSYVideoOptionBuilder().setUrl("file:///one"), autoPlay = true)
+        controller.attachHost(player)
+        completePreparation()
+        assertEquals(listOf(1_250L), backend.seekTargets)
+    }
+
+    @Test
+    fun urlOnlyBuilderPreservesSeekAfterAttach() = withController { controller ->
+        controller.setSeekOnStart(1_250L)
+        controller.setUp(GSYVideoOptionBuilder().setUrl("file:///one"), autoPlay = true)
+        completePreparation()
+        assertEquals(listOf(1_250L), backend.seekTargets)
+    }
+
+    @Test
+    fun explicitZeroInBuilderClearsStartupSeek() = withController { controller ->
+        controller.setSeekOnStart(1_250L)
+        controller.setUp(GSYVideoOptionBuilder().setUrl("file:///one").setSeekOnStart(0L), autoPlay = true)
+        completePreparation()
+        assertEquals(1, backend.startCalls)
+        assertTrue(backend.seekTargets.isEmpty())
+    }
+
+    // 16.0.0: A startup seek belongs to one source, even when preparation is interrupted.
+    @Test
+    fun seekSetAfterSetupIsConsumedOnlyByThatSource() = withController { controller ->
+        controller.setUp("file:///one", autoPlay = true)
+        controller.setSeekOnStart(1_250L)
+        completePreparation()
+        assertEquals(listOf(1_250L), backend.seekTargets)
+        controller.setUp("file:///two", autoPlay = true)
+        completePreparation()
+        assertEquals(listOf("file:///one", "file:///two"), backend.sources.map { it.url })
+        assertEquals(listOf(1_250L), backend.seekTargets)
+    }
+
+    @Test
+    fun replacingUnstartedSourceDiscardsItsSeek() = withController { controller ->
+        controller.setSeekOnStart(1_250L)
+        controller.setUp("file:///one", autoPlay = false)
+        controller.setUp("file:///two", autoPlay = true)
+        completePreparation()
+        assertEquals("file:///two", backend.sources.single().url)
+        assertTrue(backend.seekTargets.isEmpty())
+    }
+
+    @Test
+    fun replacingQueuedSourceDiscardsSeekSetDuringWindowExit() = withController { controller ->
+        val main = shadowOf(Looper.getMainLooper())
+        controller.setUp("file:///current", autoPlay = true)
+        completePreparation()
+        player.leavingWindow(true)
+        assertFalse(player.canSetUp())
+        controller.setUp("file:///queued", autoPlay = true)
+        controller.setSeekOnStart(1_250L)
+        controller.setUp("file:///replacement", autoPlay = true)
+        player.leavingWindow(false)
+        main.idleFor(2_100, TimeUnit.MILLISECONDS)
+        completePreparation()
+        assertEquals(listOf("file:///current", "file:///replacement"), backend.sources.map { it.url })
+        assertTrue(backend.seekTargets.isEmpty())
+    }
+
+    @Test
+    fun explicitDefaultsOverrideOnlyTheirOwnOptionsAndLeaveBuilderReusable() = withController { controller ->
+        val builder = GSYVideoOptionBuilder().setUrl("file:///one")
+            .setLooping(false).setOverrideExtension(null).setReleaseWhenLossAudio(true)
+        controller.setLooping(true)
+        controller.setOverrideExtension("m3u8")
+        controller.setReleaseWhenLossAudio(false)
+        controller.setShowPauseCover(false)
+        controller.setUp(builder)
+        assertEquals(Source("file:///one", false, false, null, null), player.currentSource())
+        assertTrue(player.isReleaseWhenLossAudio)
+        assertFalse(player.isShowPauseCover)
+
+        controller.setShowPauseCover(true)
+        controller.setUp(builder.setUrl("file:///two"))
+        assertTrue(player.isShowPauseCover)
+        controller.setUp("file:///three")
+        assertEquals(Source("file:///three", false, false, null, null), player.currentSource())
+        assertTrue(player.isReleaseWhenLossAudio)
+    }
+
+    @Test
+    fun preloadedSourceConsumesItsOwnSeekAndPlayingSourceStagesTheNext() = withController { controller ->
+        controller.setStartAfterPrepared(false)
+        controller.setUp("file:///one", autoPlay = true)
+        completePreparation()
+        controller.setSeekOnStart(900L)
+        assertTrue(backend.seekTargets.isEmpty())
+        controller.resume()
+        assertEquals(listOf(900L), backend.seekTargets)
+
+        controller.setSeekOnStart(2_000L)
+        controller.setUp(GSYVideoOptionBuilder().setUrl("file:///two").setStartAfterPrepared(true), true)
+        completePreparation()
+        controller.setUp("file:///three", autoPlay = true)
+        completePreparation()
+        assertEquals(3, backend.startCalls)
+        assertEquals(listOf(900L, 2_000L), backend.seekTargets)
+    }
+
+    @Test
+    fun javaBuilderLeavesDirectSeekAloneUnlessExplicitlyCleared() {
+        player.setSeekOnStart(1_250L)
+        GSYVideoOptionBuilder().setUrl("file:///one").build(player)
+        assertEquals(1_250L, player.seekOnStart)
+        GSYVideoOptionBuilder().setUrl("file:///two").setSeekOnStart(0L).build(player)
+        assertEquals(0L, player.seekOnStart)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun lazySetupHonorsSeekFromStartCallbackOnlyOnce() = withController { controller ->
+        controller.setUserVideoAllCallBack(object : GSYSampleCallBack() {
+            override fun onStartPrepared(url: String?, vararg objects: Any?) {
+                if (url == "file:///one") controller.setSeekOnStart(1_250L)
+            }
+        })
+        controller.setUp(GSYVideoOptionBuilder().setUrl("file:///one").setSetUpLazy(true), true)
+        completePreparation()
+        assertEquals(listOf(1_250L), backend.seekTargets)
+        controller.setUp("file:///two", autoPlay = true)
+        completePreparation()
+        assertEquals(listOf(1_250L), backend.seekTargets)
+    }
+
+    @Test
+    fun seekChangedDuringAdmissionReplacesEarlierPosition() = withController { controller ->
+        var first = true
+        val builder = GSYVideoOptionBuilder().setUrl("file:///one").setSeekOnStart(900L)
+            .setGSYStateUiListener { state ->
+                if (first && state == GSYVideoView.CURRENT_STATE_NORMAL) {
+                    first = false
+                    controller.setSeekOnStart(1_250L)
+                }
+            }
+        controller.setUp(builder, autoPlay = true)
+        completePreparation()
+        assertEquals(listOf(1_250L), backend.seekTargets)
+    }
+
+    @Test
+    fun customBuilderRetainsItsOwnFormatAndStartingPosition() = withController { controller ->
+        val builder = object : GSYVideoOptionBuilder() {
+            init {
+                mOverrideExtension = "mpd"
+                mSeekOnStart = 800L
+            }
+        }
+        controller.setOverrideExtension("m3u8")
+        controller.setSeekOnStart(1_250L)
+        controller.setUp(builder.setUrl("https://media.invalid/play"), autoPlay = true)
+        completePreparation()
+        assertEquals("mpd", backend.sources.single().extension)
+        assertEquals(listOf(800L), backend.seekTargets)
+    }
+
+    private fun withController(attach: Boolean = true, block: (GSYPlayerController) -> Unit) {
+        val controller = GSYPlayerController()
+        try {
+            if (attach) controller.attachHost(player)
+            block(controller)
+        } finally {
+            controller.dispose()
+        }
+    }
+
+    private fun completePreparation() {
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(GSYVideoView.CURRENT_STATE_PREPAREING, player.currentState)
+        player.onPrepared()
     }
 
     private fun bufferStart() {

@@ -25,6 +25,14 @@ public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
     // 16.0.0: A direct View release invalidates queued controller work too.
     final Object playbackBinding() { return mPlaybackBinding; }
     final Object sourceBinding() { return mSourceBinding; }
+
+    // 16.0.0: 已接纳但尚未起播的媒体（含预加载暂停）可接收本次起播位置。
+    final boolean awaitingStart(Object admittedSource) {
+        if (mSourceBinding != admittedSource) return false;
+        return mCurrentState == CURRENT_STATE_NORMAL || mCurrentState == CURRENT_STATE_PREPAREING
+            || (mCurrentState == CURRENT_STATE_PAUSE && mHadPrepared && !mHadPlay);
+    }
+
     final void resumeInline() { resumeAfterHostPause(false); }
 
     /**
