@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="840" height="405" viewBox="0 0 840 405" role="img" aria-labelledby="t d">
+<title id="t">控件继承树</title><desc id="d">从 Android FrameLayout 到各播放器控件。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="23" y="33" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">FrameLayout</text>
+<path d="M152.75 27H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="33" font-size="16" fill="#53585c">Android</text>
+<path d="M30 44V69H43" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="49" y="75" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYTextureRenderView</text>
+<path d="M271 69H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="75" font-size="16" fill="#53585c">渲染层和 Surface 回调</text>
+<path d="M56 86V111H69" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="75" y="117" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoView</text>
+<path d="M215 111H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="117" font-size="16" fill="#53585c">播放状态与生命周期</text>
+<path d="M82 128V153H95" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="101" y="159" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoControlView</text>
+<path d="M312.75 153H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="159" font-size="16" fill="#53585c">控制栏、进度和手势</text>
+<path d="M108 170V195H121" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="127" y="201" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYBaseVideoPlayer</text>
+<path d="M328.5 195H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="201" font-size="16" fill="#53585c">全屏和悬浮小窗</text>
+<path d="M134 212V237H147" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="153" y="243" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoPlayer</text>
+<path d="M313.5 237H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="243" font-size="16" fill="#53585c">默认管理器 GSYVideoManager</text>
+<path d="M160 254V279H173" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="179" y="285" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">StandardGSYVideoPlayer</text>
+<circle cx="174" cy="279" r="2.2" fill="#ad321e"/>
+<path d="M421.5 279H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="285" font-size="16" fill="#53585c">标准控件与对话框</text>
+<path d="M186 296V321H199" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<path d="M186 321v17" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="205" y="327" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">NormalGSYVideoPlayer</text>
+<circle cx="200" cy="321" r="2.2" fill="#ad321e"/>
+<path d="M427 321H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="327" font-size="16" fill="#53585c">简版布局与播放键</text>
+<path d="M186 338V363H199" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="205" y="369" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYComposeHostPlayer</text>
+<circle cx="200" cy="363" r="2.2" fill="#ad321e"/>
+<path d="M427 363H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="369" font-size="16" fill="#53585c">由 Compose 提供控制层</text>
+</g>
+</svg>

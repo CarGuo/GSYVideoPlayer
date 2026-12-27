@@ -1,48 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="516" viewBox="0 0 800 516" role="img" aria-labelledby="title desc">
-<title id="title">Player selection and APIs</title>
-<desc id="desc">A manager override takes precedence over the global default at prepare time.</desc>
-<g font-family="Arial, Helvetica, Liberation Sans, sans-serif" text-anchor="middle">
-<rect x="0" y="0" width="800" height="516" rx="0" fill="#ffffff"/>
-<rect x="24" y="18" width="29" height="29" rx="4" fill="#1859b5"/>
-<path d="M35 26V39L45 32Z" fill="#fff"/>
-<text x="65" y="41.1" fill="#102a49" font-size="26" text-anchor="start" font-weight="700">Player selection and APIs</text>
-<text x="686" y="38.3" fill="#51687e" font-size="15" font-weight="700">GSYVideoPlayer 16.0.0</text>
-<text x="24" y="70.6" fill="#314d68" font-size="16" text-anchor="start">A manager override takes precedence over the global default at prepare time.</text>
-<rect x="24" y="91" width="364" height="64" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
-<text x="206" y="117.6" fill="#102a49" font-size="16" font-weight="700">Global default</text>
-<text x="206" y="140.3" fill="#314d68" font-size="15">PlayerFactory.setPlayManager(...)</text>
-<rect x="412" y="91" width="364" height="64" rx="6" fill="#fff5e4" stroke="#9f5605" stroke-opacity=".32"/>
-<text x="594" y="117.6" fill="#9f5605" font-size="16" font-weight="700">GSYVideoManager.instance()</text>
-<text x="594" y="140.3" fill="#314d68" font-size="15">setPlaybackFactories(player, cache)</text>
-<path d="M206 155L206 170" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M594 155L594 170" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M206 170L594 170" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M400 170L400 181" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M400 187L396 179L404 179Z" fill="#1859b5"/>
-<text x="400" y="208.6" fill="#1859b5" font-size="16" font-weight="700">PlaybackSession.playerClass&#160;&#160; →&#160;&#160; PlayerFactory.create(...)</text>
-<path d="M400 217L400 232" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M400 238L396 230L404 230Z" fill="#1859b5"/>
-<rect x="24" y="238" width="752" height="64" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
-<text x="400" y="264.6" fill="#1859b5" font-size="16" font-weight="700">IPlayerManager</text>
-<text x="400" y="287.3" fill="#314d68" font-size="15">initVideoPlayer(...)&#160;&#160;   ·&#160;&#160;   showDisplay(...)&#160;&#160;   ·&#160;&#160;   start()&#160;&#160;   ·&#160;&#160;   seekTo(...)&#160;&#160;   ·&#160;&#160;   release()</text>
-<text x="156" y="342.3" fill="#102a49" font-size="15" font-weight="700">Implementation</text>
-<text x="413" y="342.3" fill="#102a49" font-size="15" font-weight="700">getMediaPlayer()</text>
-<text x="657" y="342.3" fill="#102a49" font-size="15" font-weight="700">Backend</text>
-<rect x="24" y="355" width="752" height="36" rx="0" fill="#f2f6f9"/>
-<text x="156" y="378.3" fill="#1859b5" font-size="15">IjkPlayerManager</text>
-<text x="413" y="378.3" fill="#314d68" font-size="15">IjkMediaPlayer</text>
-<text x="657" y="378.3" fill="#314d68" font-size="15">IJK  (default)</text>
-<text x="156" y="414.3" fill="#1859b5" font-size="15">SystemPlayerManager</text>
-<text x="413" y="414.3" fill="#314d68" font-size="15">SystemPlayer (internal)</text>
-<text x="657" y="414.3" fill="#314d68" font-size="15">Android MediaPlayer</text>
-<rect x="24" y="427" width="752" height="36" rx="0" fill="#f2f6f9"/>
-<text x="156" y="450.3" fill="#1859b5" font-size="15">Exo2PlayerManager</text>
-<text x="413" y="450.3" fill="#314d68" font-size="15">IjkExo2MediaPlayer</text>
-<text x="657" y="450.3" fill="#314d68" font-size="15">Media3 ExoPlayer</text>
-<text x="156" y="486.3" fill="#1859b5" font-size="15">AliPlayerManager</text>
-<text x="413" y="486.3" fill="#314d68" font-size="15">AliMediaPlayer</text>
-<text x="657" y="486.3" fill="#314d68" font-size="15">Aliyun Player</text>
-<path d="M24 355L776 355" stroke="#abc0d5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M24 499L776 499" stroke="#d5e0e9" stroke-width="1.5" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="307" viewBox="0 0 840 307" role="img" aria-labelledby="t d">
+<title id="t">Playback engines</title><desc id="d">PlayerFactory creates an IPlayerManager. Each adapter exposes IMediaPlayer.</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="24" y="36" font-size="20" font-weight="650">Common controls</text>
+<text x="817" y="36" font-size="17" font-weight="600" fill="#28584e" text-anchor="end" font-family="Menlo, Consolas, Liberation Mono, monospace">PlayerFactory  →  IPlayerManager</text>
+<path d="M24 62H816" stroke="#223333" stroke-width="1.4" fill="none"/>
+<text x="24" y="99" font-size="16.5" font-weight="500" fill="#53585c">Engine</text>
+<text x="278" y="99" font-size="16.5" font-weight="500" fill="#53585c">Manager</text>
+<text x="563" y="99" font-size="16.5" font-weight="500" fill="#53585c">IMediaPlayer wrapper</text>
+<path d="M20 114H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="144" font-size="17.5" font-weight="600">IJK (default)</text>
+<text x="278" y="144" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkPlayerManager</text>
+<text x="563" y="144" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkMediaPlayer</text>
+<path d="M20 161H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="191" font-size="17.5" font-weight="600">Media3 / ExoPlayer</text>
+<text x="278" y="191" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">Exo2PlayerManager</text>
+<text x="563" y="191" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkExo2MediaPlayer</text>
+<path d="M20 208H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="238" font-size="17.5" font-weight="600">Android MediaPlayer</text>
+<text x="278" y="238" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">SystemPlayerManager</text>
+<text x="563" y="238" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">SystemPlayer</text>
+<path d="M20 255H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="285" font-size="17.5" font-weight="600">AliPlayer</text>
+<text x="278" y="285" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">AliPlayerManager</text>
+<text x="563" y="285" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">AliMediaPlayer</text>
 </g>
 </svg>

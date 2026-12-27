@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="539" viewBox="0 0 840 539" role="img" aria-labelledby="t d">
+<title id="t">Playback control and video output</title><desc id="d">The default manager creates a session at prepare time. The view hosts the renderer and the backend binds the output.</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="22" y="31" font-size="16.5" fill="#53585c" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoOptionBuilder</text>
+<text x="438" y="31" font-size="16.5" fill="#53585c" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYPlayerController</text>
+<path d="M31 43V59H54M447 43V59H470" stroke="#17191b" stroke-width="1.35" fill="none"/>
+<path d="M54 59m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M470 59m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="66" y="65" font-size="17" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">StandardGSYVideoPlayer</text>
+<text x="482" y="65" font-size="17" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYComposeHostPlayer</text>
+<path d="M178 75V92H609V75" stroke="#17191b" stroke-width="1.35" fill="none"/>
+<path d="M248 92L248 115" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M248 115m-4 -8 4 8 4-8" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<rect x="24" y="115" width="448" height="63" fill="#fff" stroke="#17191b" stroke-width="1.3"/>
+<text x="248" y="142" font-size="18" font-weight="700" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoView</text>
+<text x="248" y="164" font-size="15" fill="#53585c" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">extends GSYTextureRenderView</text>
+<path d="M472 146L546 146" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M546 146m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="561" y="151" font-size="17" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYRenderView</text>
+<text x="561" y="178" font-size="16" fill="#53585c" font-family="Menlo, Consolas, Liberation Mono, monospace">IGSYRenderView</text>
+<path d="M570 190V269M570 205H589M570 237H589M570 269H589" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="601" y="211" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYTextureView</text>
+<text x="601" y="243" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYSurfaceView</text>
+<text x="601" y="275" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoGLView</text>
+<path d="M46 178L46 294" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M46 294m-4 -8 4 8 4-8" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="60" y="216" font-size="15.5" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoViewBridge</text>
+<path d="M450 294L450 178" stroke="#53585c" stroke-width="1.5" fill="none" stroke-dasharray="5 4"/>
+<path d="M450 178m-4 8 4-8 4 8" stroke="#53585c" stroke-width="1.5" fill="none"/>
+<text x="435" y="260" font-size="15.5" fill="#53585c" text-anchor="end" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYMediaPlayerListener</text>
+<path d="M710 292V333H472" stroke="#17191b" stroke-width="1.35" fill="none"/>
+<path d="M472 333m8 -4-8 4 8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="593" y="323" font-size="16" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">Surface</text>
+<rect x="24" y="294" width="448" height="142" fill="#fff" stroke="#17191b" stroke-width="1.6"/>
+<text x="248" y="323" font-size="18" font-weight="700" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoManager</text>
+<text x="248" y="348" font-size="15.5" fill="#53585c" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">extends GSYVideoBaseManager</text>
+<path d="M24 363H472" stroke="#17191b" stroke-width="1" fill="none"/>
+<text x="40" y="392" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">PlaybackSession</text>
+<text x="40" y="419" font-size="14" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">sessionId   attemptId   outputId   seekId   playRound</text>
+<path d="M472 387L536 387" stroke="#ad321e" stroke-width="1.5" fill="none" stroke-dasharray="5 4"/>
+<path d="M536 387m-8 -4 8 4-8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<text x="552" y="393" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">PlaybackSnapshot</text>
+<text x="552" y="420" font-size="16" fill="#53585c">Read state on demand</text>
+<path d="M132 436L132 467" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M132 467m-4 -8 4 8 4-8" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M359 436L359 467" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M359 467m-4 -8 4 8 4-8" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="132" y="491" font-size="17" font-weight="700" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">IPlayerManager</text>
+<text x="359" y="491" font-size="17" font-weight="700" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">ICacheManager</text>
+<text x="132" y="518" font-size="16" fill="#53585c" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">IMediaPlayer</text>
+<text x="359" y="518" font-size="16" fill="#53585c" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">doCacheLogic()</text>
+<text x="814" y="516" font-size="15" font-weight="500" fill="#ad321e" text-anchor="end">Red marks the v16 session path</text>
+</g>
+</svg>

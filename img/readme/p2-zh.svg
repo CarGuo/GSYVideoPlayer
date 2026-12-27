@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="840" height="307" viewBox="0 0 840 307" role="img" aria-labelledby="t d">
+<title id="t">四种播放内核</title><desc id="d">PlayerFactory 创建 IPlayerManager 实现，内核通过 IMediaPlayer 接入。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="24" y="36" font-size="20" font-weight="650">统一的操作入口</text>
+<text x="817" y="36" font-size="17" font-weight="600" fill="#28584e" text-anchor="end" font-family="Menlo, Consolas, Liberation Mono, monospace">PlayerFactory  →  IPlayerManager</text>
+<path d="M24 62H816" stroke="#223333" stroke-width="1.4" fill="none"/>
+<text x="24" y="99" font-size="16.5" font-weight="500" fill="#53585c">播放内核</text>
+<text x="278" y="99" font-size="16.5" font-weight="500" fill="#53585c">管理器</text>
+<text x="563" y="99" font-size="16.5" font-weight="500" fill="#53585c">兼容接口 IMediaPlayer</text>
+<path d="M20 114H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="144" font-size="17.5" font-weight="600">IJK（默认）</text>
+<text x="278" y="144" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkPlayerManager</text>
+<text x="563" y="144" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkMediaPlayer</text>
+<path d="M20 161H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="191" font-size="17.5" font-weight="600">Media3 / ExoPlayer</text>
+<text x="278" y="191" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">Exo2PlayerManager</text>
+<text x="563" y="191" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">IjkExo2MediaPlayer</text>
+<path d="M20 208H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="238" font-size="17.5" font-weight="600">系统 MediaPlayer</text>
+<text x="278" y="238" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">SystemPlayerManager</text>
+<text x="563" y="238" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">SystemPlayer</text>
+<path d="M20 255H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="24" y="285" font-size="17.5" font-weight="600">AliPlayer</text>
+<text x="278" y="285" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">AliPlayerManager</text>
+<text x="563" y="285" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">AliMediaPlayer</text>
+</g>
+</svg>

@@ -1,7 +1,7 @@
 GSYVideoPlayer 16.0.0
 =====================
 
-Runtime architecture (StructureChart2.jpg)
+Runtime architecture (readme/classes.svg)
 -------------------------------------------
 Android Views                     Jetpack Compose
 GSYVideoOptionBuilder             GSYPlayerController
@@ -26,6 +26,15 @@ GSYVideoManager routes callbacks to the current listener.
 
 Related diagrams
 ----------------
+readme/session.svg       Fullscreen, IJK fallback and source changes in v16
+readme/StructureChart2.svg  Controls, session, backend, cache and output
+readme/classes.svg       Manager, listener, render and adapter interfaces
+readme/views.svg         Android view hierarchy and Compose host
+readme/project.svg       Demo dependencies and Gradle outputs
+
+The English SVGs have matching -zh.svg files. StructureChart2.jpg,
+StructureChart3.jpg, p1.png, p2.png and p4.png keep the old image paths.
+
 p1.png            Direct GSY dependencies in the publication POMs
 p2.png            PlayerFactory, IPlayerManager and player implementations
 p4.png            CacheFactory, proxy routing and Media3 cache directories
@@ -40,6 +49,9 @@ code/option2.jpg  IJK option lifecycle
 
 Version checks
 --------------
+For v16, keep session identity separate from the engine attempt, output,
+seek and playback round. An accepted prepare starts a new session.
+The timeline shows an eligible IJK fallback and an output change.
 When updating the published modules, check the direct dependencies in their
 Maven Central POMs. For fullscreen transitions, check GSYBaseVideoPlayer,
 GSYVideoBaseManager and PlaybackSession with a newly bound Surface.

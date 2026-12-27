@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="840" height="428" viewBox="0 0 840 428" role="img" aria-labelledby="t d">
+<title id="t">Maven 模块的直接依赖</title><desc id="d">箭头指向依赖项。除整包外，模块名仅显示后缀。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="22" y="38" font-size="18" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">gsyvideoplayer</text>
+<path d="M50 55V189" stroke="#17191b" stroke-width="1.35" fill="none"/>
+<path d="M50 77L106 77" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M106 77m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="121" y="83" font-size="18" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">-java</text>
+<path d="M205 77L337 77" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M337 77m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="353" y="83" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">-androidvideocache</text>
+<path d="M50 133L106 133" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M106 133m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="121" y="139" font-size="18" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">-exo2</text>
+<path d="M205 133L337 133" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M337 133m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="353" y="139" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">-rtmp</text>
+<path d="M50 189L106 189" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M106 189m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="121" y="195" font-size="18" font-weight="700" font-family="Menlo, Consolas, Liberation Mono, monospace">-ex_so</text>
+<path d="M245 77V38H620V105H670M245 133V105H620" stroke="#17191b" stroke-width="1.4" fill="none"/>
+<circle cx="245" cy="77" r="3" fill="#17191b"/>
+<circle cx="245" cy="133" r="3" fill="#17191b"/>
+<circle cx="620" cy="105" r="3" fill="#17191b"/>
+<path d="M670 105m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="683" y="111" font-size="18" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">-base</text>
+<text x="348" y="195" font-size="16" fill="#53585c">arm64-v8a  /  armeabi-v7a  /  x86_64</text>
+<path d="M22 220H818" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="23" y="254" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">-compose</text>
+<path d="M151 248L212 248" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M212 248m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="229" y="254" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">-java</text>
+<text x="348" y="254" font-size="16" fill="#53585c">Jetpack Compose</text>
+<text x="23" y="290" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">-cast</text>
+<path d="M151 284L212 284" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M212 284m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="229" y="290" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">-java</text>
+<text x="348" y="290" font-size="16" fill="#53585c">DLNA / UPnP</text>
+<text x="23" y="326" font-size="16.5" font-family="Menlo, Consolas, Liberation Mono, monospace">-aliplay</text>
+<path d="M151 320L212 320" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M212 320m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="229" y="326" font-size="16.5" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">-base</text>
+<text x="348" y="326" font-size="16" fill="#53585c">AliPlayer</text>
+<path d="M20 349H820" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="23" y="380" font-size="16" font-weight="600">按 ABI 选包，替代 -ex_so</text>
+<text x="348" y="380" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">-arm64   -armv7a   -x64</text>
+<text x="348" y="411" font-size="16" fill="#53585c" font-family="Menlo, Consolas, Liberation Mono, monospace">-armv5   -x86</text>
+<text x="814" y="411" font-size="15" fill="#53585c" text-anchor="end">历史 ABI</text>
+</g>
+</svg>

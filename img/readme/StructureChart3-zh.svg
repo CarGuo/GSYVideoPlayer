@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="840" height="505" viewBox="0 0 840 505" role="img" aria-labelledby="t d">
+<title id="t">切换全屏时的输出交接</title><desc id="d">全屏控件更新监听器，绑定新输出，同一次播放无需再次准备。</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="87" y="31" font-size="16.5" font-weight="600" text-anchor="middle">页面控件</text>
+<path d="M27 46H147" stroke="#17191b" stroke-width="1.6" fill="none"/>
+<path d="M87 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
+<text x="325" y="31" font-size="17" font-weight="600" text-anchor="middle">GSYVideoManager</text>
+<path d="M241 46H409" stroke="#17191b" stroke-width="1.6" fill="none"/>
+<path d="M325 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
+<text x="554" y="31" font-size="16.5" font-weight="600" text-anchor="middle">播放内核</text>
+<path d="M494 46H614" stroke="#17191b" stroke-width="1.6" fill="none"/>
+<path d="M554 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
+<text x="757" y="31" font-size="16.5" font-weight="600" text-anchor="middle">全屏控件</text>
+<path d="M697 46H817" stroke="#17191b" stroke-width="1.6" fill="none"/>
+<path d="M757 47V444" stroke="#53585c" stroke-width="1" fill="none" stroke-dasharray="4 4"/>
+<path d="M87 87L325 87" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M325 87m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="206" y="78" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">prepare(…)</text>
+<path d="M325 130L554 130" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M554 130m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="439.5" y="121" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">prepareAsync()</text>
+<path d="M554 173L325 173" stroke="#17191b" stroke-width="1.5" fill="none" stroke-dasharray="5 4"/>
+<path d="M325 173m8 -4-8 4 8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="439.5" y="164" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">onPrepared()</text>
+<path d="M325 216L87 216" stroke="#17191b" stroke-width="1.5" fill="none" stroke-dasharray="5 4"/>
+<path d="M87 216m8 -4-8 4 8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="206" y="207" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">onPrepared()</text>
+<path d="M87 259L325 259" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M325 259m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="206" y="250" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">start()</text>
+<path d="M325 302L554 302" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<path d="M554 302m-8 -4 8 4-8 4" stroke="#17191b" stroke-width="1.5" fill="none"/>
+<text x="439.5" y="293" font-size="15.5" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">start()</text>
+<path d="M87 353L325 353" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<path d="M325 353m-8 -4 8 4-8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<text x="206" y="344" font-size="15.5" fill="#ad321e" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">setListener(fullscreen)</text>
+<path d="M757 396L325 396" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<path d="M325 396m8 -4-8 4 8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<text x="665" y="387" font-size="15.5" fill="#ad321e" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">setDisplay(surface)</text>
+<path d="M325 439L554 439" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<path d="M554 439m-8 -4 8 4-8 4" stroke="#ad321e" stroke-width="1.5" fill="none"/>
+<text x="439.5" y="430" font-size="15.5" fill="#ad321e" text-anchor="middle" font-family="Menlo, Consolas, Liberation Mono, monospace">showDisplay(…)</text>
+<path d="M20 452H820" stroke="#17191b" stroke-width="1" fill="none"/>
+<text x="23" y="484" font-size="16" font-family="Menlo, Consolas, Liberation Mono, monospace">sessionId = S    attemptId = A</text>
+<text x="818" y="484" font-size="16" font-weight="700" fill="#ad321e" text-anchor="end" font-family="Menlo, Consolas, Liberation Mono, monospace">outputId = n → n + 1</text>
+</g>
+</svg>

@@ -1,53 +1,93 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="536" viewBox="0 0 800 536" role="img" aria-labelledby="title desc">
-<title id="title">Cache selection and routing</title>
-<desc id="desc">For HTTP and HTTPS playback with cacheWithPlay enabled.</desc>
-<g font-family="Arial, Helvetica, Liberation Sans, sans-serif" text-anchor="middle">
-<rect x="0" y="0" width="800" height="536" rx="0" fill="#ffffff"/>
-<rect x="24" y="18" width="29" height="29" rx="4" fill="#1859b5"/>
-<path d="M35 26V39L45 32Z" fill="#fff"/>
-<text x="65" y="41.1" fill="#102a49" font-size="26" text-anchor="start" font-weight="700">Cache selection and routing</text>
-<text x="686" y="38.3" fill="#51687e" font-size="15" font-weight="700">GSYVideoPlayer 16.0.0</text>
-<text x="24" y="70.6" fill="#314d68" font-size="16" text-anchor="start">For HTTP and HTTPS playback with cacheWithPlay enabled.</text>
-<rect x="24" y="91" width="364" height="64" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
-<text x="206" y="117.6" fill="#102a49" font-size="16" font-weight="700">Global default</text>
-<text x="206" y="140.3" fill="#314d68" font-size="15">CacheFactory.setCacheManager(...)</text>
-<rect x="412" y="91" width="364" height="64" rx="6" fill="#fff5e4" stroke="#9f5605" stroke-opacity=".32"/>
-<text x="594" y="117.6" fill="#9f5605" font-size="16" font-weight="700">GSYVideoManager.instance()</text>
-<text x="594" y="140.3" fill="#314d68" font-size="15">setPlaybackFactories(player, cache)</text>
-<path d="M206 155L206 170" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M594 155L594 170" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M206 170L594 170" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M400 170L400 181" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M400 187L396 179L404 179Z" fill="#006e68"/>
-<text x="400" y="208.6" fill="#006e68" font-size="16" font-weight="700">PlaybackSession.cacheClass&#160;&#160; →&#160;&#160; CacheFactory.create(...)</text>
-<path d="M400 217L400 232" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M400 238L396 230L404 230Z" fill="#006e68"/>
-<rect x="24" y="238" width="752" height="61" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
-<text x="400" y="262.6" fill="#006e68" font-size="16" font-weight="700">Built-in ICacheManager implementations</text>
-<text x="400" y="285.3" fill="#314d68" font-size="15">CachePreparation.prepareCache(...) on a worker, then doCacheLogic(...) during player setup</text>
-<path d="M400 299L400 314" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M206 314L594 314" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M206 314L206 325" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M206 331L202 323L210 323Z" fill="#006e68"/>
-<path d="M594 314L594 325" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M594 331L590 323L598 323Z" fill="#006e68"/>
-<rect x="24" y="331" width="364" height="66" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
-<text x="206" y="358.6" fill="#1859b5" font-size="16" font-weight="700">ProxyCacheManager</text>
-<text x="206" y="381.3" fill="#314d68" font-size="15">Default · progressive HTTP(S)</text>
-<rect x="412" y="331" width="364" height="66" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
-<text x="594" y="358.6" fill="#006e68" font-size="16" font-weight="700">ExoPlayerCacheManager</text>
-<text x="594" y="381.3" fill="#314d68" font-size="15">Media3 · IjkExo2MediaPlayer only</text>
-<path d="M206 397L206 416" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M206 422L202 414L210 414Z" fill="#1859b5"/>
-<path d="M594 397L594 416" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
-<path d="M594 422L590 414L598 414Z" fill="#006e68"/>
-<rect x="24" y="422" width="364" height="89" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
-<text x="206" y="449.6" fill="#1859b5" font-size="16" font-weight="700">gsy-proxy-v2</text>
-<text x="206" y="472.3" fill="#314d68" font-size="15">Local proxy or completed file</text>
-<text x="206" y="493.3" fill="#314d68" font-size="15">Bypass for m3u8 / mpd paths or overrides</text>
-<rect x="412" y="422" width="364" height="89" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
-<text x="594" y="449.6" fill="#006e68" font-size="16" font-weight="700">ExoSourceManager</text>
-<text x="594" y="472.3" fill="#314d68" font-size="15">exo-v2  ·  playback cache</text>
-<text x="594" y="493.3" fill="#314d68" font-size="15">gsy-download-v2  ·  retained downloads</text>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="336" viewBox="0 0 840 336" role="img" aria-labelledby="t d">
+<title id="t">Where cached data comes from</title><desc id="d">The proxy supports progressive HTTP(S). Media3 can read downloads, streaming cache and then the network.</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="23" y="35" font-size="20" font-weight="650">IJK and Android MediaPlayer</text>
+<text x="817" y="35" font-size="16" fill="#53585c" text-anchor="end">ProxyCacheManager</text>
+<text x="23" y="76" font-size="17">Progressive video uses the local proxy</text>
+<path d="M349 70L397 70" stroke="#28584e" stroke-width="1.5" fill="none"/>
+<path d="M397 70m-8 -4 8 4-8 4" stroke="#28584e" stroke-width="1.5" fill="none"/>
+<text x="419" y="76" font-size="17" font-weight="650" fill="#28584e" font-family="Menlo, Consolas, Liberation Mono, monospace">gsy-proxy-v2</text>
+<text x="817" y="76" font-size="16" fill="#53585c" text-anchor="end">Fetch missing bytes online</text>
+<text x="23" y="111" font-size="16" fill="#53585c">Recognized HLS and DASH sources bypass the proxy.</text>
+<path d="M20 133H820" stroke="#c3c6c7" stroke-width="1.2" fill="none"/>
+<text x="23" y="170" font-size="20" font-weight="650">Media3 / ExoPlayer</text>
+<text x="817" y="170" font-size="16" fill="#53585c" text-anchor="end">ExoPlayerCacheManager</text>
+<text x="140" y="283" font-size="18.5" font-weight="650" text-anchor="middle">Retained downloads</text>
+<text x="140" y="311" font-size="16" fill="#53585c" text-anchor="middle">gsy-download-v2</text>
+<g transform="translate(140 217) scale(0.78)">
+<g transform="translate(0 21) scale(1)">
+<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#abd2c7" stroke="#223333" stroke-width="2"/>
+<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
+<circle cx="26" cy="10" r="2.6" fill="#223333"/>
+</g>
+<g transform="translate(0 0) scale(1)">
+<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#7aa89f" stroke="#223333" stroke-width="2"/>
+<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
+<circle cx="26" cy="10" r="2.6" fill="#223333"/>
+</g>
+<g transform="translate(0 -21) scale(1)">
+<path d="M-42 -7V9A42 13 0 1 0 42 9V-7Z" fill="#abd2c7" stroke="#223333" stroke-width="2"/>
+<path d="M-42 -7A42 13 0 1 0 42 -7A42 13 0 1 0 -42 -7Z" fill="#d8e8df" stroke="#223333" stroke-width="2"/>
+<circle cx="26" cy="10" r="2.6" fill="#223333"/>
+</g>
+</g>
+<text x="420" y="283" font-size="18.5" font-weight="650" text-anchor="middle">Streaming cache</text>
+<text x="420" y="311" font-size="16" fill="#53585c" text-anchor="middle">exo-v2</text>
+<g transform="translate(420 215) scale(1)">
+<rect x="-46" y="-25" width="92" height="50" rx="4" fill="#223333" stroke="none" stroke-width="1"/>
+<g transform="translate(-42 -22) scale(0.52)">
+<rect x="0" y="0" width="160" height="90" fill="#E1ECE8" stroke="none" stroke-width="1.3"/>
+<circle cx="113" cy="22" r="13" fill="#ed955c"/>
+<path d="M0 51 18 35 35 41 51 22 62 28 72 19 88 33 98 31 127 45 134 36 160 46V90H0Z" fill="#9CC0BE" stroke="none" stroke-width="1"/>
+<path d="M10 60 48 34 55 38 74 15 83 24 93 32 102 40 109 38 133 59V90H10Z" fill="#578E84" stroke="none" stroke-width="1"/>
+<path d="M50 44 74 15 91 33 80 26 81 34 73 27 61 39 64 31Z" fill="#fff" stroke="none" stroke-width="1"/>
+<path d="M0 25 11 30 23 44 36 42 46 47 65 52 75 60H0Z" fill="#28584e" stroke="none" stroke-width="1"/>
+<path d="M160 28 133 35 123 44 111 43 96 49 84 59H160Z" fill="#28584e" stroke="none" stroke-width="1"/>
+<path d="M0 56H160V90H0Z" fill="#98c9c5" stroke="none" stroke-width="1"/>
+<path d="M45 57H104L90 64 77 62 68 68 60 66Z" fill="#71b0aa" stroke="none" stroke-width="1"/>
+<path d="M31 63H49M64 68H104M99 61H121M107 65H119M38 72H58" stroke="#fff" stroke-width="1" fill="none"/>
+<g transform="translate(6 64) scale(0.5)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<g transform="translate(13 64) scale(1.05)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<g transform="translate(23 64) scale(0.675)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<g transform="translate(34 64) scale(0.45)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<g transform="translate(136 64) scale(0.625)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<g transform="translate(148 64) scale(0.875)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<g transform="translate(155 64) scale(0.375)">
+<path d="M0 -40L-6 -24H-3L-9 -13H-5L-11 0H11L6 -13H10L4 -24H6Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+</g>
+<path d="M0 59L31 62 41 65 48 73 58 76 67 90H0Z M160 56L140 59 132 65 114 69 99 77 92 90H160Z" fill="#183D3C" stroke="none" stroke-width="1"/>
+<path d="M0 76H160V90H0Z" fill="#223333" stroke="none" stroke-width="1"/>
+<path d="M17 83H143" stroke="#8e9e9b" stroke-width="1.8" fill="none"/>
+<path d="M17 83H80" stroke="#ff9467" stroke-width="2" fill="none"/>
+<circle cx="80" cy="83" r="2.35" fill="#fff"/>
+<path d="M6 80v6h2v-6ZM10 80v6h2v-6Z" fill="#fff" stroke="none" stroke-width="1"/>
+<path d="M148 83V80H151M156 83V86H153" stroke="#fff" stroke-width="1" fill="none"/>
+</g>
+</g>
+<text x="701" y="283" font-size="18.5" font-weight="650" text-anchor="middle">Network</text>
+<text x="701" y="311" font-size="16" fill="#53585c" text-anchor="middle">HTTP(S)</text>
+<g transform="translate(701 216) scale(1)">
+<path d="M-30 22C-55 20-57-13-32-15C-26-43 16-40 21-16C47-24 55 18 32 22Z" fill="#E1ECE8" stroke="#183D3C" stroke-width="2"/>
+<path d="M0 -15V13M-9 4L0 13 9 4" stroke="#183D3C" stroke-width="3" fill="none"/>
+</g>
+<path d="M197 218L346 218" stroke="#28584e" stroke-width="1.5" fill="none"/>
+<path d="M346 218m-8 -4 8 4-8 4" stroke="#28584e" stroke-width="1.5" fill="none"/>
+<path d="M488 218L633 218" stroke="#28584e" stroke-width="1.5" fill="none"/>
+<path d="M633 218m-8 -4 8 4-8 4" stroke="#28584e" stroke-width="1.5" fill="none"/>
+<text x="271" y="204" font-size="15" fill="#53585c" text-anchor="middle">Missing bytes</text>
+<text x="560" y="204" font-size="15" fill="#53585c" text-anchor="middle">Cache miss</text>
 </g>
 </svg>

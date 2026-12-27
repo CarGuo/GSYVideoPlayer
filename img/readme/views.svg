@@ -1,52 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="576" viewBox="0 0 800 576" font-family="Arial, Helvetica, sans-serif" role="img" aria-labelledby="title desc">
-  <title id="title">View hierarchy</title>
-  <desc id="desc">Each arrow points from a parent class to its subclass.</desc>
-  <rect width="800" height="576" fill="#fff"/>
-  <rect x="24" y="18" width="29" height="29" rx="4" fill="#1859b5"/>
-  <path d="M35 26v13l10-6.5z" fill="#fff"/>
-  <text x="65" y="41" font-size="27" fill="#102a49" text-anchor="start" font-weight="700">View hierarchy</text>
-  <text x="773" y="38" font-size="16" fill="#51687e" text-anchor="end" font-weight="700">GSYVideoPlayer 16.0.0</text>
-  <text x="24" y="72" font-size="17" fill="#314d68" text-anchor="start">Each arrow points from a parent class to its subclass.</text>
-  <rect x="24" y="92" width="752" height="39" rx="5" fill="#f1f5f9" stroke="#a6b6c7"/>
-  <text x="44" y="118" font-size="19" fill="#102a49" text-anchor="start" font-weight="700">FrameLayout</text>
-  <text x="373" y="118" font-size="18" fill="#314d68" text-anchor="start">Android view container</text>
-  <path d="M193 131v10" fill="none" stroke="#1859b5" stroke-width="2"/>
-  <path d="M188 140h10l-5 8z" fill="#1859b5"/>
-  <rect x="24" y="148" width="752" height="39" rx="5" fill="#eef5fd" stroke="#a6c6e8"/>
-  <text x="44" y="174" font-size="19" fill="#1859b5" text-anchor="start" font-weight="700">GSYTextureRenderView</text>
-  <text x="373" y="174" font-size="18" fill="#314d68" text-anchor="start">Render view and Surface callbacks</text>
-  <path d="M193 187v10" fill="none" stroke="#1859b5" stroke-width="2"/>
-  <path d="M188 196h10l-5 8z" fill="#1859b5"/>
-  <rect x="24" y="204" width="752" height="39" rx="5" fill="#eef5fd" stroke="#a6c6e8"/>
-  <text x="44" y="230" font-size="19" fill="#1859b5" text-anchor="start" font-weight="700">GSYVideoView</text>
-  <text x="373" y="230" font-size="18" fill="#314d68" text-anchor="start">Playback state and lifecycle</text>
-  <path d="M193 243v10" fill="none" stroke="#1859b5" stroke-width="2"/>
-  <path d="M188 252h10l-5 8z" fill="#1859b5"/>
-  <rect x="24" y="260" width="752" height="39" rx="5" fill="#eef5fd" stroke="#a6c6e8"/>
-  <text x="44" y="286" font-size="19" fill="#1859b5" text-anchor="start" font-weight="700">GSYVideoControlView</text>
-  <text x="373" y="286" font-size="18" fill="#314d68" text-anchor="start">Controls, progress and gestures</text>
-  <path d="M193 299v10" fill="none" stroke="#1859b5" stroke-width="2"/>
-  <path d="M188 308h10l-5 8z" fill="#1859b5"/>
-  <rect x="24" y="316" width="752" height="39" rx="5" fill="#eef5fd" stroke="#a6c6e8"/>
-  <text x="44" y="342" font-size="19" fill="#1859b5" text-anchor="start" font-weight="700">GSYBaseVideoPlayer</text>
-  <text x="373" y="342" font-size="18" fill="#314d68" text-anchor="start">Fullscreen and floating windows</text>
-  <path d="M193 355v10" fill="none" stroke="#1859b5" stroke-width="2"/>
-  <path d="M188 364h10l-5 8z" fill="#1859b5"/>
-  <rect x="24" y="372" width="752" height="39" rx="5" fill="#eef5fd" stroke="#a6c6e8"/>
-  <text x="44" y="398" font-size="19" fill="#1859b5" text-anchor="start" font-weight="700">GSYVideoPlayer</text>
-  <text x="373" y="398" font-size="18" fill="#314d68" text-anchor="start">Default GSYVideoManager</text>
-  <path d="M193 411v10" fill="none" stroke="#1859b5" stroke-width="2"/>
-  <path d="M188 420h10l-5 8z" fill="#1859b5"/>
-  <rect x="24" y="428" width="752" height="39" rx="5" fill="#eaf8f5" stroke="#9bcfc8"/>
-  <text x="44" y="454" font-size="19" fill="#006e68" text-anchor="start" font-weight="700">StandardGSYVideoPlayer</text>
-  <text x="373" y="454" font-size="18" fill="#314d68" text-anchor="start">Standard controls and dialogs</text>
-  <path d="M400 467v16M206 492v-9H594v9" fill="none" stroke="#006e68" stroke-width="2"/>
-  <path d="M201 492h10l-5 8z" fill="#006e68"/>
-  <rect x="24" y="500" width="364" height="58" rx="5" fill="#eaf8f5" stroke="#9bcfc8"/>
-  <text x="206" y="524" font-size="19" fill="#006e68" text-anchor="middle" font-weight="700">NormalGSYVideoPlayer</text>
-  <text x="206" y="546" font-size="17" fill="#314d68" text-anchor="middle">Alternate layout and play button</text>
-  <path d="M589 492h10l-5 8z" fill="#006e68"/>
-  <rect x="412" y="500" width="364" height="58" rx="5" fill="#eaf8f5" stroke="#9bcfc8"/>
-  <text x="594" y="524" font-size="19" fill="#006e68" text-anchor="middle" font-weight="700">GSYComposeHostPlayer</text>
-  <text x="594" y="546" font-size="17" fill="#314d68" text-anchor="middle">Video surface for Compose controls</text>
+<svg xmlns="http://www.w3.org/2000/svg" xml:lang="en" width="840" height="405" viewBox="0 0 840 405" role="img" aria-labelledby="t d">
+<title id="t">View inheritance tree</title><desc id="d">From FrameLayout to the standard, compact and Compose views.</desc>
+<rect width="100%" height="100%" fill="#fff"/>
+<g stroke-linejoin="miter" fill="#17191b" font-family="Helvetica Neue, Helvetica, Arial, PingFang SC, Microsoft YaHei, sans-serif">
+<text x="23" y="33" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">FrameLayout</text>
+<path d="M152.75 27H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="33" font-size="16" fill="#53585c">Android</text>
+<path d="M30 44V69H43" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="49" y="75" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYTextureRenderView</text>
+<path d="M271 69H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="75" font-size="16" fill="#53585c">Render view and surface callbacks</text>
+<path d="M56 86V111H69" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="75" y="117" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoView</text>
+<path d="M215 111H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="117" font-size="16" fill="#53585c">State and lifecycle</text>
+<path d="M82 128V153H95" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="101" y="159" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoControlView</text>
+<path d="M312.75 153H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="159" font-size="16" fill="#53585c">Controls, progress and gestures</text>
+<path d="M108 170V195H121" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="127" y="201" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYBaseVideoPlayer</text>
+<path d="M328.5 195H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="201" font-size="16" fill="#53585c">Fullscreen and floating window</text>
+<path d="M134 212V237H147" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="153" y="243" font-size="17" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYVideoPlayer</text>
+<path d="M313.5 237H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="243" font-size="16" fill="#53585c">Default GSYVideoManager</text>
+<path d="M160 254V279H173" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="179" y="285" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">StandardGSYVideoPlayer</text>
+<circle cx="174" cy="279" r="2.2" fill="#ad321e"/>
+<path d="M421.5 279H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="285" font-size="16" fill="#53585c">Standard controls and dialogs</text>
+<path d="M186 296V321H199" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<path d="M186 321v17" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="205" y="327" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">NormalGSYVideoPlayer</text>
+<circle cx="200" cy="321" r="2.2" fill="#ad321e"/>
+<path d="M427 321H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="327" font-size="16" fill="#53585c">Compact layout and play button</text>
+<path d="M186 338V363H199" stroke="#53585c" stroke-width="1.35" fill="none"/>
+<text x="205" y="369" font-size="17" font-weight="700" fill="#ad321e" font-family="Menlo, Consolas, Liberation Mono, monospace">GSYComposeHostPlayer</text>
+<circle cx="200" cy="363" r="2.2" fill="#ad321e"/>
+<path d="M427 363H475" stroke="#c3c6c7" stroke-width="1" fill="none"/>
+<text x="494" y="369" font-size="16" fill="#53585c">Compose supplies the controls</text>
+</g>
 </svg>
