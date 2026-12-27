@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="541" viewBox="0 0 800 541" role="img" aria-labelledby="title desc">
+<title id="title">Module dependencies</title>
+<desc id="desc">Arrows show direct GSY dependencies. Each suffix follows gsyvideoplayer.</desc>
+<g font-family="Arial, Helvetica, Liberation Sans, sans-serif" text-anchor="middle">
+<rect x="0" y="0" width="800" height="541" rx="0" fill="#ffffff"/>
+<rect x="24" y="18" width="29" height="29" rx="4" fill="#1859b5"/>
+<path d="M35 26V39L45 32Z" fill="#fff"/>
+<text x="65" y="41.1" fill="#102a49" font-size="26" text-anchor="start" font-weight="700">Module dependencies</text>
+<text x="686" y="38.3" fill="#51687e" font-size="15" font-weight="700">GSYVideoPlayer 16.0.0</text>
+<text x="24" y="70.6" fill="#314d68" font-size="16" text-anchor="start">Arrows show direct GSY dependencies. Each suffix follows gsyvideoplayer.</text>
+<rect x="247" y="91" width="306" height="47" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="400" y="119.6" fill="#1859b5" font-size="16" font-weight="700">gsyvideoplayer</text>
+<path d="M400 138L400 156" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M155 156L673 156" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M155 156L155 170" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M155 176L151 168L159 168Z" fill="#1859b5"/>
+<path d="M428 156L428 170" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M428 176L424 168L432 168Z" fill="#1859b5"/>
+<path d="M673 156L673 170" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M673 176L669 168L677 168Z" fill="#1859b5"/>
+<rect x="24" y="176" width="262" height="62" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="155" y="201.6" fill="#1859b5" font-size="16" font-weight="700">-java</text>
+<text x="155" y="224.3" fill="#314d68" font-size="15">Views and managers</text>
+<rect x="308" y="176" width="240" height="62" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="428" y="201.6" fill="#1859b5" font-size="16" font-weight="700">-exo2</text>
+<text x="428" y="224.3" fill="#314d68" font-size="15">Media3</text>
+<rect x="570" y="176" width="206" height="62" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="673" y="201.6" fill="#1859b5" font-size="16" font-weight="700">-ex_so</text>
+<text x="673" y="224.3" fill="#314d68" font-size="15">IJK · 3 ABIs</text>
+<path d="M110 238L110 272" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M110 278L106 270L114 270Z" fill="#1859b5"/>
+<path d="M470 238L470 272" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M470 278L466 270L474 270Z" fill="#1859b5"/>
+<path d="M245 238L245 257" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M375 238L375 257" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M245 257L375 257" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M310 257L310 272" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M310 278L306 270L314 270Z" fill="#1859b5"/>
+<rect x="24" y="278" width="195" height="61" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
+<text x="121" y="302.6" fill="#102a49" font-size="16" font-weight="700">-androidvideocache</text>
+<text x="121" y="325.3" fill="#314d68" font-size="15">HTTP proxy</text>
+<rect x="237" y="278" width="146" height="61" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
+<text x="310" y="302.6" fill="#102a49" font-size="16" font-weight="700">-base</text>
+<text x="310" y="325.3" fill="#314d68" font-size="15">Shared APIs</text>
+<rect x="401" y="278" width="147" height="61" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
+<text x="474" y="302.6" fill="#102a49" font-size="16" font-weight="700">-rtmp</text>
+<text x="474" y="325.3" fill="#314d68" font-size="15">RTMP client</text>
+<text x="674" y="275.3" fill="#9f5605" font-size="15" font-weight="700">ABI alternatives</text>
+<text x="674" y="302.3" fill="#314d68" font-size="15">-arm64, -armv7a, -x64</text>
+<text x="674" y="328.9" fill="#51687e" font-size="14">Legacy: -armv5, -x86</text>
+<path d="M24 364L776 364" stroke="#d5e0e9" stroke-width="1.5" stroke-linecap="round"/>
+<rect x="313" y="353" width="175" height="22" rx="0" fill="#ffffff"/>
+<text x="400" y="368.9" fill="#006e68" font-size="14" font-weight="700">Optional modules</text>
+<rect x="24" y="388" width="242" height="82" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="88" y="420.6" fill="#006e68" font-size="16" font-weight="700">-compose</text>
+<path d="M148 415L172 415" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M178 415L170 419L170 411Z" fill="#006e68"/>
+<text x="219" y="420.6" fill="#006e68" font-size="16" font-weight="700">-java</text>
+<text x="145" y="452.3" fill="#314d68" font-size="15">Jetpack Compose</text>
+<rect x="279" y="388" width="242" height="82" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="343" y="420.6" fill="#006e68" font-size="16" font-weight="700">-cast</text>
+<path d="M403 415L427 415" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M433 415L425 419L425 411Z" fill="#006e68"/>
+<text x="474" y="420.6" fill="#006e68" font-size="16" font-weight="700">-java</text>
+<text x="400" y="452.3" fill="#314d68" font-size="15">DLNA / UPnP · API 26+</text>
+<rect x="534" y="388" width="242" height="82" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="598" y="420.6" fill="#006e68" font-size="16" font-weight="700">-aliplay</text>
+<path d="M658 415L682 415" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M688 415L680 419L680 411Z" fill="#006e68"/>
+<text x="729" y="420.6" fill="#006e68" font-size="16" font-weight="700">-base</text>
+<text x="655" y="452.3" fill="#314d68" font-size="15">Aliyun Player</text>
+<text x="400" y="510.3" fill="#314d68" font-size="15">Use either -ex_so or matching standalone IJK modules for the target ABIs.</text>
+</g>
+</svg>

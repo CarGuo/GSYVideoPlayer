@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="532" viewBox="0 0 800 532" role="img" aria-labelledby="title desc">
+<title id="title">Playback architecture</title>
+<desc id="desc">View and Compose controls share a playback manager and a video output.</desc>
+<g font-family="Arial, Helvetica, Liberation Sans, sans-serif" text-anchor="middle">
+<rect x="0" y="0" width="800" height="532" rx="0" fill="#ffffff"/>
+<rect x="24" y="18" width="29" height="29" rx="4" fill="#1859b5"/>
+<path d="M35 26V39L45 32Z" fill="#fff"/>
+<text x="65" y="41.1" fill="#102a49" font-size="26" text-anchor="start" font-weight="700">Playback architecture</text>
+<text x="686" y="38.3" fill="#51687e" font-size="15" font-weight="700">GSYVideoPlayer 16.0.0</text>
+<text x="24" y="70.6" fill="#314d68" font-size="16" text-anchor="start">View and Compose controls share a playback manager and a video output.</text>
+<rect x="24" y="91" width="364" height="78" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="206" y="113.6" fill="#1859b5" font-size="16" font-weight="700">Android Views</text>
+<text x="206" y="136.3" fill="#314d68" font-size="15">GSYVideoOptionBuilder</text>
+<text x="206" y="157.3" fill="#314d68" font-size="15">StandardGSYVideoPlayer</text>
+<rect x="412" y="91" width="364" height="78" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="594" y="113.6" fill="#006e68" font-size="16" font-weight="700">Jetpack Compose</text>
+<text x="594" y="136.3" fill="#314d68" font-size="15">GSYPlayerController</text>
+<text x="594" y="157.3" fill="#314d68" font-size="15">GSYComposeHostPlayer</text>
+<path d="M206 169L206 181" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M594 169L594 181" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M206 181L594 181" stroke="#102a49" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M400 181L400 192" stroke="#102a49" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M400 198L396 190L404 190Z" fill="#102a49"/>
+<rect x="24" y="198" width="752" height="66" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
+<text x="400" y="226.0" fill="#102a49" font-size="17" font-weight="700">GSYVideoView extends GSYTextureRenderView</text>
+<text x="400" y="248.3" fill="#314d68" font-size="15">Playback controls, lifecycle and rendering</text>
+<path d="M133 264L133 314" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M133 320L129 312L137 312Z" fill="#1859b5"/>
+<path d="M364 320L364 270" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M364 264L368 272L360 272Z" fill="#006e68"/>
+<rect x="26" y="280" width="215" height="22" rx="0" fill="#ffffff"/>
+<text x="133" y="295.9" fill="#1859b5" font-size="14" font-weight="700">GSYVideoViewBridge</text>
+<rect x="249" y="280" width="230" height="22" rx="0" fill="#ffffff"/>
+<text x="364" y="295.9" fill="#006e68" font-size="14" font-weight="700">GSYMediaPlayerListener</text>
+<path d="M635 264L635 285" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M635 291L631 283L639 283Z" fill="#006e68"/>
+<rect x="494" y="291" width="282" height="218" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="635" y="322.0" fill="#006e68" font-size="17" font-weight="700">GSYRenderView</text>
+<text x="635" y="344.3" fill="#314d68" font-size="15">IGSYRenderView</text>
+<path d="M515 358L755 358" stroke="#b0d8d2" stroke-width="1.5" stroke-linecap="round"/>
+<rect x="514" y="372" width="242" height="35" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="635" y="394.6" fill="#006e68" font-size="16" font-weight="700">GSYTextureView</text>
+<rect x="514" y="416" width="242" height="35" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="635" y="438.6" fill="#006e68" font-size="16" font-weight="700">GSYSurfaceView</text>
+<rect x="514" y="460" width="242" height="35" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="635" y="482.6" fill="#006e68" font-size="16" font-weight="700">GSYVideoGLView</text>
+<rect x="24" y="320" width="386" height="94" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="217" y="349.3" fill="#1859b5" font-size="18" font-weight="700">GSYVideoManager</text>
+<text x="217" y="373.3" fill="#314d68" font-size="15">extends GSYVideoBaseManager</text>
+<text x="217" y="397.3" fill="#314d68" font-size="15">PlaybackSession  /  PlaybackSnapshot</text>
+<path d="M494 377L416 377" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M410 377L418 373L418 381Z" fill="#006e68"/>
+<text x="452" y="366.9" fill="#006e68" font-size="14" font-weight="700">Surface</text>
+<path d="M116 414L116 439" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M116 445L112 437L120 437Z" fill="#1859b5"/>
+<path d="M318 414L318 439" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M318 445L314 437L322 437Z" fill="#1859b5"/>
+<rect x="24" y="445" width="184" height="64" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="116" y="471.6" fill="#1859b5" font-size="16" font-weight="700">IPlayerManager</text>
+<text x="116" y="494.3" fill="#314d68" font-size="15">IMediaPlayer</text>
+<rect x="226" y="445" width="184" height="64" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="318" y="471.6" fill="#1859b5" font-size="16" font-weight="700">ICacheManager</text>
+<text x="318" y="494.3" fill="#314d68" font-size="15">Media source</text>
+</g>
+</svg>

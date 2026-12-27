@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="536" viewBox="0 0 800 536" role="img" aria-labelledby="title desc">
+<title id="title">Cache selection and routing</title>
+<desc id="desc">For HTTP and HTTPS playback with cacheWithPlay enabled.</desc>
+<g font-family="Arial, Helvetica, Liberation Sans, sans-serif" text-anchor="middle">
+<rect x="0" y="0" width="800" height="536" rx="0" fill="#ffffff"/>
+<rect x="24" y="18" width="29" height="29" rx="4" fill="#1859b5"/>
+<path d="M35 26V39L45 32Z" fill="#fff"/>
+<text x="65" y="41.1" fill="#102a49" font-size="26" text-anchor="start" font-weight="700">Cache selection and routing</text>
+<text x="686" y="38.3" fill="#51687e" font-size="15" font-weight="700">GSYVideoPlayer 16.0.0</text>
+<text x="24" y="70.6" fill="#314d68" font-size="16" text-anchor="start">For HTTP and HTTPS playback with cacheWithPlay enabled.</text>
+<rect x="24" y="91" width="364" height="64" rx="6" fill="#f2f6fa" stroke="#102a49" stroke-opacity=".32"/>
+<text x="206" y="117.6" fill="#102a49" font-size="16" font-weight="700">Global default</text>
+<text x="206" y="140.3" fill="#314d68" font-size="15">CacheFactory.setCacheManager(...)</text>
+<rect x="412" y="91" width="364" height="64" rx="6" fill="#fff5e4" stroke="#9f5605" stroke-opacity=".32"/>
+<text x="594" y="117.6" fill="#9f5605" font-size="16" font-weight="700">GSYVideoManager.instance()</text>
+<text x="594" y="140.3" fill="#314d68" font-size="15">setPlaybackFactories(player, cache)</text>
+<path d="M206 155L206 170" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M594 155L594 170" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M206 170L594 170" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M400 170L400 181" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M400 187L396 179L404 179Z" fill="#006e68"/>
+<text x="400" y="208.6" fill="#006e68" font-size="16" font-weight="700">PlaybackSession.cacheClass&#160;&#160; →&#160;&#160; CacheFactory.create(...)</text>
+<path d="M400 217L400 232" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M400 238L396 230L404 230Z" fill="#006e68"/>
+<rect x="24" y="238" width="752" height="61" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="400" y="262.6" fill="#006e68" font-size="16" font-weight="700">Built-in ICacheManager implementations</text>
+<text x="400" y="285.3" fill="#314d68" font-size="15">CachePreparation.prepareCache(...) on a worker, then doCacheLogic(...) during player setup</text>
+<path d="M400 299L400 314" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M206 314L594 314" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M206 314L206 325" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M206 331L202 323L210 323Z" fill="#006e68"/>
+<path d="M594 314L594 325" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M594 331L590 323L598 323Z" fill="#006e68"/>
+<rect x="24" y="331" width="364" height="66" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="206" y="358.6" fill="#1859b5" font-size="16" font-weight="700">ProxyCacheManager</text>
+<text x="206" y="381.3" fill="#314d68" font-size="15">Default · progressive HTTP(S)</text>
+<rect x="412" y="331" width="364" height="66" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="594" y="358.6" fill="#006e68" font-size="16" font-weight="700">ExoPlayerCacheManager</text>
+<text x="594" y="381.3" fill="#314d68" font-size="15">Media3 · IjkExo2MediaPlayer only</text>
+<path d="M206 397L206 416" stroke="#1859b5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M206 422L202 414L210 414Z" fill="#1859b5"/>
+<path d="M594 397L594 416" stroke="#006e68" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M594 422L590 414L598 414Z" fill="#006e68"/>
+<rect x="24" y="422" width="364" height="89" rx="6" fill="#eef5ff" stroke="#1859b5" stroke-opacity=".32"/>
+<text x="206" y="449.6" fill="#1859b5" font-size="16" font-weight="700">gsy-proxy-v2</text>
+<text x="206" y="472.3" fill="#314d68" font-size="15">Local proxy or completed file</text>
+<text x="206" y="493.3" fill="#314d68" font-size="15">Bypass for m3u8 / mpd paths or overrides</text>
+<rect x="412" y="422" width="364" height="89" rx="6" fill="#eaf8f5" stroke="#006e68" stroke-opacity=".32"/>
+<text x="594" y="449.6" fill="#006e68" font-size="16" font-weight="700">ExoSourceManager</text>
+<text x="594" y="472.3" fill="#314d68" font-size="15">exo-v2  ·  playback cache</text>
+<text x="594" y="493.3" fill="#314d68" font-size="15">gsy-download-v2  ·  retained downloads</text>
+</g>
+</svg>
