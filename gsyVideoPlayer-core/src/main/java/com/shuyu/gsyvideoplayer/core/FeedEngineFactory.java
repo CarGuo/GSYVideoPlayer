@@ -41,7 +41,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
         return new Pair(app, engine);
     }
 
-    private final class Pair implements PreloadingEngine, ReleaseCompletion {
+    private final class Pair implements PreloadingEngine, ReleaseCompletion, PlaybackEngine.OutputFence {
         private final Context app;
         private final Handler main = new Handler(Looper.getMainLooper());
         private Slot current, pending;
@@ -52,6 +52,7 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
         private boolean disposalFailed, handoffFailed, closeQueued;
         private final ArrayList<ReleaseCompletion.Callback> completions = new ArrayList<>();
         private final ArrayList<Runnable> outputBarriers = new ArrayList<>();
+        private final ArrayList<OutputFence> retiringOutputs = new ArrayList<>();
         private float left = 1, right = 1, speed = 1;
 
         Pair(Context app, PlaybackEngine engine) {
@@ -99,9 +100,16 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
         // another swipe, stop or window change arrives during the handoff.
         private void retire(Slot slot, boolean outputOwner) {
             ReleaseCompletion completion = slot.player.capability(ReleaseCompletion.class);
+            OutputFence fence = slot.player.capability(OutputFence.class);
             retiring++;
             if (outputOwner) handingOff++;
-            if (completion != null) completion.whenReleased(ok -> retired(outputOwner, ok));
+            if (completion != null) {
+                if (fence != null) retiringOutputs.add(fence);
+                completion.whenReleased(ok -> {
+                    retiringOutputs.remove(fence);
+                    retired(outputOwner, ok);
+                });
+            }
             slot.player.release();
             if (completion == null) retired(outputOwner, true);
         }
@@ -204,6 +212,15 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
             else current.player.whenOutputDetached(previous, onDetached);
         }
 
+        @Override public void awaitOutputDetached(Surface previous) {
+            // Promotion retires the old producer asynchronously. A destroyed
+            // Surface can still belong to it until its release callback arrives.
+            for (OutputFence outgoing : retiringOutputs) outgoing.awaitOutputDetached(previous);
+            if (released) return;
+            OutputFence owner = current.player.capability(OutputFence.class);
+            if (owner != null) owner.awaitOutputDetached(previous);
+        }
+
         @Override public void setListener(Listener value) { listener = value; }
         @Override public void setSurface(Surface value) {
             if (handingOff == 0) current.player.setSurface(value);
@@ -228,37 +245,71 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
         }
         // A client may hold the capability across selections. Do not leak the old
         // decoder or expose the standby decoder's requests before it takes over.
-        private PlaybackMetrics selectedMetrics() {
-            return released || current.item == null ? null : current.player.capability(PlaybackMetrics.class);
+        private <T> T selected(Class<T> type) {
+            return released || current.item == null ? null : current.player.capability(type);
         }
         private final PlaybackMetrics metrics = new PlaybackMetrics() {
             @Override public int getBufferedPercentage() {
-                PlaybackMetrics m = selectedMetrics();
+                PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m == null ? -1 : m.getBufferedPercentage();
             }
             @Override public long getNetSpeed() {
-                PlaybackMetrics m = selectedMetrics();
+                PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m == null ? 0 : m.getNetSpeed();
             }
             @Override public int getVideoSarNum() {
-                PlaybackMetrics m = selectedMetrics();
+                PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m == null ? 1 : m.getVideoSarNum();
             }
             @Override public int getVideoSarDen() {
-                PlaybackMetrics m = selectedMetrics();
+                PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m == null ? 1 : m.getVideoSarDen();
             }
             @Override public boolean isCacheFile() {
-                PlaybackMetrics m = selectedMetrics();
+                PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m != null && m.isCacheFile();
             }
         };
-        @Override public <T> T capability(Class<T> type) {
-            if (released) return null;
-            if (type == PlaybackMetrics.class) {
-                return current.player.capability(type) == null ? null : type.cast(metrics);
+
+        private final VideoDecoderInfo decoder = new VideoDecoderInfo() {
+            @Override public String getVideoDecoderName() {
+                VideoDecoderInfo info = selected(VideoDecoderInfo.class);
+                return info == null ? "" : info.getVideoDecoderName();
             }
-            return type.isInstance(this) ? type.cast(this) : current.player.capability(type);
+            @Override public boolean isHardwareVideoDecoder() {
+                VideoDecoderInfo info = selected(VideoDecoderInfo.class);
+                return info != null && info.isHardwareVideoDecoder();
+            }
+        };
+        private final TrackSelection tracks = new TrackSelection() {
+            @Override public java.util.List<Track> tracks() {
+                TrackSelection selection = selected(TrackSelection.class);
+                return selection == null ? java.util.Collections.emptyList() : selection.tracks();
+            }
+            @Override public boolean select(String id) {
+                TrackSelection selection = selected(TrackSelection.class);
+                return selection != null && selection.select(id);
+            }
+            @Override public boolean canAuto(int type) {
+                TrackSelection selection = selected(TrackSelection.class);
+                return selection != null && selection.canAuto(type);
+            }
+            @Override public boolean auto(int type) {
+                TrackSelection selection = selected(TrackSelection.class);
+                return selection != null && selection.auto(type);
+            }
+        };
+
+        @Override public <T> T capability(Class<T> type) {
+            if (type == OutputFence.class) return type.cast(this);
+            if (released) return null;
+            if (type.isInstance(this)) return type.cast(this);
+            T feature = current.player.capability(type);
+            if (feature == null) return null;
+            if (type == PlaybackMetrics.class) return type.cast(metrics);
+            if (type == VideoDecoderInfo.class) return type.cast(decoder);
+            if (type == TrackSelection.class) return type.cast(tracks);
+            return feature;
         }
         @Override public void setPlayWhenReady(boolean value) {
             requested = value;
@@ -319,6 +370,16 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
 
             boolean visible(PlaybackItem value) {
                 return current == this && item == value && listener != null && !released && !terminal && handingOff == 0;
+            }
+
+            @Override public boolean handlesSeekTimeout() {
+                return listener != null && listener.handlesSeekTimeout();
+            }
+
+            @Override public void onDecoderRetry(PlaybackItem value) {
+                if (item != value) return;
+                ready = false;
+                if (visible(value)) listener.onDecoderRetry(item);
             }
 
             private void reportPrepared() {

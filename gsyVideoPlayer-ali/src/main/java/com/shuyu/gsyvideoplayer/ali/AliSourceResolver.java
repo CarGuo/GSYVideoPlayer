@@ -52,6 +52,13 @@ final class AliSourceResolver implements PlaybackSourceResolver {
                 String mime = app.getContentResolver().getType(uri);
                 String suffix = mime == null ? null : android.webkit.MimeTypeMap.getSingleton()
                     .getExtensionFromMimeType(mime);
+                if (suffix == null && item.overrideExtension != null) {
+                    String candidate = item.overrideExtension.trim();
+                    while (candidate.startsWith(".")) candidate = candidate.substring(1);
+                    if (!candidate.isEmpty() && candidate.indexOf('/') < 0 && candidate.indexOf('\\') < 0) {
+                        suffix = candidate;
+                    }
+                }
                 return unpack(app, source, suffix == null ? "selection.media" : "selection." + suffix,
                     app.getContentResolver().openInputStream(uri));
             }

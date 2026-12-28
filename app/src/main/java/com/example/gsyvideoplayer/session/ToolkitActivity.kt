@@ -152,7 +152,7 @@ class ToolkitActivity : SessionDemoActivity() {
                 if (owner != generation) return@runOnUiThread
                 exporting = false
                 player.controller?.let { refresh(it.state()) }
-                if (drawable == null || file == null) {
+                if (file == null || drawable == null) {
                     status.setText(R.string.toolkit_error)
                 } else {
                     (output.drawable as? Animatable)?.stop()
@@ -199,7 +199,11 @@ class ToolkitActivity : SessionDemoActivity() {
         root.addView(bar, MATCH_PARENT, WRAP_CONTENT)
         stage = LinearLayout(this)
         root.addView(stage, MATCH_PARENT, MATCH_PARENT)
-        player = ToolkitPlayer(this)
+        player = ToolkitPlayer(this).apply {
+            // 17.0.0. This page switches shaders while paused. Keep the initial
+            // unfiltered frame on the same GL texture as the subsequent effects.
+            setMatrixGL(FloatArray(16).also { android.opengl.Matrix.setIdentityM(it, 0) })
+        }
         stage.addView(player)
         val menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -305,7 +309,7 @@ class ToolkitActivity : SessionDemoActivity() {
         }
         writer.println("GSYShowcase engine=${engineName()} video=${bounds(player)} position=${session.currentPosition} " +
             "first=${state.firstFrameMs} license=$license error=${state.error != null} active=${state.active} " +
-            "picker=${bounds(engine)} filter=${bounds(effect)} captions=${bounds(captions)} " +
+            "play=${bounds(player.startButton)} requested=${state.requested} picker=${bounds(engine)} filter=${bounds(effect)} captions=${bounds(captions)} " +
             "frame=${bounds(frame)} record=${bounds(record)} seek=${bounds(player.timeline)} " +
             "effect=$selectedEffect caption=$caption saved=$saved exporting=$exporting " +
             "cueVisible=${player.cueVisible} previewVisible=${player.previewVisible}")

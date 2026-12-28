@@ -65,6 +65,67 @@ public class PlaybackControllerTest {
         engine.events.onFirstFrame(engine.playing);
     }
 
+    @Test public void audioOnlySelectionBypassesMissingOutputWithoutLeakingToTheNextVideo() {
+        queue.setSurface(null);
+        queue.select(0);
+        engine.events.onReady(a);
+        assertFalse(engine.play);
+        queue.setAudioFocus(false);
+        engine.events.onAudioReady(a);
+        assertFalse(engine.play);
+        queue.setAudioFocus(true);
+        assertTrue(engine.play);
+        queue.setSurface(surface);
+        queue.detachSurface(surface);
+        assertTrue(engine.play);
+        queue.select(1);
+        engine.events.onReady(b);
+        assertFalse(engine.play);
+        engine.events.onAudioReady(a);
+        assertFalse(engine.play);
+        queue.setSurface(surface);
+        assertTrue(engine.play);
+    }
+
+    @Test public void snapshotFollowsActualDecoderBufferAndRetriesWithoutTrustingPreferences() {
+        String[] decoder = { "MediaCodec/c2.android.avc.decoder" };
+        int[] buffered = { 35 };
+        queue.install(VideoDecoderInfo.class, () -> decoder[0], () -> {});
+        queue.install(PlaybackMetrics.class, new PlaybackMetrics() {
+            @Override public int getBufferedPercentage() { return buffered[0]; }
+            @Override public long getNetSpeed() { return 0; }
+            @Override public int getVideoSarNum() { return 1; }
+            @Override public int getVideoSarDen() { return 1; }
+            @Override public boolean isCacheFile() { return false; }
+        }, () -> {});
+        start(0);
+        assertFalse(queue.getPlaybackSnapshot().hardwareDecoderObserved);
+        assertEquals(35, queue.getPlaybackSnapshot().bufferedPercent);
+        decoder[0] = "MediaCodec/c2.vendor.avc.decoder";
+        buffered[0] = 97;
+        assertTrue(queue.getPlaybackSnapshot().hardwareDecoderObserved);
+        assertEquals(97, queue.getPlaybackSnapshot().bufferedPercent);
+        decoder[0] = "avcodec/h264";
+        assertTrue(queue.getPlaybackSnapshot().hardwareDecoderObserved);
+        engine.events.onError(a, new com.shuyu.gsyvideoplayer.core.engine.DecoderFailure(
+            "test", 1, -1004, null), false);
+        assertEquals(1, queue.getPlaybackSnapshot().errorWhat);
+        assertEquals(-1004, queue.getPlaybackSnapshot().errorExtra);
+        long seq = queue.getPlaybackSnapshot().eventSeq;
+        queue.play();
+        assertEquals(2, queue.getPlaybackSnapshot().attemptId);
+        assertTrue(queue.getPlaybackSnapshot().eventSeq > seq);
+        assertEquals(1, queue.getPlaybackSnapshot().playRound);
+        engine.events.onReady(a);
+        engine.events.onEnded(a);
+        queue.play();
+        assertEquals(3, queue.getPlaybackSnapshot().attemptId);
+        assertEquals(2, queue.getPlaybackSnapshot().playRound);
+        queue.select(1);
+        assertEquals(1, queue.getPlaybackSnapshot().attemptId);
+        assertFalse(queue.getPlaybackSnapshot().hardwareDecoderObserved);
+    }
+
     @Test public void headlessAudioStillHonoursForegroundFocusPauseAndOutputPolicy() {
         queue.setSurface(null);
         queue.setSurfaceRequired(false);

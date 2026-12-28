@@ -1,6 +1,7 @@
 package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.graphics.Point
+import android.content.pm.ActivityInfo
 import android.os.Looper
 import android.os.Handler
 import androidx.compose.runtime.BroadcastFrameClock
@@ -17,12 +18,19 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import com.shuyu.gsyvideoplayer.builder.ControllerOptions
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
 import com.shuyu.gsyvideoplayer.compose.common.activeLifecyclePlayer
 import com.shuyu.gsyvideoplayer.compose.wrapper.GSYAnyVideoPlayerView
 import com.shuyu.gsyvideoplayer.compose.wrapper.GSYVideoPlayerView
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack
 import com.shuyu.gsyvideoplayer.video.NormalGSYVideoPlayer
 import com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer
@@ -42,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
+import org.robolectric.util.ReflectionHelpers
 
 /** 17.0.0. Exercise the public Compose entry points on an attached Android view tree. */
 @RunWith(RobolectricTestRunner::class)
@@ -230,6 +239,7 @@ class PublishedHostContractTest {
     @Test fun rememberedControllerRendersControlsAndDisposesTheCurrentSession() = withActivity { activity ->
         val surface = ComposeView(activity)
         activity.setContentView(surface)
+        bindFrames(surface)
         lateinit var owner: GSYPlayerController
         val controls = mutableStateOf(true)
         surface.setContent {
@@ -248,6 +258,7 @@ class PublishedHostContractTest {
         assertSame(first, owner)
         assertSame(host, owner.host)
         surface.disposeComposition()
+        scope.cancel()
         assertNull(owner.host)
         assertTrue(session.isReleased)
     }
@@ -255,6 +266,7 @@ class PublishedHostContractTest {
     @Test fun wrappersApplyKeysOnceAndReleaseOnlyTheOptedInHost() = withActivity { activity ->
         val view = ComposeView(activity)
         activity.setContentView(view)
+        bindFrames(view)
         val key = mutableStateOf("first")
         val callbacks = mutableListOf<String>()
         lateinit var standard: StandardGSYVideoPlayer
@@ -286,6 +298,7 @@ class PublishedHostContractTest {
             assertFalse(first.session.isReleased)
             custom.release()
         } finally {
+            scope.cancel()
             first.dispose()
             second.dispose()
         }
@@ -350,7 +363,124 @@ class PublishedHostContractTest {
         }
     }
 
+    @Test fun visibleComposeHostCanIgnorePauseAndStillReleaseItsForegroundClaim() {
+        val lifecycle = Robolectric.buildActivity(ComponentActivity::class.java)
+        lifecycle.get().setTheme(androidx.appcompat.R.style.Theme_AppCompat)
+        val activity = lifecycle.setup().get()
+        val view = ComposeView(activity)
+        activity.setContentView(view)
+        bindFrames(view)
+        // Robolectric attaches the hierarchy but omits the visible-window event.
+        val root = ReflectionHelpers.callInstanceMethod<Any>(view, "getViewRootImpl")
+        ReflectionHelpers.callInstanceMethod<Any?>(root, "handleAppVisibility",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+        val factory = PlaybackEngine.Factory { ControllerSessionTest.Engine() }
+        lateinit var owner: GSYPlayerController
+        val follow = mutableStateOf(false)
+        view.setContent {
+            owner = rememberGSYPlayerController(url = "file:///first", autoPlay = true,
+                autoPauseResume = follow.value, factory = factory)
+            GSYComposePlayer(owner, Modifier.fillMaxSize(), false)
+        }
+        try {
+            settle()
+            val session = owner.session
+            session.setSurfaceRequired(false)
+            assertTrue(session.state().active)
+            lifecycle.pause()
+            assertTrue(session.state().active)
+            assertTrue(session.state().foreground)
+            lifecycle.resume()
+            follow.value = true
+            settle()
+            assertSame(session, owner.session)
+            lifecycle.pause()
+            assertFalse(session.state().active)
+            assertFalse(session.state().foreground)
+            lifecycle.resume()
+            assertTrue(session.state().active)
+            requireNotNull(owner.host).visibility = View.GONE
+            assertFalse(session.state().foreground)
+        } finally {
+            view.disposeComposition()
+            scope.cancel()
+            lifecycle.pause().stop().destroy()
+        }
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test fun fullscreenDialogKeepsGestureCallbacksAndHonorsLock() = withActivity { activity ->
+        val view = ComposeView(activity)
+        activity.setContentView(view)
+        bindFrames(view)
+        val engine = ControllerSessionTest.Engine()
+        val owner = GSYPlayerController(activity) { engine }
+        owner.setUp("file:///movie", autoPlay = true)
+        val commits = mutableListOf<GSYGestureUpdate>()
+        lateinit var output: View
+        view.setContent {
+            GSYComposePlayer(owner, Modifier.fillMaxSize().gsyGestureControl(owner,
+                onGestureCommit = { commits += it })) {
+                output = LocalView.current
+            }
+        }
+        fun button(node: SemanticsNode): SemanticsNode? =
+            if (SemanticsActions.OnClick in node.config) node
+            else node.children.firstNotNullOfOrNull(::button)
+        fun exitControl() = checkNotNull(button((output as ViewRootForTest).semanticsOwner.rootSemanticsNode))
+        fun drag() {
+            val down = android.os.SystemClock.uptimeMillis()
+            fun event(action: Int, delay: Long, x: Float) {
+                val touch = MotionEvent.obtain(down, down + delay, action, output.width * x, output.height * .5f, 0)
+                try { output.dispatchTouchEvent(touch) } finally { touch.recycle() }
+            }
+            event(MotionEvent.ACTION_DOWN, 0, .2f)
+            event(MotionEvent.ACTION_MOVE, 20, .4f)
+            event(MotionEvent.ACTION_MOVE, 40, .7f)
+            event(MotionEvent.ACTION_UP, 60, .7f)
+            settle()
+        }
+        try {
+            settle()
+            val inline = output
+            owner.enterFullscreen(activity)
+            settle()
+            assertNotSame(inline, output)
+            assertTrue(output.width > 0 && output.height > 0)
+            drag()
+            assertEquals(GSYGestureType.Progress, commits.single().type)
+            assertTrue(engine.position > 0)
+            assertEquals(engine.position, commits.single().seekTimeMs)
+            assertFalse(SemanticsProperties.Disabled in exitControl().config)
+            owner.setLocked(true)
+            settle()
+            assertTrue(SemanticsProperties.Disabled in exitControl().config)
+            drag()
+            assertEquals(1, commits.size)
+        } finally {
+            view.disposeComposition()
+            scope.cancel()
+            owner.dispose()
+        }
+    }
+
+    private fun declareConfigChanges(activity: ComponentActivity, flags: Int) {
+        val pm = shadowOf(activity.packageManager)
+        pm.addOrUpdateActivity(pm.addActivityIfNotPresent(activity.componentName).apply { configChanges = flags })
+    }
+
+    @Test fun fullscreenDoesNotForceRecreationOfAnUnpreparedHost() = withActivity { activity ->
+        val original = activity.requestedOrientation
+        for (flags in listOf(0, ActivityInfo.CONFIG_ORIENTATION, ActivityInfo.CONFIG_SCREEN_SIZE)) {
+            declareConfigChanges(activity, flags)
+            val restore = enterPlayerWindow(activity, hideActionBar = false, portrait = false)
+            assertEquals(original, activity.requestedOrientation)
+            restore()
+        }
+    }
+
     @Test fun customControlsFollowTheFullscreenOutputAndRestoreOrientation() = withActivity { activity ->
+        declareConfigChanges(activity, ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE)
         val original = activity.requestedOrientation
         val view = ComposeView(activity)
         activity.setContentView(view)

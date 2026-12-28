@@ -8,6 +8,8 @@ import static tv.danmaku.ijk.media.player.IjkMediaPlayer.OnNativeInvokeListener.
 import com.shuyu.gsyvideoplayer.core.DecoderPreference;
 import com.shuyu.gsyvideoplayer.player.GSYIjkMediaCodecSelector;
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
+import com.shuyu.gsyvideoplayer.core.PlaybackController;
+import com.shuyu.gsyvideoplayer.core.FeedEngineFactory;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -38,13 +40,15 @@ public class IjkPlaybackEngineTest {
         @RealObject IjkMediaPlayer real;
         volatile long auto = 1, soundTouch, accurate;
         volatile boolean playing, released;
+        volatile int starts;
         volatile long tlsVerify, renderWait = -1, audioDisabled, seek = -1;
         volatile long mediaCodec = -1, autoFallback = -1;
         volatile int type = IjkMediaPlayer.FFP_PROPV_DECODER_AVCODEC, infoReads, typeReads;
         volatile String overlay, implementation = " h264";
         volatile android.view.Surface output;
         volatile String caFile, url;
-        volatile float speed;
+        volatile float speed, outputFps;
+        @Implementation protected float getVideoOutputFramesPerSecond() { return outputFps; }
         @Implementation protected static void loadLibrariesOnce(IjkLibLoader loader) {}
         @Implementation protected void native_setup(Object weak) {
             ReflectionHelpers.setField(real, "mNativeMediaPlayer", 1L);
@@ -81,7 +85,7 @@ public class IjkPlaybackEngineTest {
             info.mVideoDecoderImpl = implementation;
             return info;
         }
-        @Implementation protected void _start() { playing = true; }
+        @Implementation protected void _start() { starts++; playing = true; }
         @Implementation protected void _pause() { playing = false; }
         @Implementation protected void _release() { released = true; }
         @Implementation protected void setSpeed(float value) { speed = value; }
@@ -210,8 +214,10 @@ public class IjkPlaybackEngineTest {
         android.view.Surface surface = new android.view.Surface(texture);
         IjkPlaybackEngine engine = new IjkPlaybackEngine(RuntimeEnvironment.getApplication());
         boolean[] sought = {false};
+        int[] frames = {0};
         int[] width = {0};
         engine.setListener(new PlaybackEngine.Listener() {
+            @Override public void onFirstFrame(PlaybackItem item) { frames[0]++; }
             @Override public void onSeekComplete(PlaybackItem item) { sought[0] = true; }
             @Override public void onVideoSizeChanged(PlaybackItem item, int w, int h) { width[0] = w; }
             @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) {
@@ -243,7 +249,25 @@ public class IjkPlaybackEngineTest {
             engine.setSurface(null);
             engine.selectStandby(clip, 1);
             await(() -> Native.active != nativePlayer);
-            assertEquals(0, Native.active.renderWait);
+            Native standby = Native.active;
+            assertEquals(1, standby.renderWait);
+            assertEquals(0, standby.auto);
+            standby.prepared();
+            await(() -> engine.getDuration() == 5000);
+            assertFalse(standby.playing);
+            int reads = standby.infoReads;
+            standby.event(200, IjkMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+            await(() -> standby.infoReads > reads);
+            sought[0] = false;
+            engine.setSurface(surface);
+            engine.seekTo(3100);
+            await(() -> sought[0]);
+            assertEquals(3100, standby.seek);
+            assertFalse(standby.playing);
+            assertEquals(0, frames[0]);
+            standby.outputFps = 24f;
+            engine.setPlayWhenReady(true);
+            await(() -> frames[0] == 1);
         } finally {
             engine.release();
             await(() -> Native.active == null || Native.active.released);
@@ -261,6 +285,60 @@ public class IjkPlaybackEngineTest {
             await(() -> Native.active != null);
             assertEquals(1, Native.active.audioDisabled);
         } finally { engine.release(); }
+    }
+
+    @Test public void nativeFailureRetainsBothDiagnosticCodes() throws Exception {
+        IjkPlaybackEngine engine = new IjkPlaybackEngine(RuntimeEnvironment.getApplication());
+        try (PlaybackController controller = new PlaybackController(engine)) {
+            Native.active = null;
+            controller.setMediaItem(new PlaybackItem("clip", "file:///movie.mp4"));
+            await(() -> Native.active != null);
+            Native.active.event(100, -10000, -1010);
+            await(() -> controller.state().error != null);
+            assertEquals(-10000, controller.getPlaybackSnapshot().errorWhat);
+            assertEquals(-1010, controller.getPlaybackSnapshot().errorExtra);
+        }
+    }
+
+    @Test public void promotedStandbySeeksWhilePausedWithoutStartingOrReopening() throws Exception {
+        android.graphics.SurfaceTexture texture = new android.graphics.SurfaceTexture(0);
+        android.view.Surface output = new android.view.Surface(texture);
+        PlaybackEngine feed = new FeedEngineFactory(IjkPlaybackEngine::new)
+            .create(RuntimeEnvironment.getApplication());
+        PlaybackItem first = new PlaybackItem("first", "file:///first.mp4");
+        PlaybackItem second = new PlaybackItem("second", "file:///second.mp4");
+        try (PlaybackController controller = new PlaybackController(feed, java.util.Arrays.asList(first, second))) {
+            Native.active = null;
+            controller.setPreloadDurationMs(1200);
+            controller.setSurface(output);
+            controller.setForeground(true);
+            controller.play();
+            await(() -> Native.active != null);
+            Native playing = Native.active;
+            playing.prepared();
+            await(() -> playing.playing);
+            playing.event(200, IjkMediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START, 0);
+            await(() -> Native.active != playing);
+            Native standby = Native.active;
+            assertNull(standby.output);
+            standby.prepared();
+            await(() -> controller.state().preloaded);
+            controller.select(1);
+            controller.pause();
+            controller.seekTo(1750);
+            await(() -> controller.state().ready && !controller.state().seeking);
+            assertSame(standby, Native.active);
+            assertEquals(1750, standby.seek);
+            assertEquals(0, standby.starts);
+            assertSame(output, standby.output);
+            assertTrue(controller.state().warmSelection);
+            assertNull(controller.state().seekError);
+            controller.detachSurface(output);
+            assertNull(standby.output);
+        } finally {
+            output.release();
+            texture.release();
+        }
     }
 
     @Test public void firstStartIsExplicitAndSpeedSurvivesDecoderReplacement() throws Exception {

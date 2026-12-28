@@ -201,6 +201,10 @@ public class Media3EngineTest {
             Thread.sleep(5);
         }
         assertNotNull(failure);
+        assertTrue(failure instanceof PlaybackEngine.CodedFailure);
+        assertTrue(failure.getCause() instanceof androidx.media3.common.PlaybackException);
+        assertEquals(((androidx.media3.common.PlaybackException) failure.getCause()).errorCode,
+            ((PlaybackEngine.CodedFailure) failure).what());
         assertTrue(ready.isEmpty());
         failure = null;
         PlaybackItem replacement = item("replacement");

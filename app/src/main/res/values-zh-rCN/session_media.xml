@@ -1,5 +1,4 @@
 <resources>
-    <string name="media_title">媒体与播放</string>
     <string name="media_source">切换片源与直播</string>
     <string name="media_cache">下载与离线播放</string>
     <string name="media_subtitles">SRT 与 WebVTT 字幕</string>
@@ -13,7 +12,6 @@
     <string name="media_live">直播</string>
     <string name="media_live_help">直播不写入缓存、不恢复点播位置。RTMP 按直播处理。</string>
     <string name="media_preserve">切换片源时保留进度</string>
-    <string name="media_unsupported">当前内核不支持此片源。</string>
     <string name="media_failed">当前片源播放失败。</string>
     <string name="media_play">在线播放</string>
     <string name="media_offline">离线播放</string>

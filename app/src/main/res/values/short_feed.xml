@@ -36,7 +36,6 @@
     <string name="feed_loaded">Video %1$d ready</string>
     <string name="feed_loading">Preloading video %1$d</string>
     <string name="feed_idle">Preload idle</string>
-    <string name="feed_focus">Audio focus unavailable</string>
     <string name="feed_fit">Fit video</string>
     <string name="feed_fill">Fill screen</string>
     <string name="feed_auto">Advance after playback</string>

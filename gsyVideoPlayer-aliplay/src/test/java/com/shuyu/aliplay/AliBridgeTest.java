@@ -285,7 +285,7 @@ public class AliBridgeTest {
         manager.setNeedMute(false);
         await(() -> Math.abs(e.gain - .8f) < .001f);
         raw.setDisplay(null);
-        await(() -> e.surface == null);
+        assertNull(e.surface);
         assertEquals(java.util.Arrays.asList(true, false, true, false), wake);
         assertTrue(output.isValid());
     }
@@ -323,8 +323,7 @@ public class AliBridgeTest {
         assertThrows(IllegalStateException.class, () -> raw.setDataSource("file:///other.mp4"));
         manager.releaseSurface();
         assertNull(raw.mSurface);
-        // The decoder accepts an output change at preparation completion.
-        // It must detach before reporting the new driver's ready event.
+        assertNull("A borrowed surface cannot wait for onPrepared", e.surface);
         e.ready.onPrepared();
         await(() -> events.contains("ready"));
         assertNull(e.surface);
@@ -459,6 +458,29 @@ public class AliBridgeTest {
             assertFalse(selection.select(target.id));
             await(() -> e.releases == 1);
         } finally { session.release(); }
+    }
+
+    @Test public void overrideExtensionForwardsThroughManagerToStagedContentItem() throws Exception {
+        android.net.Uri picked = android.net.Uri.parse("content://picker/override");
+        byte[] bytes = {1, 2, 3, 4};
+        Shadows.shadowOf(app.getContentResolver()).registerInputStreamSupplier(picked,
+            () -> new java.io.ByteArrayInputStream(bytes));
+        GSYModel model = new GSYModel(picked.toString(), null, false, 1f, false, null, ".m3u8");
+        manager.setPlayerInitSuccessListener((player, selected) -> raw = (AliMediaPlayer) player);
+        manager.initVideoPlayer(app, message(model), Collections.emptyList(), null);
+        assertEquals(".m3u8", getOverrideExtension(raw));
+        Endpoint endpoint = prepare();
+        assertTrue(endpoint.source.getUri().endsWith(".m3u8"));
+        java.io.File staged = new java.io.File(endpoint.source.getUri());
+        assertArrayEquals(bytes, java.nio.file.Files.readAllBytes(staged.toPath()));
+        raw.release();
+        await(() -> endpoint.releases == 1 && !staged.exists());
+    }
+
+    private static String getOverrideExtension(AliMediaPlayer player) throws Exception {
+        java.lang.reflect.Field field = AliMediaPlayer.class.getDeclaredField("mOverrideExtension");
+        field.setAccessible(true);
+        return (String) field.get(player);
     }
 
     @Test public void reinitializingAReusableManagerClosesThePreviousBinding() throws Exception {

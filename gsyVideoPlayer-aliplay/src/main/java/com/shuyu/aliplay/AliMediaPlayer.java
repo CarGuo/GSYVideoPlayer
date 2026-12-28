@@ -60,6 +60,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
     protected int mVideoWidth, mVideoHeight;
     protected int audioSessionId = AudioManager.AUDIO_SESSION_ID_GENERATE;
     protected boolean isPreparing = true, isLooping, isPreview;
+    private String mOverrideExtension;
 
     public AliMediaPlayer(Context context) { mAppContext = context.getApplicationContext(); }
 
@@ -70,8 +71,14 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
         setSurface(holder == null ? null : holder.getSurface());
     }
     @Override public void setSurface(Surface value) {
+        Surface previous = mSurface;
         mSurface = value != null && value.isValid() ? value : null;
-        if (engine != null) engine.setSurface(mSurface);
+        if (engine != null) {
+            engine.setSurface(mSurface);
+            // 17.0.0. This bridge has a second decoder looper. A synchronous
+            // showDisplay(null) must also wait for the actual SDK producer.
+            if (previous != null && previous != mSurface) engine.awaitOutputDetached(previous);
+        }
     }
     @Override public void setDataSource(Context context, Uri uri, Map<String, String> headers) throws IOException {
         if (engine != null) throw new IllegalStateException("Reset the session before changing source");
@@ -87,6 +94,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
     }
     @Override public String getDataSource() { return mDataSource; }
     public void setDeviceId(String id) { trace = id; }
+    public void setOverrideExtension(String overrideExtension) { mOverrideExtension = overrideExtension; }
     void bindStartPermission(PlaybackStartGuard.Permission value) { startPermission = value; }
     @Override public void prepareAsync() {
         if (released || engine != null) throw new IllegalStateException("Session already prepared or released");
@@ -95,7 +103,7 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
     protected void prepareAsyncInternal() {
         if (mMediaSource == null) throw new IllegalStateException("Missing media source");
         final PlaybackItem item = new PlaybackItem.Builder("ali", mMediaSource.getUri()).headers(mHeaders)
-            .looping(isLooping).build();
+            .looping(isLooping).overrideExtension(mOverrideExtension).build();
         final String traceId = trace;
         final String path = mMediaSource.getCacheFilePath();
         final long size = mMediaSource.getOriginSize();
@@ -164,7 +172,10 @@ public class AliMediaPlayer extends AbstractMediaPlayer implements WithVolume.Co
     @Override public void stop() {
         active = null;
         pendingStart = false;
-        if (engine != null) engine.release();
+        if (engine != null) {
+            engine.release();
+            if (mSurface != null) engine.awaitOutputDetached(mSurface);
+        }
         engine = null;
         mInternalPlayer = null;
         isPreparing = true;

@@ -1392,7 +1392,10 @@ public abstract class GSYVideoControlView extends GSYVideoView implements View.O
         if (CommonUtil.isWifiConnected(getContext())) return false;
         // 16.0.0: 忽略当前请求不会读取的旧缓存，清单命中也不证明全部分片可用。
         if (!mCache || isSegmentedSource()) return true;
-        if (widget != null) return widget.metrics() == null || !widget.metrics().isCacheFile();
+        if (widget != null && widget.getController() != null) {
+            com.shuyu.gsyvideoplayer.core.PlaybackMetrics stats = widget.metrics();
+            return stats == null || !stats.isCacheFile();
+        }
         GSYVideoViewBridge manager = getGSYVideoManager();
         if (manager instanceof GSYVideoBaseManager) {
             return !((GSYVideoBaseManager) manager).cachePreview(

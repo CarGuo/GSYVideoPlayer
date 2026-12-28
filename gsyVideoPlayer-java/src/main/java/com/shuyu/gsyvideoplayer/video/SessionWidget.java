@@ -21,6 +21,10 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.text.TextUtils;
 
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
 import com.shuyu.gsyvideoplayer.core.AudioFocusBinding;
 import com.shuyu.gsyvideoplayer.core.PlaybackController;
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
@@ -69,6 +73,15 @@ public class SessionWidget extends FrameLayout {
             super(activity);
             this.owner = owner;
             setId(GSYVideoManager.FULLSCREEN_ID);
+            // 17.0.0. This window is a sibling of the host layout. Its insets
+            // must follow bar visibility and rotation independently of that layout.
+            setBackgroundColor(Color.BLACK);
+            ViewCompat.setOnApplyWindowInsetsListener(this, (view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return insets;
+            });
         }
         public boolean exit() {
             return owner.fullscreenWindow == this && owner.backFromWindowFull();
@@ -94,6 +107,7 @@ public class SessionWidget extends FrameLayout {
     private PlaybackController session;
     private PlaybackController.Subscription watch;
     private boolean owned, hostPaused, adPaused, userPaused;
+    private boolean autoPauseResume = true;
     private boolean pauseWhenAudioDucked;
     private long resumeSelection = -1;
     private boolean muteWhenInline, inlineMuted, previousMute;
@@ -250,6 +264,13 @@ public class SessionWidget extends FrameLayout {
         return session == null || session.isReleased() ? null : session.capability(PlaybackMetrics.class);
     }
     public PlayerView getPlayerView() { return expanded == null ? inline : expanded; }
+    ViewGroup detachedPresentation() { return fullscreenWindow == null ? expanded : fullscreenWindow; }
+    /** 17.0.0. A host that manages lifecycle itself must also own it after a window handoff. */
+    public void setAutoPauseResume(boolean enabled) {
+        autoPauseResume = enabled;
+        inline.setAutoPauseResume(enabled);
+        if (expanded != null) expanded.setAutoPauseResume(enabled);
+    }
     public PlaybackController getController() { return session; }
     public void setEngineFactory(PlaybackEngine.Factory value) {
         if (value == null) throw new IllegalArgumentException("factory");
@@ -268,7 +289,7 @@ public class SessionWidget extends FrameLayout {
 
     // 17.0.0. The public rendering proxy must address the surface actually owned by
     // VideoSurface. Reusing the rendering implementations also preserves custom shaders.
-    private static final class RenderOutput implements VideoOutput {
+    private static final class RenderOutput implements VideoOutput.Borrowed {
         private final MeasureHelper.MeasureFormVideoParamsListener params;
         private final int type, rotation;
         private final GSYVideoGLViewBaseRender renderer;
@@ -494,6 +515,7 @@ public class SessionWidget extends FrameLayout {
         if (thumb != null) seekThumb = thumb;
         styleProgress();
     }
+    ProgressBar compactProgress() { return compactProgress; }
     public void setBottomProgressBarDrawable(Drawable track) {
         if (track == null) {
             if (compactProgress != null && compactProgress.getParent() instanceof ViewGroup)
@@ -619,6 +641,7 @@ public class SessionWidget extends FrameLayout {
             inline.setVideoOutput(IDLE);
         }
         expanded = new PlayerView(a);
+        expanded.setAutoPauseResume(autoPauseResume);
         expanded.setFitContent(renderOutput == null);
         if (renderOutput == null || active()) expanded.setVideoOutput(output);
         bindPlayButton(expanded);
@@ -656,6 +679,7 @@ public class SessionWidget extends FrameLayout {
             }
             ViewGroup content = a.findViewById(Window.ID_ANDROID_CONTENT);
             content.addView(fullscreenWindow, layout);
+            ViewCompat.requestApplyInsets(fullscreenWindow);
         }
         PlayerView target = expanded;
         inline.setController(null);

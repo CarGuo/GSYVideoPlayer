@@ -29,7 +29,6 @@ import com.shuyu.gsyvideoplayer.ui.DanmakuView
 import com.shuyu.gsyvideoplayer.ui.GlVideoOutput
 import com.shuyu.gsyvideoplayer.ui.GlVideoOutput.Filter
 import com.shuyu.gsyvideoplayer.ui.PlayerView
-import com.shuyu.gsyvideoplayer.ui.VideoOutput
 import java.io.FileDescriptor
 import java.io.PrintWriter
 
@@ -51,6 +50,7 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
     private var mode = Mode.GL
     private var ads: AdSchedule? = null
     private var adFailures = 0
+    private var chosenFilter = Filter.MONO
     private var renderError = false
     private val breaks by lazy {
         listOf(
@@ -70,7 +70,7 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
             renderError = true
             status.setText(R.string.effects_gl_error)
         }
-        renderer.filter = Filter.values().firstOrNull { it.name == savedInstanceState?.getString("filter") }
+        chosenFilter = Filter.values().firstOrNull { it.name == savedInstanceState?.getString("filter") }
             ?: Filter.MONO
         resources.getStringArray(R.array.effects_comments).forEachIndexed { index, text ->
             cues += DanmakuView.Cue(index * 2_000L, text, if (index % 2 == 0) Color.WHITE else Color.YELLOW)
@@ -92,14 +92,17 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
 
     private fun selectMode(next: Mode, checkpoint: Bundle? = null, initial: Boolean = false) {
         if (!initial && next == mode) return
-        val resume = checkpoint?.getLong("position") ?: ads?.contentPositionMs ?: 0
+        val resume = checkpoint?.getLong("position") ?: ads?.contentPositionMs
+            ?: if (!initial && session.state().ready) session.currentPosition.coerceAtLeast(0L) else 0L
         val leavingBreak = ads?.isPlayingAd == true
         ads?.close()
         ads = null
         mode = next
-        renderError = false
         options.forEachIndexed { i, button -> button.isEnabled = i != mode.ordinal }
-        player.setVideoOutput(if (mode == Mode.GL) renderer else VideoOutput.DIRECT)
+        // 17.0.0. Paused decoders need not emit another frame after a Surface
+        // replacement. Keep one output and redraw its retained texture instead.
+        if (initial) player.setVideoOutput(renderer)
+        renderer.filter = if (mode == Mode.GL) chosenFilter else Filter.ORIGINAL
         player.setSeekEnabled(true)
         val showComments = mode == Mode.DANMAKU
         comments.setController(if (showComments) session else null)
@@ -109,7 +112,9 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
         if (mode == Mode.ADS) {
             val schedule = AdSchedule(session, Sample.LOCAL.asItem(this), breaks, this)
             ads = schedule
-            schedule.start(resume, checkpoint?.getInt("next") ?: 0, checkpoint?.getLong("ad") ?: -1)
+            val nextBreak = checkpoint?.getInt("next")
+                ?: if (resume == 0L) 0 else breaks.count { it.atMs <= resume }
+            schedule.start(resume, nextBreak, checkpoint?.getLong("ad") ?: -1)
             return
         }
         if (initial || leavingBreak) {
@@ -139,7 +144,8 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
         when (mode) {
             Mode.GL -> {
                 val filters = Filter.values()
-                renderer.filter = filters[(renderer.filter.ordinal + 1) % filters.size]
+                chosenFilter = filters[(chosenFilter.ordinal + 1) % filters.size]
+                renderer.filter = chosenFilter
                 showFilter()
             }
             Mode.DANMAKU -> {
@@ -289,7 +295,7 @@ class EffectsActivity : AppCompatActivity(), AdSchedule.Listener {
         val state = session.state()
         out.putString("mode", mode.name)
         out.putString("engine", engine.name)
-        out.putString("filter", renderer.filter.name)
+        out.putString("filter", chosenFilter.name)
         out.putBoolean("muted", state.muted)
         out.putBoolean("play", state.requested && !state.ended)
         out.putLong("position", ads?.contentPositionMs ?: if (state.ready) session.currentPosition else 0)

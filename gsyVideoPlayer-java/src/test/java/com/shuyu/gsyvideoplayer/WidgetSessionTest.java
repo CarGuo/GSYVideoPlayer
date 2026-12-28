@@ -15,10 +15,12 @@ import com.shuyu.gsyvideoplayer.model.GSYVideoModel;
 import com.shuyu.gsyvideoplayer.video.GSYSampleADVideoPlayer;
 import com.shuyu.gsyvideoplayer.video.GSYSampleADVideoPlayer.GSYADVideoModel;
 import android.graphics.SurfaceTexture;
+import android.graphics.Insets;
 import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
+import android.view.WindowInsets;
 import android.widget.ImageView;
 import android.widget.SeekBar;
 
@@ -42,6 +44,8 @@ import org.robolectric.shadows.ShadowChoreographer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.io.File;
 import java.util.concurrent.TimeUnit;
 
 /** 17.0.0. Exercise actual public View calls on both the standard and explicit-factory paths. */
@@ -327,6 +331,80 @@ public class WidgetSessionTest {
         shadowOf(Looper.getMainLooper()).idleFor(32, TimeUnit.MILLISECONDS);
         assertEquals(1, players.size());
         assertEquals(URL + "2", players.get(0).item.url);
+    }
+
+    @Test public void firstCellularTapChecksTheConfiguredCacheBeforeCreatingASession() {
+        connect(activity, ConnectivityManager.TYPE_MOBILE);
+        File directory = activity.getCacheDir();
+        List<String> probes = new ArrayList<>();
+        GSYVideoBaseManager manager = new GSYVideoBaseManager() {
+            @Override public void probeCacheAsync(Context app, File path, String url, Map<String, String> headers) {
+                assertEquals(URL, url);
+                assertEquals(directory, path);
+                probes.add(headers.get("X-Viewer"));
+            }
+            @Override public boolean cachePreview(Context app, File path, String url, Map<String, String> headers) {
+                return directory.equals(path) && URL.equals(url) && "first".equals(headers.get("X-Viewer"));
+            }
+        };
+        manager.init();
+        manager.initContext(activity.getApplicationContext());
+        host = new StandardGSYVideoPlayer(activity) {
+            @Override public GSYVideoBaseManager getGSYVideoManager() { return manager; }
+        };
+        activity.setContentView(host);
+        host.setEngineFactory(context -> engine());
+        assertTrue(host.setUp(URL, true, directory, Collections.singletonMap("X-Viewer", "first"), "cached"));
+        assertEquals(Collections.singletonList("first"), probes);
+        assertNull(host.getController());
+        host.getStartButton().performClick();
+        assertEquals(1, players.size());
+        assertTrue(host.setUp(URL, true, directory, Collections.singletonMap("X-Viewer", "other"), "uncached"));
+        assertEquals(java.util.Arrays.asList("first", "other"), probes);
+        host.getStartButton().performClick();
+        assertEquals(1, players.size());
+        assertTrue(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        ShadowAlertDialog.getLatestAlertDialog().dismiss();
+    }
+
+    @Test public void edgeToEdgeWindowKeepsControlsInsideNavigationBarsAcrossRotation() {
+        host.setEngineFactory(context -> engine());
+        host.startWindowFullscreen(activity, false, false);
+        View window = activity.findViewById(GSYVideoManager.FULLSCREEN_ID);
+        View bottom = window.findViewById(R.id.layout_bottom);
+        for (Insets safe : new Insets[]{Insets.of(0, 0, 0, 84), Insets.of(0, 0, 60, 0), Insets.NONE}) {
+            window.dispatchApplyWindowInsets(new WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.navigationBars(), safe).build());
+            window.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY));
+            window.layout(0, 0, 800, 600);
+            assertEquals(600 - safe.bottom, bottom.getBottom());
+            assertEquals(800 - safe.right, bottom.getRight());
+        }
+    }
+
+    public static class BackActivity extends Activity {
+        int backs;
+        @Override public void onBackPressed() { backs++; }
+    }
+
+    @Test public void inlineBackDelegatesToHostWhileFullscreenBackOnlyClosesWindow() {
+        BackActivity screen = Robolectric.buildActivity(BackActivity.class).setup().get();
+        screen.setTheme(androidx.appcompat.R.style.Theme_AppCompat);
+        StandardGSYVideoPlayer player = new StandardGSYVideoPlayer(screen);
+        try {
+            screen.setContentView(player);
+            player.setEngineFactory(context -> engine());
+            player.startWindowFullscreen(screen, false, false);
+            player.getBackButton().performClick();
+            assertFalse(player.isIfCurrentIsFullscreen());
+            assertEquals(0, screen.backs);
+            player.getBackButton().performClick();
+            assertEquals(1, screen.backs);
+        } finally {
+            player.release();
+            screen.finish();
+        }
     }
 
     @Test public void windowKeepsStandardControlsAndActivityBackLeavesDecoderAlive() {

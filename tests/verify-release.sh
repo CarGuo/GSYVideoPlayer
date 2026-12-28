@@ -3,13 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 tests/verify-demo-routes.py
+python3 -B tests/test-verify-api.py
+python3 -B tests/r8-consumer/test-run-audio.py
 
 # Source builds use the same settings as production. No repository upload or release key is required.
 # Isolate Maven Local so the checkout cannot replace a developer's installed release.
 repo="$PWD/build/verification-maven17"
 ./gradlew "$@" -Dmaven.repo.local="$repo" -PPUBLISH_TARGET=github publishToMavenLocal \
   :app:assembleDebug :app:assembleRelease :app:bundleRelease :r8-consumer:assembleRelease \
-  :gsyVideoPlayer-core:test :gsyVideoPlayer-media3:test :gsyVideoPlayer-system:test :gsyVideoPlayer-ijk:test \
+  :gsyVideoPlayer-core:test :gsyVideoPlayer-core:writeEngineTestClasspath :gsyVideoPlayer-media3:test :gsyVideoPlayer-system:test :gsyVideoPlayer-ijk:test \
   :gsyVideoPlayer-ali:test :gsyVideoPlayer-ui:test :gsyVideoPlayer-ui-compose:test \
   :gsyVideoPlayer-core:lintRelease :gsyVideoPlayer-media3:lintRelease :gsyVideoPlayer-system:lintRelease \
   :gsyVideoPlayer-ijk:lintRelease :gsyVideoPlayer-ali:lintRelease :gsyVideoPlayer-ui:lintRelease \
@@ -24,13 +26,18 @@ repo="$PWD/build/verification-maven17"
 # actual AARs before building consumers when the immutable 15/16 inputs exist.
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
   : "${GSY_API_BASELINE:?CI requires both published API baselines}"
+  : "${GSY_LEGACY_GRADLE:?CI requires Gradle 8 for kotlin-legacy-host}"
 fi
 if [[ -n "${GSY_API_BASELINE:-}" ]]; then
   python3 -B tests/verify-api.py --baseline "$GSY_API_BASELINE" --candidate "$repo" --csv build/api-report.csv
   # 17.0.0. A protected field may still resolve but reject an existing package peer.
   python3 -B tests/verify-field-contract.py --baseline "$GSY_API_BASELINE" --candidate "$repo" --csv build/api-fields.csv
   ijk=("${GRADLE_USER_HOME:-$HOME/.gradle}"/caches/modules-2/files-2.1/io.github.carguo/gsyijkjava/1.0.0/*/gsyijkjava-1.0.0.aar)
+  # API 33 was resolved by the core tests. Use that same local Robolectric jar.
+  sdk=("$HOME"/.m2/repository/org/robolectric/android-all-instrumented/13-*/android-all-instrumented-13-*.jar)
+  [[ -f "${sdk[0]}" ]] || { echo 'Missing Robolectric API 33 dependency' >&2; exit 1; }
   python3 -B tests/verify-command-linkage.py --baseline "$GSY_API_BASELINE" --candidate "$repo" \
+    --engine-test-classpath gsyVideoPlayer-core/build/engine-runtime.txt --robolectric-dir "$(dirname "${sdk[0]}")" \
     --ijk-aar "${ijk[0]}" --android-jar "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/platforms/android-36/android.jar"
 fi
 if [[ -n "${GSY_LEGACY_GRADLE:-}" ]]; then

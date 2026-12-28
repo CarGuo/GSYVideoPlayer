@@ -24,6 +24,7 @@ public final class PlaybackSnapshot {
     public final int bufferedPercent;
 
     public final long sessionId;
+    /** 17.0.0. 同一条目重试、重播或内部更换解码器时递增，切换条目时从 1 开始。 */
     public final int attemptId;
     public final int outputId;
     public final boolean playRequested;
@@ -40,7 +41,7 @@ public final class PlaybackSnapshot {
     public final Wait waitingFor;
     /** 准备、缓冲与定位的累计等待时间，暂停期间不累加。 */
     public final long totalWaitingMs;
-    /** 本次播放是否观测到 IJK MediaCodec 硬件解码器，早期未知时为 false。 */
+    /** 本次播放是否观测到硬件视频解码器，未知或仅观测到软件解码器时为 false。 */
     public final boolean hardwareDecoderObserved;
 
     PlaybackSnapshot(SessionState session, long sampleTime, long position, long duration,

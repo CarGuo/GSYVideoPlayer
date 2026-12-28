@@ -45,6 +45,7 @@ public final class PlayerView extends FrameLayout {
     private PlaybackController controller;
     private PlaybackController.Subscription subscription;
     private LifecycleOwner owner;
+    private boolean autoPauseResume = true;
     private boolean foregroundClaim;
     private long draggingSelection = -1;
     private int videoWidth, videoHeight;
@@ -178,10 +179,26 @@ public final class PlayerView extends FrameLayout {
         refreshProgress();
     }
 
+    /** 17.0.0. A visible split-screen or PiP host may stay active while paused.
+     * Hidden and detached outputs always give up their foreground claim. */
+    public void setAutoPauseResume(boolean enabled) {
+        if (autoPauseResume == enabled) return;
+        autoPauseResume = enabled;
+        if (isAttachedToWindow()) {
+            observeLifecycle();
+            syncForeground();
+        }
+    }
+
+    private void observeLifecycle() {
+        if (owner != null) owner.getLifecycle().removeObserver(lifecycle);
+        owner = autoPauseResume ? ViewTreeLifecycleOwner.get(this) : null;
+        if (owner != null) owner.getLifecycle().addObserver(lifecycle);
+    }
+
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        owner = ViewTreeLifecycleOwner.get(this);
-        if (owner != null) owner.getLifecycle().addObserver(lifecycle);
+        observeLifecycle();
         connect();
     }
 

@@ -587,7 +587,10 @@ class MediaActivity : AppCompatActivity() {
         val video = tracks.filter { it.type == TrackSelection.VIDEO && it.supported }
         val error = state.error as? AliPlaybackException
         val decoder = currentDecoder().replace(' ', '_').ifEmpty { "pending" }
-        writer.println("GSYMedia mode=$mode engine=$engine session=${state.sessionId} " +
+        val box = android.graphics.Rect()
+        val bounds = if (player.getGlobalVisibleRect(box))
+            "${box.left},${box.top},${box.right},${box.bottom}" else "hidden"
+        writer.println("GSYMedia pixels=$bounds mode=$mode engine=$engine session=${state.sessionId} " +
             "frameMs=${state.firstFrameMs} active=${state.active} requested=${state.requested} " +
             "ready=${state.ready} position=${controller.currentPosition} seeking=${state.seeking} " +
             "audio=${audio.size} selected=${audio.indexOfFirst { it.selected }} video=${video.size} " +

@@ -101,6 +101,12 @@ public final class VideoSurface extends FrameLayout {
         bound = null;
         if (owner == null || surface == null) return;
         Surface previous = surface;
+        // 17.0.0. Both the default holder and the View renderer can lose the
+        // window immediately. Managed textures retain asynchronous retirement.
+        if (factory instanceof VideoOutput.Borrowed) {
+            owner.detachSurface(previous);
+            return;
+        }
         Retirement existing = retiring.get(previous);
         Retirement pending = existing == null ? new Retirement(owner) : existing;
         if (existing == null) retiring.put(previous, pending);

@@ -39,6 +39,7 @@ import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
 import com.shuyu.gsyvideoplayer.core.PreloadingEngine;
 import com.shuyu.gsyvideoplayer.core.TrackSelection;
+import com.shuyu.gsyvideoplayer.core.engine.DecoderFailure;
 
 import java.io.IOException;
 
@@ -669,7 +670,7 @@ public class Media3Engine implements PreloadingEngine, PlaybackMetrics, VideoDec
 
         @Override public void onPlayerError(EventTime event, PlaybackException error) {
             Entry entry = active(event);
-            if (entry != null) fail(entry, error);
+            if (entry != null) fail(entry, new DecoderFailure("Media3", error.errorCode, 0, error));
         }
     }
 

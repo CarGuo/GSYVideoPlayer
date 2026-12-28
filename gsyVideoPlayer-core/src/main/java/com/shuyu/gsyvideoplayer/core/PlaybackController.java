@@ -159,7 +159,7 @@ public final class PlaybackController implements AutoCloseable {
     // 17.0.0. Dialogs and inline hosts can overlap. Owner identity is independent
     // of the currently displayed Surface and of user play/pause intent.
     private final Set<Object> foregroundOwners = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-    private boolean surfaceRequired = true;
+    private boolean surfaceRequired = true, surfacePolicyExplicit;
     private int index = -1, direction = 1, candidate = -1, resumeIndex;
     private int width, height;
     private long selection, selectedAt, firstFrameMs = -1, preloadMs;
@@ -345,7 +345,8 @@ public final class PlaybackController implements AutoCloseable {
     /**
      * 17.0.0. Bound foreground preparation even for a host that creates its first
      * Surface in onPrepared. Pause, focus loss and detaching an existing output
-     * suspend the deadline. Zero delegates timeout policy to the engine.
+     * suspend the deadline. A seek has its own deadline, including while paused.
+     * Zero disables the preparation deadline and restores the default seek budget.
      */
     public void setPrepareTimeoutMs(long durationMs) {
         checkOpen();
@@ -362,7 +363,7 @@ public final class PlaybackController implements AutoCloseable {
 
     private boolean waitingForPreparation() {
         if (!canRequestPlayback()) return false;
-        if (!surfaceRequired) return !session.isReady() || session.isBuffering();
+        if (!requiresOutput()) return !session.isReady() || session.isBuffering();
         if (session.isReady()) return session.isBuffering() && hasOutput();
         return !selectionHadOutput || hasOutput();
     }
@@ -409,15 +410,20 @@ public final class PlaybackController implements AutoCloseable {
     // 17.0.0. Paused seeks must settle too. Keep this deadline separate from
     // preparation so buffering callbacks cannot renew it or terminate playback.
     private SessionState seekingOwner;
-    private final Runnable expireSeek = () -> {
+    private final Runnable expireSeek = this::expireSeek;
+
+    private void expireSeek() {
         SessionState owner = seekingOwner;
         seekingOwner = null;
         if (!released && owner != null && session == owner && session.isSeeking()) {
+            PlaybackEngine.SeekRecovery recovery = engine.capability(PlaybackEngine.SeekRecovery.class);
+            if (recovery != null) recovery.onSeekTimeout();
+            if (released || session != owner || !owner.isSeeking()) return;
             session.completeSeek();
             seekError = new TimeoutException("Playback seek timed out");
             publish();
         }
-    };
+    }
 
     private void clearSeekDeadline() {
         if (seekingOwner != null) main.removeCallbacks(expireSeek);
@@ -430,7 +436,7 @@ public final class PlaybackController implements AutoCloseable {
         } else if (seekingOwner != session) {
             clearSeekDeadline();
             seekingOwner = session;
-            main.postDelayed(expireSeek, prepareTimeoutMs > 0 ? prepareTimeoutMs : 15_000L);
+            main.postDelayed(expireSeek, prepareTimeoutMs > 0 ? prepareTimeoutMs : PlaybackEngine.DEFAULT_SEEK_TIMEOUT_MS);
         }
     }
 
@@ -466,13 +472,15 @@ public final class PlaybackController implements AutoCloseable {
     }
 
     private boolean hasOutput() { return surface != null && surface.isValid(); }
-    private boolean canPlay() { return canRequestPlayback() && (!surfaceRequired || hasOutput()); }
+    private boolean requiresOutput() { return surfaceRequired && (surfacePolicyExplicit || !audioReady); }
+    private boolean canPlay() { return canRequestPlayback() && (!requiresOutput() || hasOutput()); }
 
-    /** 17.0.0. Video views wait for a valid output by default. Audio and headless
-     * hosts may opt out without overriding foreground, focus or pause decisions. */
+    /** 17.0.0. By default only confirmed audio-only items bypass the output gate.
+     * An explicit policy overrides detection, never foreground, focus or pause. */
     public void setSurfaceRequired(boolean required) {
         checkOpen();
-        if (surfaceRequired == required) return;
+        if (surfacePolicyExplicit && surfaceRequired == required) return;
+        surfacePolicyExplicit = true;
         surfaceRequired = required;
         reconcile();
     }
@@ -505,8 +513,9 @@ public final class PlaybackController implements AutoCloseable {
         candidate = -1;
         preloaded = false;
         boolean request = session.isRequested();
-        // 17.0.0. Carry the round only across an explicit replay of this ended item.
-        session = position == index && session.isEnded() ? session.replay() : new SessionState();
+        // 17.0.0. A retry advances the attempt, only a replay advances the round.
+        if (position != index) session = new SessionState();
+        else session = session.isEnded() ? session.replay() : session.retry();
         session.requestPlay(request);
         selectionHadOutput = hasOutput();
         if (selectionHadOutput) session.onOutputAttached();
@@ -547,6 +556,11 @@ public final class PlaybackController implements AutoCloseable {
 
     public void setSurface(Surface next) {
         checkOpen();
+        if (next == null) detachSurface(surface);
+        else changeSurface(next);
+    }
+
+    private void changeSurface(Surface next) {
         if (surface == next) return;
         if (next != null && !next.isValid()) throw new IllegalArgumentException("Invalid surface");
         surface = next;
@@ -554,7 +568,7 @@ public final class PlaybackController implements AutoCloseable {
             selectionHadOutput = true;
             session.onOutputAttached();
         }
-        if (surfaceRequired && index >= 0 && error == null && !session.isEnded() && next == null) engine.setPlayWhenReady(false);
+        if (requiresOutput() && index >= 0 && error == null && !session.isEnded() && next == null) engine.setPlayWhenReady(false);
         if (released || surface != next) return;
         engine.setSurface(next);
         if (released || surface != next) return;
@@ -564,15 +578,21 @@ public final class PlaybackController implements AutoCloseable {
         publish();
     }
 
+    /** 17.0.0. A SurfaceView or AndroidExternalSurface cannot keep its window alive
+     * after this call. Fence even if a successor or release has already taken over. */
     public void detachSurface(Surface previous) {
         checkThread();
-        if (!released && surface == previous) setSurface(null);
+        if (!released && surface == previous) changeSurface(null);
+        if (previous == null) return;
+        PlaybackEngine.OutputFence fence = engine.capability(PlaybackEngine.OutputFence.class);
+        if (fence != null) fence.awaitOutputDetached(previous);
     }
 
     /** The Surface is owned by the host. Recycle it only when the decoder acknowledges detachment. */
     public void detachSurface(Surface previous, Runnable onDetached) {
         if (onDetached == null) throw new IllegalArgumentException("Missing output acknowledgement");
-        detachSurface(previous);
+        checkThread();
+        if (!released && surface == previous) changeSurface(null);
         engine.whenOutputDetached(previous, onDetached);
     }
 
@@ -779,7 +799,16 @@ public final class PlaybackController implements AutoCloseable {
 
     public com.shuyu.gsyvideoplayer.PlaybackSnapshot getPlaybackSnapshot() {
         checkOpen();
-        return index < 0 ? null : session.sample(getCurrentPosition(), getDuration(), isPlaying(), speed);
+        if (index < 0) return null;
+        observeDecoder();
+        PlaybackMetrics metrics = capability(PlaybackMetrics.class);
+        return session.sample(getCurrentPosition(), getDuration(), isPlaying(), speed,
+            metrics == null ? -1 : metrics.getBufferedPercentage());
+    }
+
+    private void observeDecoder() {
+        VideoDecoderInfo decoder = capability(VideoDecoderInfo.class);
+        if (decoder != null && decoder.isHardwareVideoDecoder()) session.observedHardwareDecoder();
     }
 
     public long getCurrentPosition() { checkOpen(); return index < 0 ? 0 : engine.getCurrentPosition(); }
@@ -818,6 +847,14 @@ public final class PlaybackController implements AutoCloseable {
     }
 
     private final PlaybackEngine.Listener events = new PlaybackEngine.Listener() {
+        @Override public boolean handlesSeekTimeout() { return true; }
+
+        @Override public void onDecoderRetry(PlaybackItem item) {
+            if (!current(item)) return;
+            session.retryDecoder();
+            updateCandidate();
+            publish();
+        }
         private boolean current(PlaybackItem item) {
             return !released && index >= 0 && items.get(index) == item && error == null && !session.isEnded();
         }
@@ -825,14 +862,14 @@ public final class PlaybackController implements AutoCloseable {
         @Override public void onReady(PlaybackItem item) {
             if (!current(item)) return;
             session.prepared();
+            observeDecoder();
             updateCandidate();
             publish();
         }
         @Override public void onAudioReady(PlaybackItem item) {
             if (!current(item) || audioReady) return;
             audioReady = true;
-            updateCandidate();
-            publish();
+            reconcile();
         }
 
         @Override public void onSpeedRejected(PlaybackItem item, Throwable reason) {
@@ -844,7 +881,9 @@ public final class PlaybackController implements AutoCloseable {
 
         @Override public void onSeekComplete(PlaybackItem item) {
             if (!current(item)) return;
+            if (!session.isSeeking() && !(seekError instanceof TimeoutException)) return;
             session.completeSeek();
+            seekError = null;
             publish();
         }
 
@@ -861,6 +900,7 @@ public final class PlaybackController implements AutoCloseable {
 
         @Override public void onFirstFrame(PlaybackItem item) {
             if (!current(item) || firstFrameMs >= 0) return;
+            observeDecoder();
             firstFrameMs = SystemClock.elapsedRealtime() - selectedAt;
             updateCandidate();
             publish();

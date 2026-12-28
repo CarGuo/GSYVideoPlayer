@@ -94,11 +94,12 @@ fun Player(
     showControls: Boolean = true,
     videoOutput: VideoOutput? = null,
     seekEnabled: Boolean = true,
+    autoPauseResume: Boolean = true,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val state by rememberPlaybackState(controller)
     Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        RenderVideo(controller, state, Modifier.fillMaxSize(), videoOutput)
+        RenderVideo(controller, state, Modifier.fillMaxSize(), videoOutput, autoPauseResume)
         overlay()
         if (state.error != null) {
             Text(stringResource(R.string.gsy_compose_error), color = Color.White)
@@ -121,9 +122,10 @@ fun PlayerSurface(
     controller: PlaybackController,
     modifier: Modifier = Modifier,
     videoOutput: VideoOutput? = null,
+    autoPauseResume: Boolean = true,
 ) {
     val state by rememberPlaybackState(controller)
-    RenderVideo(controller, state, modifier, videoOutput)
+    RenderVideo(controller, state, modifier, videoOutput, autoPauseResume)
 }
 
 @Composable
@@ -132,6 +134,7 @@ private fun RenderVideo(
     state: PlaybackController.State,
     modifier: Modifier,
     videoOutput: VideoOutput?,
+    autoPauseResume: Boolean,
 ) {
     if (controller.isReleased) return
     val view = LocalView.current
@@ -141,11 +144,12 @@ private fun RenderVideo(
     }
     val owner = LocalLifecycleOwner.current
     val claim = remember(controller) { Any() }
-    DisposableEffect(controller, owner) {
+    DisposableEffect(controller, owner, autoPauseResume) {
         val lifecycle = owner.lifecycle
+        val activeState = if (autoPauseResume) Lifecycle.State.RESUMED else Lifecycle.State.STARTED
         fun sync() {
             if (!controller.isReleased) {
-                controller.setForeground(claim, lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                controller.setForeground(claim, lifecycle.currentState.isAtLeast(activeState))
             }
         }
         val observer = LifecycleEventObserver { _, _ -> sync() }
@@ -178,7 +182,7 @@ private fun RenderVideo(
             DisposableEffect(controller) {
                 onDispose {
                     output.disposed = true
-                    if (!controller.isReleased) output.surface?.let(controller::detachSurface)
+                    output.surface?.let(controller::detachSurface)
                     output.surface = null
                 }
             }
@@ -187,10 +191,10 @@ private fun RenderVideo(
                     if (!output.disposed && !controller.isReleased && surface.isValid) {
                         output.surface = surface
                         surface.onDestroyed {
-                            if (output.surface === surface) {
-                                output.surface = null
-                                if (!controller.isReleased) controller.detachSurface(surface)
-                            }
+                            // 17.0.0. Even a retired decoder can still own this
+                            // platform surface until its output queue drains.
+                            if (output.surface === surface) output.surface = null
+                            controller.detachSurface(surface)
                         }
                         controller.setSurface(surface)
                     }
@@ -214,12 +218,16 @@ private fun Controls(
 ) {
     var duration by remember(controller, state.selection) { mutableLongStateOf(0) }
     var position by remember(controller, state.selection) { mutableLongStateOf(0) }
+    var buffered by remember(controller, state.selection) { mutableFloatStateOf(0f) }
     var dragging by remember(controller, state.selection) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(controller, state.selection, state.active, state.ready, state.seeking) {
+    // 17.0.0. A synchronous rejection can publish only seekError while paused.
+    LaunchedEffect(controller, state.selection, state.active, state.ready, state.seeking, state.seekError) {
         if (state.ready) do {
             if (controller.isReleased) return@LaunchedEffect
-            duration = controller.duration.coerceAtLeast(0)
-            position = controller.currentPosition.coerceAtLeast(0)
+            val sample = controller.playbackSnapshot ?: return@LaunchedEffect
+            duration = sample.durationMs.coerceAtLeast(0)
+            position = sample.positionMs.coerceAtLeast(0)
+            buffered = sample.bufferedPercent.coerceIn(0, 100) / 100f
             delay(500)
         } while (state.active)
     }
@@ -241,6 +249,7 @@ private fun Controls(
         }) { Text(stringResource(action), color = Color.White) }
         val desc = stringResource(R.string.gsy_compose_seek)
         PlaybackSlider(
+            buffered = buffered,
             dragging = dragging != null,
             modifier = Modifier.weight(1f).semantics { contentDescription = desc },
             value = dragging ?: (position.toFloat() / duration.coerceAtLeast(1)).coerceIn(0f, 1f),
@@ -250,8 +259,11 @@ private fun Controls(
                 dragging?.let { fraction ->
                     if (seekEnabled && !controller.isReleased && controller.state().selection == state.selection &&
                         controller.state().can(Command.SEEK)) {
-                        position = (duration * fraction).toLong()
-                        controller.seekTo(position)
+                        val target = (duration * fraction).toLong()
+                        controller.seekTo(target)
+                        if (!controller.isReleased && controller.state().selection == state.selection) {
+                            position = if (controller.state().seeking) target else controller.currentPosition.coerceAtLeast(0)
+                        }
                     }
                 }
                 dragging = null

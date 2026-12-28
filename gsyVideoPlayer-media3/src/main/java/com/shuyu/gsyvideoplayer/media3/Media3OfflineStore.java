@@ -7,6 +7,8 @@ import android.os.Looper;
 
 import androidx.annotation.Nullable;
 import androidx.media3.common.C;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.util.Util;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.cache.Cache;
 import androidx.media3.datasource.cache.CacheDataSource;
@@ -50,9 +52,22 @@ public final class Media3OfflineStore implements OfflineMediaStore {
     }
 
     @Override public boolean supports(PlaybackItem item) {
-        // The downloader and its offline verifier must infer the same manifest type.
-        return !item.live && ExoSourceManager.supportsHttpCache(item.url, item.overrideExtension)
-            && ExoSourceManager.typeOf(item) == ExoSourceManager.inferContentType(item.url, null);
+        if (item.live || !ExoSourceManager.supportsHttpCache(item.url, item.overrideExtension)) return false;
+        DownloadRequest request = request(item);
+        return ExoSourceManager.typeOf(item) == Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType);
+    }
+
+    // 17.0.0. Persist the effective type, including extension overrides on
+    // signed/extensionless endpoints. Download, inspection and playback agree.
+    private static DownloadRequest request(PlaybackItem item) {
+        String mime;
+        switch (ExoSourceManager.typeOf(item)) {
+            case C.CONTENT_TYPE_HLS: mime = MimeTypes.APPLICATION_M3U8; break;
+            case C.CONTENT_TYPE_DASH: mime = MimeTypes.APPLICATION_MPD; break;
+            case C.CONTENT_TYPE_SS: mime = MimeTypes.APPLICATION_SS; break;
+            default: mime = item.mimeType;
+        }
+        return new DownloadRequest.Builder(id(item), Uri.parse(item.url)).setMimeType(mime).build();
     }
 
     private void check(PlaybackItem item) {
@@ -69,7 +84,7 @@ public final class Media3OfflineStore implements OfflineMediaStore {
     @Override public Status inspect(Context app, PlaybackItem item) throws IOException, InterruptedException {
         check(item);
         CacheHelper.Availability result = CacheHelper.inspect(app.getApplicationContext(), item.cacheDir,
-            item.headers, id(item), item.url);
+            item.headers, id(item), item.url, ExoSourceManager.typeOf(item));
         switch (result) {
             case OFFLINE_READY:
             case COMPLETE: return Status.READY;
@@ -92,10 +107,12 @@ public final class Media3OfflineStore implements OfflineMediaStore {
             if (holder == null) throw new IOException("Download store unavailable");
             try {
                 DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(app), indexName);
-                DownloadRequest request = new DownloadRequest.Builder(id(item), Uri.parse(item.url)).build();
+                DownloadRequest request = request(item);
                 CacheDataSource.Factory local = Media3DataSourceRouter.readOnly(holder.cache);
                 Download existing = index.getDownload(request.id);
-                if (existing != null && !existing.request.uri.equals(request.uri)) throw new IOException("Request conflict");
+                if (existing != null && (!existing.request.uri.equals(request.uri)
+                    || Util.inferContentTypeForUriAndMimeType(existing.request.uri, existing.request.mimeType)
+                       != ExoSourceManager.typeOf(item))) throw new IOException("Request conflict");
                 if (existing != null && existing.state == Download.STATE_COMPLETED && CacheHelper.offlineReady(local, request)) {
                     progress.update(existing.getBytesDownloaded(), existing.contentLength);
                     return;

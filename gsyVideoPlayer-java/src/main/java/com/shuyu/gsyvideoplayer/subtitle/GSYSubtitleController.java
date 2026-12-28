@@ -50,7 +50,9 @@ public class GSYSubtitleController {
 
     public void refreshPlaybackClock() {
         main.removeCallbacks(boundary);
-        if (!detached && enabled && provider != null && position != null && playing != null && playing.get()) {
+        // 17.0.0. Paused playback still needs an immediate redraw when the source
+        // or offset changes. Only update() schedules a future boundary while playing.
+        if (!detached && enabled && provider != null && position != null) {
             update(position.get());
         }
     }

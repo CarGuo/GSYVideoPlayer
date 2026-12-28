@@ -12,8 +12,10 @@ import com.shuyu.gsyvideoplayer.PlaybackSnapshot
 import com.shuyu.gsyvideoplayer.builder.ControllerOptions
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
 import com.shuyu.gsyvideoplayer.compose.native_.GSYPlayerEvent as Event
+import com.shuyu.gsyvideoplayer.core.AudioFocusBinding
 import com.shuyu.gsyvideoplayer.core.PlaybackController
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine
+import com.shuyu.gsyvideoplayer.core.PlaybackItem
 import com.shuyu.gsyvideoplayer.core.PlaybackMetrics
 import com.shuyu.gsyvideoplayer.listener.GSYSampleCallBack
 import com.shuyu.gsyvideoplayer.listener.VideoAllCallBack
@@ -40,11 +42,13 @@ class GSYPlayerController internal constructor() {
     private var current: PlaybackController? = null
     private var previous: PlaybackController.State? = null
     private var request: GSYVideoOptionBuilder? = null
+    private var admittedItem: PlaybackItem? = null
     private var options = ControllerOptions()
     private var disposed = false
     private var admitted = false
     private var starting: GSYVideoOptionBuilder? = null
     private var hostPaused = false
+    private var autoPauseResume = true
     private var intended = false
     private var locked = false
     private var pushedBufferPoint = 0
@@ -88,6 +92,14 @@ class GSYPlayerController internal constructor() {
             val app = checkNotNull(context) { "Attach a surface before accessing the session" }
             val owner = PlaybackController.Builder(app, factory).withAudioFocus().build()
             current = owner
+            // 17.0.0. This is a borrowed session from the widget's perspective.
+            // Apply the Compose owner's policy to the single focus binding.
+            owner.capability(AudioFocusBinding::class.java).apply {
+                setPauseWhenDucked(false)
+                setOnPermanentLoss {
+                    if (current === owner) onPermanentLoss()
+                }
+            }
             previous = null
             owner.setPrepareTimeoutMs(25_000)
             owner.setPlayWhenReady(false)
@@ -205,6 +217,7 @@ class GSYPlayerController internal constructor() {
         val frozen = options.snapshot(builder)
         frozen.toMediaItem() // Validate before retiring the current source.
         request = frozen
+        admittedItem = null
         admitted = false
         intended = autoPlay
         startPosition = frozen.seekOnStart.coerceAtLeast(0L)
@@ -240,6 +253,7 @@ class GSYPlayerController internal constructor() {
     private fun admit() {
         val frozen = request ?: return
         if (context == null || admitted || starting === frozen) return
+        if (current == null) configure(frozen)
         val owner = session
         starting = frozen
         try {
@@ -258,7 +272,7 @@ class GSYPlayerController internal constructor() {
         admitted = true
         intended = intended && frozen.isStartAfterPrepared
         owner.setPlayWhenReady(intended && !hostPaused)
-        owner.setMediaItem(frozen.toMediaItem())
+        owner.setMediaItem(frozen.toMediaItem().also { admittedItem = it })
         if (frozen === request && owner === current && intended && !hostPaused) consumeStartPosition(owner)
     }
 
@@ -376,8 +390,46 @@ class GSYPlayerController internal constructor() {
         userCallback = callback
         request?.setVideoAllCallBack(callback)
     }
-    fun setHeaders(headers: Map<String, String>?) { checkMain(); options.headers = headers?.toMap().orEmpty() }
-    fun setCachePath(cachePath: File?) { checkMain(); options.cachePath = cachePath }
+    /** Headers belong only to the configured source, or the next setup if none exists. */
+    fun setHeaders(headers: Map<String, String>?) {
+        checkMain()
+        val configured = request
+        if (configured == null) options.headers = headers?.toMap().orEmpty()
+        else {
+            configured.setMapHeadData(headers)
+            refreshRequest()
+        }
+    }
+    fun setCachePath(cachePath: File?) {
+        checkMain()
+        options.cachePath = cachePath
+        request?.setCachePath(cachePath)
+        refreshRequest()
+    }
+
+    // 17.0.0. A queued builder is consumed by admit(). Once selected, replace
+    // the immutable source once per main-loop turn, preserving the user's seek
+    // and pause. A new setup or an external selection owns its own credentials.
+    private fun refreshRequest() {
+        if (!admitted) return
+        main.removeCallbacks(reloadRequest)
+        main.post(reloadRequest)
+    }
+
+    private val reloadRequest = Runnable {
+        val owner = current ?: return@Runnable
+        val previousItem = admittedItem ?: return@Runnable
+        if (!admitted || owner.isReleased || owner.currentItem !== previousItem) return@Runnable
+        val updated = request?.toMediaItem() ?: return@Runnable
+        if (updated.headers == previousItem.headers && updated.cacheDir == previousItem.cacheDir
+            && updated.looping == previousItem.looping && updated.overrideExtension == previousItem.overrideExtension) return@Runnable
+        val snapshot = owner.playbackSnapshot ?: return@Runnable
+        val position = if (snapshot.seeking) snapshot.seekTarget else snapshot.positionMs
+        admittedItem = updated
+        owner.setMediaItem(updated)
+        if (owner === current && !owner.isReleased && owner.currentItem === updated &&
+            position > 0 && owner.playbackSnapshot?.seekId == 0L) owner.seekTo(position)
+    }
     fun setSeekOnStart(positionMs: Long) {
         checkMain()
         val target = positionMs.coerceAtLeast(0L)
@@ -394,6 +446,7 @@ class GSYPlayerController internal constructor() {
         options.looping = looping
         request?.setLooping(looping)
         host?.setLooping(looping)
+        refreshRequest()
     }
     fun setStartAfterPrepared(startAfterPrepared: Boolean) {
         checkMain()
@@ -406,6 +459,7 @@ class GSYPlayerController internal constructor() {
         options.overrideExtension = overrideExtension
         request?.setOverrideExtension(overrideExtension)
         host?.setOverrideExtension(overrideExtension)
+        refreshRequest()
     }
     fun setShowPauseCover(showPauseCover: Boolean) {
         checkMain()
@@ -418,6 +472,22 @@ class GSYPlayerController internal constructor() {
         options.releaseWhenLossAudio = releaseWhenLossAudio
         request?.setReleaseWhenLossAudio(releaseWhenLossAudio)
         host?.setReleaseWhenLossAudio(releaseWhenLossAudio)
+    }
+
+    private fun onPermanentLoss() {
+        if (!options.releaseOnLoss(request)) return pause()
+        // 17.0.0. Release the decoder but keep the configured source for a
+        // manual restart. A remembered URL will not trigger setUp a second time.
+        val source = request ?: return release()
+        val sample = playbackSnapshot ?: return release()
+        startPosition = if (sample.seeking) sample.seekTarget else sample.positionMs.coerceAtLeast(0L)
+        awaitingStart = true
+        intended = false
+        admitted = false
+        retireSession()
+        if (current == null && request === source) {
+            publish(GSYPlayerSnapshot(speed = source.speed, isLocked = locked))
+        }
     }
 
     // 17.0.0. Window transitions originate in the host widget. Playback state
@@ -454,6 +524,7 @@ class GSYPlayerController internal constructor() {
         detachHost()
         context = player.context.applicationContext
         host = player
+        player.followLifecycle(autoPauseResume)
         // 17.0.0. The original no-factory API retains the user's GSY render type.
         // Independent Compose sessions own a direct output unless the host overrides it.
         if (factory !== configuredFactory) player.setVideoOutput(com.shuyu.gsyvideoplayer.ui.VideoOutput.DIRECT)
@@ -491,6 +562,13 @@ class GSYPlayerController internal constructor() {
         previous.replaceWindowCallbacks(windowCallbacks, null)
         previous.setController(null)
         previous.renderPlaybackState(false)
+    }
+
+    internal fun followLifecycle(enabled: Boolean) {
+        if (autoPauseResume == enabled) return
+        autoPauseResume = enabled
+        host?.followLifecycle(enabled)
+        if (!enabled) onHostResume()
     }
 
     internal fun onHostPause() {
@@ -532,6 +610,8 @@ class GSYPlayerController internal constructor() {
     }
 
     private fun retireSession() {
+        main.removeCallbacks(reloadRequest)
+        admittedItem = null
         val owner = current ?: return
         current = null
         previous = null

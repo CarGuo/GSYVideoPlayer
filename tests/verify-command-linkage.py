@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""17.0.0. Compile 15/16 clients and a post-16 source engine, then execute their bytecode on 17.
+"""Compile 15/16 clients and a post-16 source engine, then execute their bytecode on 17.
 
 The optional engine suite takes the core unit test runtime classpath (one line, path
 separator delimited) and the local Robolectric API 33 SDK jar directory. It runs offline.
 """
 import argparse
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
 import zipfile
 
+TARGET = runpy.run_path(str(Path(__file__).with_name('verify-api.py')))['project_version']()
 CORE_PACKAGE = 'com.shuyu.gsyvideoplayer.core'
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / 'gsyVideoPlayer-core/src/test/java' / CORE_PACKAGE.replace('.', '/')
@@ -33,7 +35,7 @@ def verify_engine(args, folder):
     contracts = ROOT / 'tests/engine-linkage/post16'
     subprocess.run(['javac', '-proc:none', '-cp', str(args.android_jar), '-d', old,
                     *sorted(contracts.glob('*.java'))], check=True)
-    current = folder / 'gsyvideoplayer-core-17.0.0.jar'
+    current = folder / f'gsyvideoplayer-core-{TARGET}.jar'
     binary = folder / 'engine16'
     binary.mkdir()
     subprocess.run(['javac', '-proc:none', '-cp', os.pathsep.join(map(str, (args.android_jar, old))),
@@ -44,7 +46,7 @@ def verify_engine(args, folder):
                     '-d', binary, driver], check=True)
     subprocess.run(['java', '-cp', os.pathsep.join(runtime),
                     CORE_PACKAGE + '.Engine16Linkage'], check=True)
-    print('post-16 PlaybackEngine and PreloadingEngine -> v17 core AAR linkage passed')
+    print(f'post-16 PlaybackEngine and PreloadingEngine -> {TARGET} core AAR linkage passed')
 
     if args.engine_test_classpath:
         # Exclude workspace builds so neither the fixture nor SDK can be shadowed by local classes.
@@ -73,7 +75,7 @@ def main():
         with zipfile.ZipFile(args.ijk_aar) as aar:
             ijk.write_bytes(aar.read('classes.jar'))
         boot = [str(args.android_jar), str(ijk)]
-        new = extract(args.candidate, '17.0.0', folder)
+        new = extract(args.candidate, TARGET, folder)
         for major in (15,16):
             previous = extract(args.baseline, f'{major}.0.0', folder)
             # v15 Central did not expose PlayerCommand. Intermediate builds
@@ -101,7 +103,7 @@ public final class Caller{major} extends GSYVideoBaseManager {{
 ''')
             subprocess.run(['javac','-proc:none','-cp',os.pathsep.join(boot+previous),str(src)],check=True)
             subprocess.run(['java','-cp',os.pathsep.join([work]+boot+new),src.stem],check=True)
-            print(f'v{major} subclass -> v17 release AAR linkage passed')
+            print(f'v{major} subclass -> {TARGET} release AAR linkage passed')
         verify_engine(args, folder)
 
 if __name__ == '__main__':

@@ -1,6 +1,9 @@
 package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.view.Surface
+import android.content.Context
+import android.media.AudioManager
+import android.os.Looper
 import com.shuyu.gsyvideoplayer.builder.GSYVideoOptionBuilder
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine
 import com.shuyu.gsyvideoplayer.core.PlaybackItem
@@ -17,6 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -73,6 +77,43 @@ class ControllerSessionTest {
             output.release()
             texture.release()
         }
+    }
+
+    @Test fun focusDucksByDefaultAndPermanentLossUsesTheLatestPolicy() {
+        val audio = RuntimeEnvironment.getApplication().getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val owner = player.session
+        owner.setForeground(true)
+        player.setUp(GSYVideoOptionBuilder().setUrl(first).setReleaseWhenLossAudio(false), autoPlay = true)
+        fun focus(change: Int) {
+            shadowOf(audio).lastAudioFocusRequest.listener.onAudioFocusChange(change)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+        assertTrue(owner.state().focused)
+        assertEquals(.2f, engine.volume, .001f)
+        focus(AudioManager.AUDIOFOCUS_GAIN)
+        assertEquals(1f, engine.volume, .001f)
+        focus(AudioManager.AUDIOFOCUS_LOSS)
+        assertFalse(owner.state().requested)
+        assertFalse(engine.closed)
+        player.play()
+        player.setReleaseWhenLossAudio(true)
+        player.seekTo(2_500L)
+        player.setSpeed(1.5f)
+        focus(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+        assertFalse(owner.state().focused)
+        assertFalse(engine.closed)
+        focus(AudioManager.AUDIOFOCUS_LOSS)
+        assertTrue(owner.isReleased)
+        assertTrue(engine.closed)
+        assertEquals(1, engines.size)
+        assertEquals(GSYPlayState.Idle, player.snapshot.value.state)
+        player.togglePlayPause()
+        assertEquals(2, engines.size)
+        assertEquals(first, engine.items.single().url)
+        assertEquals(2_500L, engine.position)
+        assertEquals(1.5f, player.session.state().speed, 0f)
+        assertTrue(player.session.state().requested)
     }
 
     @Test fun codedFailureIsIdenticalInEventSnapshotAndCallbackThenClearsOnRetry() = runBlocking {
@@ -248,6 +289,17 @@ class ControllerSessionTest {
         assertEquals(GSYPlayState.Idle, player.snapshot.value.state)
     }
 
+    @Test fun postSetupLoopingAndOverrideExtensionUpdateAdmittedItem() {
+        player.setUp(first, autoPlay = true)
+        player.setLooping(true)
+        player.setOverrideExtension("m3u8")
+        shadowOf(Looper.getMainLooper()).idle()
+        val item = player.session.currentItem
+        assertNotNull(item)
+        assertTrue(item!!.looping)
+        assertEquals("m3u8", item.overrideExtension)
+    }
+
     @Test fun terminalEventsAreDeliveredExactlyOnce() {
         var completions = 0
         var errors = 0
@@ -282,7 +334,9 @@ class ControllerSessionTest {
         }
         override fun stop() { requested = false }
         override fun release() { closed = true }
-        override fun setVolume(left: Float, right: Float) {}
+        var volume = 1f
+        override fun supportsVolume() = true
+        override fun setVolume(left: Float, right: Float) { volume = left }
         override fun setSurface(surface: Surface?) { output = surface }
         override fun setPlayWhenReady(value: Boolean) { requested = value }
         override fun setMuted(muted: Boolean) {}

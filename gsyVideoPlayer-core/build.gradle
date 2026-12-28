@@ -7,3 +7,13 @@ android { namespace = 'com.shuyu.gsy.core' }
 dependencies {
     testImplementation rootProject.ext.testDependencies.robolectric
 }
+
+// 17.0.0. Run the separately compiled engine fixture against the published AAR.
+// Export the actual Android unit test runtime, including transformed AAR jars.
+tasks.register('writeEngineTestClasspath') {
+    dependsOn 'testDebugUnitTest'
+    doLast {
+        def output = layout.buildDirectory.file('engine-runtime.txt').get().asFile
+        output.text = tasks.named('testDebugUnitTest').get().classpath.asPath
+    }
+}

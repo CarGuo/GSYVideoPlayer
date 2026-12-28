@@ -1,6 +1,7 @@
 package com.shuyu.gsyvideoplayer.ali;
 
 import com.aliyun.player.bean.ErrorCode;
+import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
 
 import java.io.IOException;
 
@@ -8,7 +9,7 @@ import java.io.IOException;
  * 17.0.0. A vendor playback failure with a stable numeric code. Vendor messages
  * and extras may contain a signed media URL, so they never enter this exception.
  */
-public final class AliPlaybackException extends IOException {
+public final class AliPlaybackException extends IOException implements PlaybackEngine.CodedFailure {
     private static final long serialVersionUID = 1L;
     private final int code;
 
@@ -21,6 +22,9 @@ public final class AliPlaybackException extends IOException {
     public int getCode() {
         return code;
     }
+
+    @Override public int what() { return code; }
+    @Override public int extra() { return 0; }
 
     /** Includes license validation and premium feature failures, excluding media credentials. */
     public boolean isLicenseError() {

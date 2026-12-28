@@ -15,6 +15,7 @@ BASE = "com.example.gsyvideoplayer"
 MAIN = BASE + ".MainActivity"
 ENGINES = ("MEDIA3", "SYSTEM", "IJK", "ALI")
 PAGES = {
+    "widget": ("open_widget", "WidgetActivity"),
     "list": ("open_list_detail", "ListDetailActivity"),
     "compose": ("open_compose_widgets", "ComposeWidgetsActivity"),
     "toolkit": ("open_toolkit", "ToolkitActivity"),
@@ -159,14 +160,18 @@ class Phone:
         return (int(state["position"]) > 400 and int(state["first"]) >= 0
                 and state.get("active", "true") == "true" and state["video"] != "hidden")
 
-    def pixels(self, state):
+    def pixels(self, state, raw=False):
         self.focus()
         a, b, c, d = rect(state["video"])
         w, h = (c-a)//3, min((d-b)//4, (c-a)//5)
-        frame = sample_rgb(self.adb, (a+c-w)//2, (b+d-h)//2, w, h)
+        # Keep the centered pause icon out of the shader comparison.
+        if raw:
+            w = (c-a)//6
+        x = a+(c-a)//4-w//2 if raw else (a+c-w)//2
+        frame = sample_rgb(self.adb, x, (b+d-h)//2, w, h)
         if len(frame) != PIXELS or statistics.pstdev(frame) < 10:
             raise RuntimeError(f"Blank video in {self.mode} {state}")
-        return statistics.mean(frame)
+        return frame if raw else statistics.mean(frame)
 
     def progress(self, state):
         self.pixels(state)
@@ -195,13 +200,55 @@ class Phone:
         if int(returned["position"]) + 180 < int(after["position"]) or int(detail["position"]) + 180 < int(before["position"]):
             raise RuntimeError("Playhead reset during navigation")
         if pip:
+            # The final row exposes stale pre-draw restoration: a short PiP
+            # layout can clamp the previous offset to the top of the list.
+            for _ in range(6):
+                if last["index"] == "4":
+                    break
+                self.shell("input", "swipe", x, b+(d-b)*4//5, x, b+(d-b)//6, 420)
+                time.sleep(.65)
+                last = self.wait(self.playing, "scroll to last row")
+            if last["index"] != "4":
+                raise RuntimeError("Unable to reach the last video")
             self.tap(last["picture"])
             picture = self.wait(lambda s: s["pip"] == "true" and self.playing(s), "system PiP")
             advanced = self.wait(lambda s: s["pip"] == "true" and self.playing(s)
                                  and int(s["position"]) > int(picture["position"]) + 450, "playing in PiP")
             if advanced["session"] != last["session"] or advanced["selection"] != last["selection"]:
                 raise RuntimeError("PiP replaced the active player")
+            self.expand_picture()
+            restored = self.wait(lambda s: s["pip"] == "false" and self.playing(s)
+                                 and s["link"] != "hidden", "return to final row")
+            self.progress(restored)
+            if any(restored[k] != last[k] for k in ("index", "session", "selection", "first")):
+                raise RuntimeError(f"PiP changed the active item {last} -> {restored}")
         return f"row={last['index']} selection={last['selection']} session={last['session']} pip={pip}"
+
+    def expand_picture(self):
+        # The Demo reports window-relative bounds. Find its pinned window, never
+        # guess a screen coordinate from a device model or tap another Activity.
+        def pinned_bounds():
+            if self.state().get("pip") != "true":
+                return None
+            raw = self.shell("dumpsys", "window", "windows")
+            for window in re.split(r"Window #\d+ Window", raw):
+                if self.package + "/" + self.activity not in window[:180]:
+                    continue
+                match = re.search(r"\bframe=(\[\d+,\d+\]\[\d+,\d+\])", window)
+                if match:
+                    return match[1]
+            raise RuntimeError("Demo PiP window not found")
+
+        bounds = pinned_bounds()
+        if bounds is None:
+            raise RuntimeError("Demo left PiP before expansion")
+        self.tap(bounds)
+        time.sleep(.5)
+        bounds = pinned_bounds()
+        if bounds is not None:
+            if "PipMenu" not in self.shell("dumpsys", "window", "windows"):
+                raise RuntimeError("System PiP expand menu unavailable")
+            self.tap(bounds)
 
     def check_compose(self):
         for wrapped, label in (("false", None), ("true", "GSYVideoPlayerView"), ("false", "GSYComposePlayer")):
@@ -241,7 +288,7 @@ class Phone:
     def check_toolkit(self):
         state = self.wait(lambda s: self.playing(s) and s["caption"] == "0" and s["cueVisible"] == "true",
                           "WebVTT cue")
-        original = self.pixels(state)
+        self.pixels(state)
         self.tap(state["captions"])
         self.choice(1)
         srt = self.wait(lambda s: s["caption"] == "1" and s["cueVisible"] == "true", "SRT cue")
@@ -249,16 +296,42 @@ class Phone:
         self.choice(2)
         off = self.wait(lambda s: s["caption"] == "2" and s["cueVisible"] == "false", "caption removal")
         off = self.scrub(off)
-        self.tap(off["filter"])
+        def toggle(state, requested):
+            # The timeline and play button have independent visibility during
+            # a seek gesture. Re-read the controls after the tap animation settles.
+            for _ in range(3):
+                state = self.state()
+                if state.get("play", "hidden") != "hidden":
+                    break
+                a, b, c, d = rect(state["video"])
+                self.shell("input", "tap", a+(c-a)//4, (b+d)//2)
+                time.sleep(.45)
+            state = self.wait(lambda s: s["play"] != "hidden", "play/pause control", 3)
+            self.tap(state["play"])
+            return self.wait(lambda s: s["requested"] == requested, "play/pause")
+
+        toggle(off, "false")
+        time.sleep(.35)
+        frozen = self.state()
+        original = self.pixels(frozen, raw=True)
+        self.tap(frozen["filter"])
         self.choice(5)  # InvertColorsEffect in the toolkit menu.
-        filtered = self.wait(lambda s: s["effect"] == "5" and self.playing(s)
-                             and int(s["position"]) > int(off["position"]) + 400, "negative filter")
-        inverted = self.pixels(filtered)
-        if inverted < original + 30:
-            raise RuntimeError(f"Negative filter did not change the video pixels {original:.1f} -> {inverted:.1f}")
+        filtered = self.wait(lambda s: s["effect"] == "5" and s["requested"] == "false", "paused negative")
+        time.sleep(.35)
+        filtered = self.state()
+        if abs(int(filtered["position"]) - int(frozen["position"])) > 100:
+            raise RuntimeError("Movie advanced while checking the paused filter")
+        inverted = self.pixels(filtered, raw=True)
+        # Check channel complements of the same frame, independent of scene brightness.
+        residual = statistics.mean(abs(a+b-255) for a, b in zip(original, inverted))
+        unchanged = statistics.mean(abs(a-b) for a, b in zip(original, inverted))
+        if residual > 24 or residual >= unchanged:
+            raise RuntimeError(f"Incorrect negative filter, residual={residual:.1f}, unchanged={unchanged:.1f}")
+        toggle(filtered, "true")
+        self.progress(self.wait(self.playing, "resume after filter"))
         self.export("frame", "toolkit-shot.jpg", False)
         count = self.export("record", "toolkit-loop.gif", True)
-        return f"WebVTT/SRT/off preview=true filter={original:.1f}->{inverted:.1f} jpeg=1 gifFrames={count}"
+        return f"WebVTT/SRT/off preview=true negativeError={residual:.1f} jpeg=1 gifFrames={count}"
 
 
 def run(serial, options):
@@ -268,7 +341,10 @@ def run(serial, options):
         for mode in options.mode or PAGES:
             try:
                 phone.start(engine, mode)
-                if mode == "list":
+                if mode == "widget":
+                    state = phone.progress(phone.wait(phone.playing, "Builder widget first frame"))
+                    result = f"Builder widget position={state['position']}"
+                elif mode == "list":
                     result = phone.check_list(options.pip)
                 elif mode == "compose":
                     result = phone.check_compose()

@@ -6,6 +6,7 @@ import contextlib
 import http.server
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 import threading
@@ -15,6 +16,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "session-consumer" / "fixtures"))
 from origin import Request
+from device_pixels import sample_rgb
 
 MAIN = "com.example.gsyvideoplayer.MainActivity"
 MEDIA = "com.example.gsyvideoplayer.session.media.MediaActivity"
@@ -117,6 +119,16 @@ def check(serial, package, mode, engine):
             time.sleep(.35)
         raise RuntimeError(f"Missing or disabled button {name}, visible {list(controls)} {d}")
 
+    def pixels(data):
+        rect = [int(n) for n in data['pixels'].split(',') if n.isdigit()]
+        if len(rect) != 4:
+            raise RuntimeError('Video output not visible')
+        l, t, r, b = rect
+        w, h = (r-l)//3, min((b-t)//4, (r-l)//6)
+        frame = sample_rgb(["adb", "-s", serial], (l+r-w)//2, (t+b-h)//2, w, h)
+        if len(frame) != 80 * 45 * 3 or statistics.pstdev(frame) < 10:
+            raise RuntimeError('No visible video pixels')
+
     def playing(d):
         return d["active"] == d["ready"] == "true" and int(d["frameMs"]) >= 0
 
@@ -129,6 +141,8 @@ def check(serial, package, mode, engine):
             choose("button1")
     choose("open_" + mode, scroll=True)
     first = wait(lambda d: mode == "cache" or playing(d), "launch")
+    if mode != "cache":
+        pixels(wait(lambda d: playing(d) and int(d["position"]) > 450, "visible first frame"))
     if mode == "source":
         before = wait(lambda d: int(d["position"]) > 900, "advance before switching")
         press("samples")
@@ -161,22 +175,23 @@ def check(serial, package, mode, engine):
             for i, name in [(2, "PREFER_SOFTWARE"), (1, "PREFER_HARDWARE"), (2, "PREFER_SOFTWARE")]:
                 press("decoder")
                 choose("android.widget.CheckedTextView", i)
+                # Observe the chosen codec and active session atomically. Screenshot
+                # encoding can outlast the final frames of the local test clip.
                 first = wait(lambda d: d["codec"] == name and d["session"] != first["session"]
-                             and playing(d), "prepare " + name)
-                if engine in ("MEDIA3", "IJK"):
-                    decoded = wait(lambda d: d.get("decoderName", "pending") != "pending" and playing(d),
-                                   "actual video decoder")
-                    decoder = decoded["decoderName"].lower()
-                    # IJK reports "MediaCodec, <component>" as two fields. A
-                    # MediaCodec backed by c2.android is still a software decoder.
-                    component = decoder.rsplit("/", 1)[-1].lstrip("_ ")
-                    software = ("avcodec" in decoder or "ffmpeg" in decoder or
-                                component.startswith(("c2.android.", "omx.google.", "c2.google.")))
-                    if not software and not component.startswith(("c2.", "omx.")):
-                        raise RuntimeError(f"No verified decoder component for {name}: {decoder}")
-                    if software != (name == "PREFER_SOFTWARE"):
-                        raise RuntimeError(f"{name} opened {decoder}")
-                    print(model, name, decoder, flush=True)
+                             and d.get("decoderName", "pending") != "pending" and playing(d),
+                             "actual video decoder for " + name)
+                pixels(first)
+                decoder = first["decoderName"].lower()
+                # IJK reports "MediaCodec, <component>" as two fields. A
+                # MediaCodec backed by c2.android is still a software decoder.
+                component = decoder.rsplit("/", 1)[-1].lstrip("_ ")
+                software = ("avcodec" in decoder or "ffmpeg" in decoder or
+                            component.startswith(("c2.android.", "omx.google.", "c2.google.")))
+                if not software and not component.startswith(("c2.", "omx.")):
+                    raise RuntimeError(f"No verified decoder component for {name}: {decoder}")
+                if software != (name == "PREFER_SOFTWARE"):
+                    raise RuntimeError(f"{name} opened {decoder}")
+                print(model, name, decoder, flush=True)
     else:
         with local_movie(adb) as url:
             press("url")
@@ -190,7 +205,7 @@ def check(serial, package, mode, engine):
         press("inspect")
         wait(lambda d: d["storage"] == "READY" and d["operation"] == "null", "offline verification")
         press("offline")
-        wait(lambda d: d["offline"] == "true" and playing(d) and int(d["position"]) > 700, "offline playback")
+        pixels(wait(lambda d: d["offline"] == "true" and playing(d) and int(d["position"]) > 700, "offline playback"))
         print(model, "origin stopped, offline playback confirmed", flush=True)
         press("remove")
         choose("button1")

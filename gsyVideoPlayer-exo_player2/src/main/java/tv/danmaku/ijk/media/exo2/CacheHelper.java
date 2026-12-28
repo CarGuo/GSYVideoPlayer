@@ -67,6 +67,11 @@ public class CacheHelper extends ProgressivePreloader {
         com.shuyu.gsyvideoplayer.media3.CacheHelper.pause();
     }
 
+    /** 17.0.0. Close only the requested profile while other queues continue downloading. */
+    public static void release(Context context, File dir, Map<String, String> headers) {
+        com.shuyu.gsyvideoplayer.media3.CacheHelper.release(context, dir, headers);
+    }
+
     public static void release() {
         com.shuyu.gsyvideoplayer.media3.CacheHelper.release();
     }

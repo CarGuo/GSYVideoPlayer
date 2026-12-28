@@ -235,8 +235,10 @@ public final class FeedEngineFactoryTest {
         assertEquals(1, player.selects);
     }
 
-    private static final class DeferredPlayer extends Player implements ReleaseCompletion {
+    private static final class DeferredPlayer extends Player implements ReleaseCompletion, PlaybackEngine.OutputFence {
         Callback callback;
+        Surface fenced;
+        @Override public void awaitOutputDetached(Surface previous) { fenced = previous; }
         long seek = -1;
         @Override public void whenReleased(Callback callback) {
             assertEquals("Must subscribe before release", 0, releases);
@@ -280,6 +282,7 @@ public final class FeedEngineFactoryTest {
         DeferredPlayer next = (DeferredPlayer) players.get(1);
         queue.pause();
         queue.setSurface(null);
+        assertSame(surface, first.fenced);
         queue.setSurface(surface);
         queue.seekTo(3100);
         assertEquals(-1, next.seek);
@@ -399,7 +402,45 @@ public final class FeedEngineFactoryTest {
         assertEquals(0L, metrics.getNetSpeed());
     }
 
-    private static class Player implements PlaybackEngine, PlaybackMetrics {
+    @Test public void heldTrackAndDecoderCapabilitiesFollowPromotionAndClearWhenRetired() {
+        Player first = start(a, b);
+        TrackSelection tracks = engine.capability(TrackSelection.class);
+        VideoDecoderInfo decoder = engine.capability(VideoDecoderInfo.class);
+        first.decoder = "avcodec/h264";
+        Player second = players.get(1);
+        second.decoder = "MediaCodec/c2.vendor.avc.decoder";
+        second.events.onReady(b);
+        assertEquals(first.decoder, decoder.getVideoDecoderName());
+        String oldId = tracks.tracks().get(0).id;
+        assertTrue(tracks.select(oldId));
+        assertFalse(tracks.canAuto(TrackSelection.AUDIO));
+        queue.select(1);
+        assertSame(tracks, engine.capability(TrackSelection.class));
+        assertSame(decoder, engine.capability(VideoDecoderInfo.class));
+        assertEquals(second.decoder, decoder.getVideoDecoderName());
+        assertTrue(queue.getPlaybackSnapshot().hardwareDecoderObserved);
+        assertFalse(tracks.select(oldId));
+        assertTrue(tracks.select(tracks.tracks().get(0).id));
+        assertTrue(tracks.canAuto(TrackSelection.AUDIO));
+        assertTrue(tracks.auto(TrackSelection.AUDIO));
+        queue.stop();
+        assertEquals("", decoder.getVideoDecoderName());
+        assertTrue(tracks.tracks().isEmpty());
+        assertFalse(tracks.auto(TrackSelection.AUDIO));
+        queue.close();
+        assertEquals("", decoder.getVideoDecoderName());
+        assertTrue(tracks.tracks().isEmpty());
+    }
+
+    private static class Player implements PlaybackEngine, PlaybackMetrics, TrackSelection, VideoDecoderInfo {
+        String decoder = "";
+        @Override public String getVideoDecoderName() { return decoder; }
+        @Override public List<Track> tracks() {
+            return Collections.singletonList(new Track(item.headers.get("Account"), AUDIO, "", "", true, true));
+        }
+        @Override public boolean select(String id) { return tracks().get(0).id.equals(id); }
+        @Override public boolean canAuto(int type) { return type == AUDIO && "b".equals(item.headers.get("Account")); }
+        @Override public boolean auto(int type) { return canAuto(type); }
         int percent = -1;
         @Override public int getBufferedPercentage() { return percent; }
         @Override public long getNetSpeed() { return percent == 30 ? 3072L : 0L; }

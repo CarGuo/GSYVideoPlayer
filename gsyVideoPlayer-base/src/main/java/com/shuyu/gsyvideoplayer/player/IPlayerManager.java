@@ -17,9 +17,15 @@ import tv.danmaku.ijk.media.player.IMediaPlayer;
 
 public interface IPlayerManager {
 
-    /** 17.0.0. Return a per-session factory when direct transport is available. */
+    /** 17.0.0. Return the mandatory player Looper, or null to let the manager choose. */
     default android.os.Looper requiredLooper() { return null; }
 
+    /**
+     * 17.0.0. Optional direct engine factory for callers choosing a standalone session.
+     * A manager-backed session uses initVideoPlayer so it can preserve the configured
+     * cache, options and initialization callbacks. Pass the returned factory explicitly
+     * to a standalone controller when those manager hooks are not needed.
+     */
     default com.shuyu.gsyvideoplayer.core.PlaybackEngine.Factory sessionFactory() { return null; }
 
     IMediaPlayer getMediaPlayer();

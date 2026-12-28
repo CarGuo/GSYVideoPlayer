@@ -45,11 +45,11 @@ python3 -B tests/verify-showcase.py --serial "$SERIAL" --engine MEDIA3 --pip
 
 `verify-feed.py` 对照内核首帧和纹理更新、暂停与恢复、长按倍速、连续接管、反向滑动及后台取消。`verify-effects.py` 通过暂停帧像素确认 GL 变化，再核对弹幕时间、广告跳过和中插回切。`verify-media.py` 覆盖自选来源、字幕、轨道、解码偏好与缓存。`verify-library.py` 覆盖列表、多实例、小窗、TV、折叠屏、Web 和投屏发现，不会把媒体发给附近的设备。命令示例仅验证 Media3。切换 `--engine` 分别运行 `SYSTEM`、`IJK` 和已授权的 `ALI`。
 
-[扩展示例验收](../tests/verify-showcase.py)可通过 `--mode list`、`--mode compose`、`--mode toolkit` 分别执行。列表停稳应自动切换视频，详情往返保持会话、选择和进度。`--pip` 另测系统画中画。Compose 在 `GSYComposePlayer` 与 `GSYVideoPlayerView` 之间切换并检查可见画面。工具箱检查 WebVTT、SRT、字幕关闭、拖动时的缩略图预览、负片滤镜、截图和 GIF。用 `run-as` 读取 Debug Demo 刚导出的两个缓存文件，在内存中解码，要求多帧画面确实不同。
+[扩展示例验收](../tests/verify-showcase.py)可通过 `--mode widget`、`--mode list`、`--mode compose`、`--mode toolkit` 分别执行。列表停稳应自动切换视频，详情往返保持会话、选择和进度。`--pip` 另测系统画中画。Compose 在 `GSYComposePlayer` 与 `GSYVideoPlayerView` 之间切换并检查可见画面。工具箱检查 WebVTT、SRT、字幕关闭、拖动时的缩略图预览、负片滤镜、截图和 GIF。用 `run-as` 读取 Debug Demo 刚导出的两个缓存文件，在内存中解码，要求多帧画面确实不同。
 
 ### 维护者补充检查
 
-- 在已安装 [Playback Lab](../tests/r8-consumer/DEVICE.md) 的手机执行 `python3 -B tests/r8-consumer/run-audio.py --serial "$SERIAL"`。带后缀的包另传 `--package`。该测试会播放内置的两条测试音轨，在 Media3 输出端检查非零 PCM、两种脉冲间隔、应用增益、静音和 AudioTrack 播放头。不会调整系统音量或录音，无法据此判断外放扬声器或蓝牙设备的实际声压。
+- 在已安装 [Playback Lab](../tests/r8-consumer/DEVICE.md) 的手机执行 `python3 -B tests/r8-consumer/run-audio.py --serial "$SERIAL"`。带后缀的包另传 `--package`。该测试会播放内置的两条测试音轨，在 Media3 输出端检查非零 PCM、两种脉冲间隔、应用增益、静音和 AudioTrack 播放头。IJK、系统与 Ali 则检查测试进程两条音轨的 AudioFlinger 消费帧数。用 `--engine IJK` 等参数可单独选择内核。不会调整系统音量或录音，无法据此判断外放扬声器或蓝牙设备的实际声压。
 
 - 分别执行[混淆后的 Java 和 Compose 调用方](../tests/r8-consumer/DEVICE.md)，核对释放回调、输出编号、实际像素和定位后的进度。Demo 的结果不能代替旧调用方的验证。
 - [IJK 起播检查](../tests/verify-ijk-priming.py)需要已应用补丁、包含 `ijkmedia/` 的 IJK 源码目录和 C 编译器。下面的命令检查排空前和变速尾音排出后的判断。真机播放进度和实际声音另行验证。

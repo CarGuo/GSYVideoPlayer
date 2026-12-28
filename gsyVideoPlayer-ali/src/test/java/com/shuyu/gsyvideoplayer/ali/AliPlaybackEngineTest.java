@@ -125,6 +125,8 @@ public class AliPlaybackEngineTest {
             AliPlaybackException exception = (AliPlaybackException) failure[0];
             assertEquals(1342242816, exception.getCode());
             assertEquals("AliPlayer error 1342242816", exception.getMessage());
+            assertEquals(ErrorCode.LICENSE_ERROR_INVALID.getValue(), exception.what());
+            assertEquals(0, exception.extra());
             assertTrue(exception.isLicenseError());
             assertNull(exception.getCause());
             assertTrue(first.released);

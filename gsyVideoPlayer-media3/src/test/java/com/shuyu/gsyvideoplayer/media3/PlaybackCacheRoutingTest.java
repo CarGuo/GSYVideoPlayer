@@ -339,7 +339,7 @@ public class PlaybackCacheRoutingTest {
         }
     }
 
-    private static byte[] dashManifest(boolean dynamic) {
+    static byte[] dashManifest(boolean dynamic) {
         String type = dynamic ? "dynamic" : "static";
         String duration = dynamic ? "" : " mediaPresentationDuration=\"PT5S\"";
         return ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"

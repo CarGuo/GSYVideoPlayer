@@ -2,6 +2,7 @@ package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -15,6 +16,7 @@ import com.shuyu.gsyvideoplayer.utils.CommonUtil
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
@@ -22,6 +24,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -60,7 +63,10 @@ fun rememberGSYPlayerController(
     factory: PlaybackEngine.Factory,
 ): GSYPlayerController {
     val context = LocalContext.current.applicationContext
-    val controller = remember(context, factory) { GSYPlayerController(context, factory) }
+    val controller = remember(context, factory) {
+        GSYPlayerController(context, factory).apply { followLifecycle(autoPauseResume) }
+    }
+    SideEffect { controller.followLifecycle(autoPauseResume) }
     if (autoPauseResume) key(controller) {
         LifecycleEffect { event ->
             when (event) {
@@ -92,11 +98,21 @@ fun GSYPlayerSurface(
     modifier: Modifier = Modifier,
     fullscreenControls: @Composable BoxScope.() -> Unit,
 ) {
+    PlayerWindow(controller, modifier, modifier, fullscreenControls)
+}
+
+@Composable
+internal fun PlayerWindow(
+    controller: GSYPlayerController,
+    modifier: Modifier,
+    playerModifier: Modifier,
+    fullscreenControls: @Composable BoxScope.() -> Unit,
+) {
     val context = LocalContext.current
     val activity = remember(context) { CommonUtil.scanForActivity(context) }
     if (controller.isFullscreen && activity != null) {
         Dialog(
-            onDismissRequest = { controller.exitFullscreen(activity) },
+            onDismissRequest = { if (!controller.snapshot.value.isLocked) controller.exitFullscreen(activity) },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -107,15 +123,18 @@ fun GSYPlayerSurface(
                 if (controller.hideStatusBar) window?.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
                 onDispose { restore() }
             }
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(playerModifier.fullscreenGestures())) {
                 VideoHost(controller, Modifier.matchParentSize())
-                fullscreenControls()
-                IconButton(
-                    onClick = { controller.exitFullscreen(activity) },
-                    modifier = Modifier.align(Alignment.TopStart),
-                ) {
-                    Icon(Icons.Filled.FullscreenExit,
-                        stringResource(R.string.gsy_compose_exit_fullscreen), tint = Color.White)
+                Box(Modifier.matchParentSize().safeDrawingPadding()) {
+                    fullscreenControls()
+                    IconButton(
+                        onClick = { controller.exitFullscreen(activity) },
+                        enabled = !snapshot.isLocked,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    ) {
+                        Icon(Icons.Filled.FullscreenExit,
+                            stringResource(R.string.gsy_compose_exit_fullscreen), tint = Color.White)
+                    }
                 }
             }
         }
@@ -132,7 +151,10 @@ internal fun enterPlayerWindow(activity: Activity, hideActionBar: Boolean, portr
     platform?.hide()
     val previous = activity.requestedOrientation
     val landscape = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-    val rotate = !portrait && previous != landscape && !activity.isFinishing && !activity.isDestroyed
+    // 17.0.0. Forcing rotation without these manifest flags destroys the
+    // remembered controller and its dialog. Fill that host in its current orientation.
+    val rotate = !portrait && previous != landscape && !activity.isFinishing && !activity.isDestroyed &&
+        activity.handlesRotation()
     if (rotate) activity.requestedOrientation = landscape
     return {
         if (!activity.isDestroyed) {
@@ -141,6 +163,15 @@ internal fun enterPlayerWindow(activity: Activity, hideActionBar: Boolean, portr
             platform?.show()
         }
     }
+}
+
+@Suppress("DEPRECATION")
+private fun Activity.handlesRotation(): Boolean = try {
+    val declared = packageManager.getActivityInfo(componentName, 0).configChanges
+    val required = ActivityInfo.CONFIG_ORIENTATION or ActivityInfo.CONFIG_SCREEN_SIZE
+    (declared and required) == required
+} catch (_: PackageManager.NameNotFoundException) {
+    false
 }
 
 @Composable

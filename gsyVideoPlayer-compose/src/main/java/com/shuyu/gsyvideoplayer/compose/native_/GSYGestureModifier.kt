@@ -18,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.window.DialogWindowProvider
 
 enum class GSYGestureType { Volume, Brightness, Progress, None }
 
@@ -30,6 +32,14 @@ data class GSYGestureUpdate(
     val durationMs: Long = 0L,
 )
 
+// 17.0.0. Materialize the gesture handlers in each window's own composition.
+// Inline sizing, padding and parent data must stay out of the fullscreen dialog.
+private class PlayerGestures(val handlers: Modifier) : Modifier.Element
+
+internal fun Modifier.fullscreenGestures(): Modifier = foldIn<Modifier>(Modifier) { chain, element ->
+    if (element is PlayerGestures) chain.then(element.handlers) else chain
+}
+
 fun Modifier.gsyGestureControl(
     controller: GSYPlayerController,
     enableSeek: Boolean = true,
@@ -37,9 +47,23 @@ fun Modifier.gsyGestureControl(
     enableBrightness: Boolean = true,
     onGestureUpdate: (GSYGestureUpdate) -> Unit = {},
     onGestureCommit: (GSYGestureUpdate) -> Unit = {},
+): Modifier {
+    val gestures = Modifier.gestureHandlers(controller, enableSeek, enableVolume, enableBrightness,
+        onGestureUpdate, onGestureCommit)
+    return then(PlayerGestures(gestures)).then(gestures)
+}
+
+private fun Modifier.gestureHandlers(
+    controller: GSYPlayerController,
+    enableSeek: Boolean,
+    enableVolume: Boolean,
+    enableBrightness: Boolean,
+    onGestureUpdate: (GSYGestureUpdate) -> Unit,
+    onGestureCommit: (GSYGestureUpdate) -> Unit,
 ): Modifier = composed {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivityOrNull() }
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: activity?.window
     val audioManager = remember(context) {
         context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
@@ -176,15 +200,15 @@ fun Modifier.gsyGestureControl(
                             onUpdate(update)
                         }
                         GSYGestureType.Brightness -> {
-                            val act = activity ?: return@detectVerticalDragGestures
+                            val targetWindow = window ?: return@detectVerticalDragGestures
 
                             val percent = -dragAmount / height.toFloat()
-                            val cur = act.window.attributes.screenBrightness
+                            val cur = targetWindow.attributes.screenBrightness
                                 .takeIf { it >= 0f } ?: 0.5f
                             val target = (cur + percent).coerceIn(0.01f, 1f)
-                            val lp: WindowManager.LayoutParams = act.window.attributes
+                            val lp: WindowManager.LayoutParams = targetWindow.attributes
                             lp.screenBrightness = target
-                            act.window.attributes = lp
+                            targetWindow.attributes = lp
                             val update = GSYGestureUpdate(
                                 type = GSYGestureType.Brightness,
                                 progress = target,

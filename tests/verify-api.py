@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
-"""17.0.0. Compare the union of published JVM APIs, including inherited public/protected members.
+"""Compare the union of published JVM APIs, including inherited public/protected members.
 Run against immutable local reference repositories. No SDK or artifact downloads.
 """
 import argparse, collections, csv, hashlib, io, json, re, struct, zipfile
 from pathlib import Path
+
+def project_version():
+    properties = Path(__file__).resolve().parents[1] / 'gradle.properties'
+    version, = re.findall(r'(?m)^PROJ_VERSION=(\S+)$', properties.read_text())
+    return version
+
+def candidate_files(repo):
+    return repo.glob(f'com/shuyu/gsyvideoplayer*/{project_version()}/*.aar')
 
 def parse(data, include_bridges=False):
     reader = io.BytesIO(data)
@@ -49,7 +57,7 @@ def load(files, include_bridges=False):
                     owner, access, bases, entries = parse(jar.read(entry), include_bridges)
                     if owner in classes:
                         raise ValueError('Duplicate class ' + owner)
-                    classes[owner] = access, bases, entries, path.stem.rsplit('-',1)[0]
+                    classes[owner] = access, bases, entries, path.parent.parent.name
     if not classes:
         raise ValueError('No API reference classes found')
     return classes
@@ -62,43 +70,91 @@ def api(classes):
         for key, access in members.items():
             yield (owner,*key), access, module
 
+def hierarchy(classes, owner):
+    pending, seen = [owner], set()
+    while pending:
+        node = pending.pop()
+        if node not in classes or node in seen:
+            continue
+        seen.add(node)
+        yield node
+        pending.extend(classes[node][1])
+
+def resolve(classes, owner, key):
+    # JVMS 5.4.3.2-4. Fields search interfaces before the superclass.
+    # Methods search the full class chain before maximally specific interfaces.
+    kind, name, _ = key
+    if kind == 'field':
+        pending, seen = [owner], set()
+        while pending:
+            node = pending.pop()
+            if node not in classes or node in seen:
+                continue
+            seen.add(node)
+            _, (parent, *interfaces), members, _ = classes[node]
+            if key in members:
+                return node, members[key]
+            pending.append(parent)
+            pending.extend(reversed(interfaces))
+        return None, None
+    node = owner
+    interfaces = {}
+    while node in classes:
+        access, bases, members, _ = classes[node]
+        if key in members:
+            return node, members[key]
+        if name == '<init>' or access & 0x200:
+            break
+        node = bases[0]
+    if name != '<init>':
+        for node in hierarchy(classes, owner):
+            access, _, members, _ = classes[node]
+            if access & 0x200 and key in members and not members[key] & 8:
+                interfaces[node] = members[key]
+    for node in list(interfaces):
+        for parent in hierarchy(classes, node):
+            if parent != node:
+                interfaces.pop(parent, None)
+    defaults = [(node, flags) for node, flags in interfaces.items() if not flags & 0x400]
+    if len(defaults) > 1:
+        return None, 'ambiguous default'
+    return next(iter(defaults or interfaces.items()), (None, None))
+
 def check(classes, key, flags):
     owner, kind, name, desc = key
     if owner not in classes:
         return 'missing type'
-    pending, seen = [owner], set()
-    while pending:
-        current = pending.pop()
-        if current in seen or current not in classes:
-            continue
-        seen.add(current)
-        access, bases, members, _ = classes[current]
-        found = access if kind == 'class' else members.get((kind,name,desc))
-        if found is not None:
-            if flags & 1 and not found & 1:
-                return 'visibility'
-            if kind != 'class' and (found ^ flags) & 8:
-                return 'static'
-            if kind == 'class' and (found ^ flags) & 0x200:
-                return 'interface'
-            if (found & ~flags) & 0x410:
-                return 'now final or abstract'
-            return 'signature present'
-        if name != '<init>':
-            pending.extend(bases)
-    return 'missing member'
+    if kind == 'class':
+        current, found = owner, classes[owner][0]
+    else:
+        current, found = resolve(classes, owner, (kind, name, desc))
+    if current is None:
+        return found or 'missing member'
+    if flags & 1 and not found & 1:
+        return 'visibility'
+    if flags & found & 4 and owner.rpartition('/')[0] != current.rpartition('/')[0]:
+        return 'protected member moved out of package'
+    if kind != 'class' and (found ^ flags) & 8:
+        return 'static'
+    if kind == 'class' and (found ^ flags) & 0x200:
+        return 'interface'
+    if (found & ~flags) & 0x410:
+        return 'now final or abstract'
+    return 'signature present'
 
 def abstract_additions(reference, current):
-    """An old implementation cannot supply new abstract methods. JVM lookup alone
-    only checks callers of old signatures and misses this AbstractMethodError."""
-    for owner, (flags, _, members, _) in current.items():
+    # Follow new ancestors too. A default or superclass implementation can
+    # satisfy an inherited obligation, but a more specific redeclaration can undo it.
+    for owner, (flags, _, _, _) in current.items():
         if owner not in reference or not reference[owner][0] & 1 or not flags & 0x400:
             continue
-        for key, access in members.items():
-            if key[0] == 'method' and access & 0x400:
-                # A declaration may have moved from an inherited type.
-                if check(reference, (owner, *key), access) == 'missing member':
-                    yield owner, key[1], key[2]
+        keys = {key for node in hierarchy(current, owner)
+                for key, access in current[node][2].items() if key[0] == 'method' and access & 0x400}
+        for key in sorted(keys):
+            _, now = resolve(current, owner, key)
+            _, old = resolve(reference, owner, key)
+            if isinstance(now, int) and now & 0x400 and not (isinstance(old, int) and old & 0x400):
+                yield owner, key[1], key[2]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -107,7 +163,7 @@ def main():
     parser.add_argument('--csv', type=Path, required=True)
     args = parser.parse_args()
     references = collections.defaultdict(dict)
-    current = load(args.candidate.glob('com/shuyu/gsyvideoplayer*/17.0.0/*.aar'), include_bridges=True) if args.candidate else {}
+    current = load(candidate_files(args.candidate), include_bridges=True) if args.candidate else {}
     additions = collections.defaultdict(list)
     for v in ('15.0.0','16.0.0'):
         files = list(args.baseline.glob(f'com/shuyu/gsyvideoplayer*/{v}/*.aar'))

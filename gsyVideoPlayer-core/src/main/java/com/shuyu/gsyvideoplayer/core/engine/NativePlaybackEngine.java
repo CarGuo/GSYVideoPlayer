@@ -20,9 +20,12 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -30,10 +33,13 @@ import java.util.concurrent.atomic.AtomicLong;
  * The controller owns policy. Only the current attempt may forward events, and only
  * its decoder thread touches the native player. Getters read nonblocking snapshots.
  */
-public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelection, PlaybackMetrics, ReleaseCompletion {
+public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelection, PlaybackMetrics,
+        ReleaseCompletion, PlaybackEngine.SeekRecovery, PlaybackEngine.OutputFence {
     private static final ExecutorService SOURCES = Executors.newFixedThreadPool(3,
         work -> new Thread(work, "GSY source resolver"));
     private static final AtomicLong IDS = new AtomicLong();
+    // 17.0.0. Match Media3's upper bound for a blocked vendor window detach.
+    private static final long OUTPUT_DETACH_TIMEOUT_MS = 2_000L;
     private final Context app;
     private final PlaybackSourceResolver resolver;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -41,9 +47,13 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
     private final Handler decoder;
     private volatile Attempt current;
     private volatile Output output = new Output(null);
+    private final Object bindingLock = new Object();
+    private Attempt producer;
+    private Surface attaching;
     private volatile float speed = 1;
     private volatile Gain gain = new Gain(false, 1, 1);
     private Listener listener;
+    private volatile boolean externalSeekDeadline;
     private boolean released;
     private volatile boolean disposalFailed;
     private boolean drained;
@@ -62,6 +72,10 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
     }
 
     protected final Looper decoderLooper() { return decoder.getLooper(); }
+    protected final void notifyDecoderRetry(PlaybackItem item) {
+        checkMain();
+        if (!released && listener != null) listener.onDecoderRetry(item);
+    }
     protected final boolean onCurrentDriver(DriverUpdate action) {
         Attempt attempt = current;
         return attempt != null && decoder.post(() -> attempt.run(() -> {
@@ -122,6 +136,8 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void prepare(Context app, PlaybackItem item, PlaybackSourceResolver.Source source, Events events)
             throws IOException;
         void surface(Surface surface);
+        /** Platform MediaPlayer cannot safely change its output during prepareAsync. */
+        default boolean bindBeforePrepare() { return true; }
         /** Some platform decoders restart at the previous sync frame after replacing a surface. */
         default boolean bindWhilePreparing() { return false; }
         default boolean anchorVideoHandoff() { return false; }
@@ -152,6 +168,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void ended();
         void firstFrame();
         default void videoDecoder(String name) {}
+        default void cacheHit(boolean value) {}
         void audioReady();
         void buffering(boolean value);
         void buffered(int percent);
@@ -205,7 +222,9 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
 
     @Override public final void setListener(Listener value) {
         checkMain();
-        if (!released) listener = value;
+        if (released) return;
+        listener = value;
+        externalSeekDeadline = value != null && value.handlesSeekTimeout();
     }
 
     @Override public final void select(PlaybackItem item, int index, boolean playWhenReady) {
@@ -216,9 +235,9 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         select(item, index, false, true);
     }
 
-    private void select(PlaybackItem item, int index, boolean playWhenReady, boolean standby) {
+    private Attempt select(PlaybackItem item, int index, boolean playWhenReady, boolean standby) {
         checkMain();
-        if (released) return;
+        if (released) return null;
         if (item == null || index < 0) throw new IllegalArgumentException("Invalid selection");
         stop();
         PlaybackSourceResolver owner;
@@ -227,11 +246,12 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
             if (owner == null) throw new IllegalStateException("Missing source resolver");
         } catch (RuntimeException | LinkageError failure) {
             if (listener != null) listener.onError(item, failure, false);
-            return;
+            return null;
         }
-        Attempt next = new Attempt(item, playWhenReady, owner, standby);
+        Attempt next = new Attempt(item, index, playWhenReady, owner, standby);
         current = next;
         next.resolution = SOURCES.submit(next::resolve);
+        return next;
     }
 
     @Override public final void stop() {
@@ -272,6 +292,59 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         else a.post(a::bindOutput);
     }
 
+    @Override public final void awaitOutputDetached(Surface previous) {
+        checkMain();
+        if (previous != null && output.surface == previous) output = new Output(null);
+        // 17.0.0. The outgoing driver may already be retired, or still inside
+        // setSurface. Do not wait for an unrelated source resolver or new owner.
+        Attempt owner;
+        synchronized (bindingLock) {
+            owner = producer;
+            if (previous == null || owner == null) return;
+            Output bound = owner.bound;
+            if (attaching != previous && (bound == null || bound.surface != previous)) return;
+        }
+        Runnable unbind = () -> {
+            if (owner.driver == null || owner.bound == null || owner.bound.surface != previous) return;
+            try {
+                // A borrowed output must detach even while prepare is outstanding.
+                if (owner.active() && owner.prepared) owner.bindOutput();
+                else {
+                    owner.driver.surface(null);
+                    owner.bound = null;
+                    owner.notifyDetached();
+                }
+            } catch (RuntimeException | LinkageError failure) { owner.fail(failure); }
+        };
+        if (decoder.getLooper() == Looper.myLooper()) {
+            unbind.run();
+            return;
+        }
+        CountDownLatch done = new CountDownLatch(1);
+        if (!decoder.postAtFrontOfQueue(() -> {
+            try { unbind.run(); } finally { done.countDown(); }
+        })) {
+            if (owner.active()) failOutput(owner, new DecoderUnavailableException());
+            return;
+        }
+        try {
+            if (!done.await(OUTPUT_DETACH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                failOutput(owner, new TimeoutException("Decoder output detach timed out"));
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            failOutput(owner, interrupted);
+        }
+    }
+
+    private void failOutput(Attempt owner, Throwable failure) {
+        // Never let a hung vendor call silently transfer ownership to another decoder.
+        disposalFailed = true;
+        if (!owner.active()) return;
+        stop();
+        if (listener != null) listener.onError(owner.item, failure, false);
+    }
+
     @Override public final void whenOutputDetached(Surface previous, Runnable onDetached) {
         checkMain();
         if (released) {
@@ -301,12 +374,33 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
     @Override public final void seekTo(long ms) {
         checkMain();
         if (ms < 0) throw new IllegalArgumentException("Negative position");
-        Attempt a = current;
-        if (a != null) a.post(() -> {
+        Attempt previous = current;
+        if (previous == null) return;
+        // 17.0.0. System, IJK and Ali acknowledge seeks without an ID. If a
+        // timed-out request has still not settled, only a fresh decoder can
+        // guarantee that its late callback cannot complete this new request.
+        Attempt a = previous.seekExpired
+            ? select(previous.item, previous.index, previous.requested, false) : previous;
+        if (a == null) return;
+        long request = ++a.latestSeek;
+        a.post(() -> {
             a.handoffPosition = -1;
+            a.pendingSeekId = request;
             a.pendingSeek = ms;
+            // An internal handoff or earlier standalone request may own a clock.
+            // The new user request gets its full budget, including while queued.
+            if (a.seeking) {
+                decoder.removeCallbacks(a.seekDeadline);
+                if (!externalSeekDeadline) decoder.postDelayed(a.seekDeadline, DEFAULT_SEEK_TIMEOUT_MS);
+            }
             a.issueSeek();
         });
+        if (a != previous) notifyDecoderRetry(a.item);
+    }
+
+    @Override public final void onSeekTimeout() {
+        checkMain();
+        if (current != null) current.seekExpired = true;
     }
 
     @Override public final void setMuted(boolean value) {
@@ -422,6 +516,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
     private final class Attempt implements Events {
         final long id = IDS.incrementAndGet();
         final PlaybackItem item;
+        final int index;
         Future<?> resolution;
         volatile boolean requested, playing;
         volatile boolean seekable = true, speedSupported = true;
@@ -432,12 +527,16 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         volatile String videoDecoder = "";
 
         @Override public void videoDecoder(String name) { videoDecoder = name == null ? "" : name; }
+        @Override public void cacheHit(boolean value) { cacheHit = value; }
         volatile TrackList trackList;
         volatile Output bound;
         private PlaybackSourceResolver.Source source;
         private Driver driver;
         private boolean prepared, readyDelivered, started, seeking, disposed, audioReady;
         private long pendingSeek = -1;
+        private long latestSeek; // Main-thread request number.
+        private boolean seekExpired; // Main-thread acknowledgement fence.
+        private long pendingSeekId, issuedSeekId; // Decoder-thread request numbers.
         private long handoffPosition = -1;
         private boolean restoringOutput;
         private final Runnable tick = () -> run(this::sample);
@@ -445,15 +544,28 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         private final PlaybackSourceResolver owner;
         private final boolean standby;
         private final List<Runnable> detached = new ArrayList<>();
-        private final Runnable seekDeadline = () -> run(() -> {
-            if (!seeking) return;
-            // A decoder with unnumbered callbacks cannot identify a late acknowledgement.
-            // A timeout retires its outstanding seek until a new selection.
-            seekable = false;
-            rejectSeek(new java.util.concurrent.TimeoutException("Decoder seek timed out"));
-        });
+        private final Runnable seekDeadline = () -> run(this::expireSeek);
 
-        Attempt(PlaybackItem item, boolean requested, PlaybackSourceResolver owner, boolean standby) {
+        private void expireSeek() {
+            if (!seeking) return;
+            long request = pendingSeek >= 0 ? pendingSeekId : issuedSeekId;
+            boolean internal = restoringOutput && pendingSeek < 0;
+            postSeekState(request, true, internal ? null :
+                l -> l.onSeekRejected(item, new TimeoutException("Decoder seek timed out")));
+        }
+
+        // 17.0.0. The recovery fence belongs to the attempt, even when a standalone
+        // engine has no listener or a window handoff needs no public seek event.
+        private void postSeekState(long request, boolean expired, Notice notice) {
+            main.post(() -> {
+                if (current != this || request != latestSeek) return;
+                seekExpired = expired;
+                if (notice != null && listener != null) notice.send(listener);
+            });
+        }
+
+        Attempt(PlaybackItem item, int index, boolean requested, PlaybackSourceResolver owner, boolean standby) {
+            this.index = index;
             this.owner = owner;
             this.standby = standby;
             this.item = item;
@@ -500,7 +612,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
                             // JNI setup and Surface attachment can block. A stop queued
                             // behind either operation must not launch a stale source.
                             driver = createDriver(owner);
-                            if (active()) attach();
+                            if (active() && driver.bindBeforePrepare()) attach();
                             if (active()) driver.prepare(app, item, source, this);
                             else dispose();
                         } catch (Exception | LinkageError failure) {
@@ -535,7 +647,12 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         }
 
         private void attach() {
-            Output snapshot = output;
+            Output snapshot;
+            synchronized (bindingLock) {
+                snapshot = output;
+                producer = this;
+                attaching = snapshot.surface;
+            }
             Surface s = snapshot.surface;
             if (s != null && !s.isValid()) s = null;
             // 17.0.0. MediaPlayer on some Android 13 devices rewinds video to a sync
@@ -549,6 +666,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
             driver.surface(s);
             Output previous = bound;
             bound = snapshot;
+            synchronized (bindingLock) { attaching = null; }
             if (previous != null && previous.surface != s) notifyDetached();
             if (s != null) {
                 long at = handoffPosition;
@@ -707,12 +825,15 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void issueSeek() {
             if (!prepared || seeking || pendingSeek < 0) return;
             long target = pendingSeek;
+            issuedSeekId = pendingSeekId;
             pendingSeek = -1;
             try {
                 if (!seekable || item.live || duration <= 0)
                     throw new IllegalStateException("Source is not seekable");
                 seeking = true;
-                decoder.postDelayed(seekDeadline, 15_000L);
+                // Only unmanaged requests and internal handoffs need a local clock.
+                if (!externalSeekDeadline || restoringOutput)
+                    decoder.postDelayed(seekDeadline, DEFAULT_SEEK_TIMEOUT_MS);
                 driver.seek(target);
             } catch (IllegalStateException | IllegalArgumentException | UnsupportedOperationException e) {
                 rejectSeek(e);
@@ -722,13 +843,14 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void rejectSeek(Throwable reason) {
             decoder.removeCallbacks(seekDeadline);
             seeking = false;
-            if (restoringOutput) {
-                restoringOutput = false;
-                if (pendingSeek >= 0) issueSeek();
-                return;
+            boolean internal = restoringOutput;
+            restoringOutput = false;
+            if (pendingSeek >= 0 && prepared) issueSeek();
+            else {
+                if (pendingSeek >= 0) issuedSeekId = pendingSeekId;
+                pendingSeek = -1;
+                postSeekState(issuedSeekId, false, internal ? null : l -> l.onSeekRejected(item, reason));
             }
-            pendingSeek = -1;
-            emit(l -> l.onSeekRejected(item, reason));
         }
 
         @Override public void positionChanged() {
@@ -744,7 +866,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
                 boolean internal = restoringOutput;
                 restoringOutput = false;
                 if (pendingSeek >= 0) issueSeek();
-                else if (!internal) emit(l -> l.onSeekComplete(item));
+                else postSeekState(issuedSeekId, false, internal ? null : l -> l.onSeekComplete(item));
             });
         }
 
@@ -797,6 +919,12 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
             } finally {
                 driver = null;
                 bound = null;
+                synchronized (bindingLock) {
+                    if (producer == this) {
+                        producer = null;
+                        attaching = null;
+                    }
+                }
                 notifyDetached();
                 if (source != null) {
                     closeSource(source);

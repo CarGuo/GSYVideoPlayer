@@ -9,7 +9,9 @@ public interface PlaybackStartGuard {
         boolean allowed();
     }
 
-    /** 17.0.0. Prepared decoders that implement their own stop/start reprepare cycle. */
+    /** @deprecated 17.0.0. PlaybackController retires the decoder on stop. Only
+     * callers driving an old manager directly can reuse its stop/start cycle. */
+    @Deprecated
     default boolean canRestartAfterStop() { return false; }
 
     void bindStartPermission(Permission permission);

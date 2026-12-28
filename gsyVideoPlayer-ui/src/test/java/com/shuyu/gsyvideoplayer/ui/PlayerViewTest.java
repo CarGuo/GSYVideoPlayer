@@ -6,6 +6,9 @@ import android.view.View;
 import android.graphics.SurfaceTexture;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.text.TextPaint;
+import java.util.ArrayList;
 import java.util.Arrays;
 import android.widget.FrameLayout;
 
@@ -26,6 +29,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.LooperMode;
 
 import static org.junit.Assert.*;
@@ -99,6 +103,23 @@ public class PlayerViewTest implements LifecycleOwner {
         assertEquals(0, engine.releases);
     }
 
+    @Test public void visibleHostCanOptOutOfLifecycleWithoutKeepingDetachedPlaybackActive() {
+        PlayerView view = attach();
+        view.setAutoPauseResume(false);
+        lifecycle.setCurrentState(Lifecycle.State.STARTED);
+        assertTrue(controller.state().foreground);
+        view.setAutoPauseResume(true);
+        assertFalse(controller.state().foreground);
+        view.setAutoPauseResume(false);
+        assertTrue(controller.state().foreground);
+        root.removeView(view);
+        assertFalse(controller.state().foreground);
+        root.addView(view);
+        assertTrue(controller.state().foreground);
+        view.setVisibility(View.GONE);
+        assertFalse(controller.state().foreground);
+    }
+
     @Test public void removingOldViewCannotRevokeCurrentOutputOrPlayback() {
         PlayerView old = attach();
         PlayerView current = attach();
@@ -110,6 +131,31 @@ public class PlayerViewTest implements LifecycleOwner {
         controller.close();
         root.removeView(current);
         assertEquals(1, engine.releases);
+    }
+
+    @Test public void borrowedOutputsWaitForDecoderBeforeReturningToTheWindowOwner() {
+        assertTrue(VideoOutput.DIRECT instanceof VideoOutput.Borrowed);
+        VideoOutput.Callback[] sink = new VideoOutput.Callback[1];
+        VideoOutput.Borrowed output = (context, callback) -> {
+            sink[0] = callback;
+            return new View(context);
+        };
+        VideoSurface view = new VideoSurface(root.getContext(), output);
+        root.addView(view);
+        view.setController(controller);
+        SurfaceTexture texture = new SurfaceTexture(0);
+        Surface surface = new Surface(texture);
+        try {
+            sink[0].available(surface);
+            assertSame(surface, engine.output);
+            sink[0].destroyed(surface);
+            assertNull(engine.output);
+            assertSame(surface, engine.fenced);
+            assertEquals(0, engine.detachments);
+        } finally {
+            surface.release();
+            texture.release();
+        }
     }
 
     @Test public void glTextureSurvivesWindowReplacementUntilDecoderAndDrawFinish() {
@@ -285,11 +331,100 @@ public class PlayerViewTest implements LifecycleOwner {
         comments.setController(null);
         comments.draw(canvas);
         assertEquals(0, comments.getVisibleCueCount());
+        comments.setController(controller);
+        comments.draw(canvas);
+        assertEquals(1, comments.getVisibleCueCount());
+        controller.close();
+        assertEquals(0, comments.getVisibleCueCount());
     }
 
-    private static final class Engine implements PlaybackEngine {
+    private DanmakuView comments(int rows, DanmakuView.Cue... cues) {
+        DanmakuView comments = new DanmakuView(root.getContext());
+        comments.setTimeline(new DanmakuView.Timeline(Arrays.asList(cues)));
+        comments.setController(controller);
+        root.addView(comments);
+        TextPaint paint = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
+        paint.setTextSize(17f * root.getResources().getDisplayMetrics().scaledDensity);
+        comments.setScrollSpeed(100f / root.getResources().getDisplayMetrics().density);
+        comments.layout(0, 0, 160, (int) Math.ceil(rows * paint.getFontSpacing() * 1.25f));
+        return comments;
+    }
+
+    private static final String LONG_COMMENT =
+            "This line occupies the entry point of the track longer than the short message.";
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test public void rejectedCommentNeverAppearsInTheMiddleOrDisplacesTheFollowingLine() {
+        controller.pause();
+        DanmakuView comments = comments(1,
+                new DanmakuView.Cue(0, "A", Color.RED),
+                new DanmakuView.Cue(1, LONG_COMMENT, Color.BLUE),
+                new DanmakuView.Cue(800, "B", Color.GREEN));
+        ArrayList<Integer> colors = new ArrayList<>();
+        Canvas frame = new Canvas() {
+            @Override public void drawText(CharSequence text, int start, int end, float x, float y, Paint paint) {
+                colors.add(paint.getColor());
+            }
+        };
+        engine.position = 1000;
+        comments.draw(frame);
+        assertEquals(Arrays.asList(Color.RED, Color.GREEN), colors);
+        colors.clear();
+        engine.position = 1900;
+        comments.draw(frame);
+        assertEquals(Arrays.asList(Color.GREEN), colors);
+        comments.setTimeline(null);
+        comments.draw(frame);
+        assertEquals(0, comments.getVisibleCueCount());
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test public void commentsChooseAFreeRowInsteadOfDroppingAnIndexCollision() {
+        controller.pause();
+        DanmakuView comments = comments(2,
+                new DanmakuView.Cue(0, LONG_COMMENT, Color.BLUE),
+                new DanmakuView.Cue(0, "A", Color.WHITE),
+                new DanmakuView.Cue(550, "B", Color.GREEN));
+        engine.position = 800;
+        comments.draw(new Canvas());
+        assertEquals(3, comments.getVisibleCueCount());
+    }
+
+    @Test public void commentsInterpolateBetweenDecoderSamplesAndStopWhenBuffering() {
+        controller.setSurfaceRequired(false);
+        controller.setForeground(true);
+        controller.setSpeed(2f);
+        engine.position = 1000;
+        DanmakuView comments = comments(1, new DanmakuView.Cue(500, "line", Color.WHITE));
+        Canvas frame = new Canvas();
+        comments.draw(frame);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(40));
+        comments.draw(frame);
+        assertEquals(1080, comments.getRenderedPositionMs());
+        controller.setSpeed(1f);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(40));
+        comments.draw(frame);
+        assertEquals(1120, comments.getRenderedPositionMs());
+        controller.setSpeed(2f);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(1));
+        comments.draw(frame);
+        assertEquals(1520, comments.getRenderedPositionMs());
+        engine.position = 1500;
+        engine.listener.onBuffering(controller.getCurrentItem(), true);
+        comments.draw(frame);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(50));
+        comments.draw(frame);
+        assertEquals(1500, comments.getRenderedPositionMs());
+    }
+
+    private static final class Engine implements PlaybackEngine, PlaybackEngine.OutputFence {
         private long position;
         private Surface output;
+        private Surface fenced;
+        @Override public void awaitOutputDetached(Surface previous) {
+            assertNotSame(previous, output);
+            fenced = previous;
+        }
         boolean delay;
         Runnable detached;
         int attachments, detachments;

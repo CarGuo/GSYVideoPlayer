@@ -54,7 +54,7 @@ fun GSYComposePlayer(
     controls: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier) {
-        GSYPlayerSurface(controller, Modifier.matchParentSize(), controls)
+        PlayerWindow(controller, Modifier.matchParentSize(), modifier, controls)
         if (!controller.isFullscreen) controls()
     }
 }

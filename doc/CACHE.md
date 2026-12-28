@@ -48,4 +48,7 @@ val offline = PlaybackItem.Builder(id, url).headers(headers).cacheDir(folder)
 
 - `Exo2PlayerManager` 搭配 `ExoPlayerCacheManager`。管理器在准备时解析请求，完整下载优先读取 `gsy-download-v2`，流式缓存使用 `exo-v2`。通过 `CacheHelper` 下载时，账号、请求头和缓存根目录要与播放一致。
 - `ProxyCacheManager` 处理渐进式点播。共享适配器保留 `gsy-proxy-v2`，独立引擎使用 `gsy-proxy-v3`。不要跨目录复制临时文件或单独删除 `.download.etag`。
-- 无后缀清单需提供 `overrideExtension`。HLS、DASH 和直播不能作为单文件交给代理。离线验收要断开源站、验证画面与进度，再切换账号验证缓存隔离。
+- Media3 下载无后缀清单时，在下载、查询和离线播放请求上都设置相同的类型。例如 HLS 用 `mimeType("application/x-mpegURL")` 或 `overrideExtension("m3u8")`，DASH 用 `mimeType("application/dash+xml")` 或 `overrideExtension("mpd")`。两者都设置时优先使用扩展名。
+- `CacheHelper.download(context, dir, preview, userAgent, headers, id, uri)` 将下载绑定到目录与请求头对应的队列。并行下载时使用这个重载。无参 `getDownloadManager()` 和 `pause()` 指向最近选择的队列。`release(context, dir, headers)` 只释放对应队列，`release()` 释放全部队列。
+- 内置 HTTP 源始终校验证书。旧接口 `setSkipSSLChain(true)` 会记录警告，`isSkipSSLChain()` 返回 `false`。私有 CA 应通过应用的网络安全配置或为当前请求配置受信任证书。
+- HLS、DASH 和直播不能作为单文件交给代理。离线验收要断开源站、验证画面与进度，再切换账号验证缓存隔离。

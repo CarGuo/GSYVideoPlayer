@@ -8,6 +8,8 @@ import android.view.Surface;
  * selected again. The caller owns the Surface. Passing null detaches it.
  */
 public interface PlaybackEngine {
+    long DEFAULT_SEEK_TIMEOUT_MS = 15_000L;
+
     interface Factory {
         PlaybackEngine create(android.content.Context application);
     }
@@ -18,10 +20,24 @@ public interface PlaybackEngine {
         int extra();
     }
 
+    /** 17.0.0. Native callbacks may lack a request ID. Retire an unanswered request
+     * before a subsequent seek can be mistaken for its acknowledgement. */
+    interface SeekRecovery {
+        void onSeekTimeout();
+    }
+
+    /** 17.0.0. A borrowed window cannot defer destruction like a managed texture. */
+    interface OutputFence {
+        void awaitOutputDetached(Surface previous);
+    }
+
     interface Listener {
+        default void onDecoderRetry(PlaybackItem item) {}
+        default boolean handlesSeekTimeout() { return false; }
         default void onSpeedRejected(PlaybackItem item, Throwable reason) {}
         default void onSeekRejected(PlaybackItem item, Throwable reason) {}
         default void onSeekComplete(PlaybackItem item) {}
+        /** A confirmed audio-only source can play without video output. */
         default void onAudioReady(PlaybackItem item) {}
         default void onTracksChanged(PlaybackItem item) {}
         default void onReady(PlaybackItem item) {}

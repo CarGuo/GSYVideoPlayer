@@ -441,6 +441,23 @@ public class SystemPlayerManagerTest {
         }
     }
 
+    @Test public void destroyedWindowCannotBeBoundAfterPrepareOrSurviveManagerDisposal() {
+        Platform player = prepare(manager);
+        Surface next = new Surface(texture);
+        try {
+            manager.releaseSurface(initial);
+            assertFalse(player.outputs.contains(initial));
+            manager.setDisplay(next);
+            manager.releaseSurface(initial);
+            advance(100);
+            assertEquals(Arrays.asList(next), player.outputs);
+            manager.releaseMediaPlayer();
+            // The decoder release may be queued. The borrowed output cannot be.
+            assertNotSame(next, player.outputs.get(player.outputs.size() - 1));
+            assertTrue(next.isValid());
+        } finally { next.release(); }
+    }
+
     @Test public void simultaneousPlayersOwnTheirLifecycles() {
         Manager other = new Manager();
         other.setDisplay(initial);

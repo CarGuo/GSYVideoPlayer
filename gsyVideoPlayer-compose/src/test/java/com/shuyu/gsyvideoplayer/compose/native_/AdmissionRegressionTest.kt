@@ -1,6 +1,7 @@
 package com.shuyu.gsyvideoplayer.compose.native_
 
 import android.graphics.SurfaceTexture
+import android.os.Looper
 import android.view.ContextThemeWrapper
 import android.view.Surface
 import com.shuyu.gsyvideoplayer.builder.ControllerOptions
@@ -15,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -104,6 +106,43 @@ class AdmissionRegressionTest {
         assertEquals(mapOf("X-New" to "2"), engine.items.single().headers)
         player.setUp(second, autoPlay = true)
         assertNull(engine.items.last().cacheDir)
+        assertTrue(engine.items.last().headers.isEmpty())
+    }
+
+    @Test fun lateOptionsBelongToTheConfiguredRequestAndDoNotLeakAcrossOrigins() {
+        val path = File(RuntimeEnvironment.getApplication().cacheDir, "first")
+        val headers = mutableMapOf("X-Account" to "one")
+        player.setUp(first, cacheWithPlay = true)
+        player.setHeaders(headers)
+        player.setCachePath(path)
+        headers.clear()
+        player.play()
+        assertEquals(path, engine.items.single().cacheDir)
+        assertEquals(mapOf("X-Account" to "one"), engine.items.single().headers)
+        player.setUp(second, autoPlay = true)
+        assertTrue(engine.items.last().headers.isEmpty())
+    }
+
+    @Test fun changingActiveSourceIdentityRestartsOnlyOnceAtThePausedPosition() {
+        player.setUp(first, cacheWithPlay = true, autoPlay = true)
+        player.pause()
+        player.seekTo(3150)
+        val path = File(RuntimeEnvironment.getApplication().cacheDir, "second")
+        player.setHeaders(mapOf("X-Account" to "two"))
+        player.setCachePath(path)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, engine.items.size)
+        assertEquals(path, engine.items.last().cacheDir)
+        assertEquals(mapOf("X-Account" to "two"), engine.items.last().headers)
+        assertEquals(3150L, engine.position)
+        assertFalse(player.session.state().requested)
+        player.setHeaders(mapOf("X-Account" to "two"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, engine.items.size)
+        player.setHeaders(mapOf("X-Account" to "three"))
+        player.setUp(second, autoPlay = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(3, engine.items.size)
         assertTrue(engine.items.last().headers.isEmpty())
     }
 

@@ -110,6 +110,10 @@ if (!(host in ["aggregate", "aggregate-compose", "compose"]) || (!packaged && ho
 }
 dependencies {
     if (playbackLab) {
+        // 17.0.0. Ali is optional for aggregate consumers. Only the audio
+        // verification app needs all four backends in the same process.
+        if (packaged) implementation "${PROJ_GROUP}:gsyvideoplayer-ali:${PROJ_VERSION}"
+        else implementation project(":gsyVideoPlayer-ali")
         androidTestImplementation "androidx.test:runner:1.5.1"
         // The runner exposes these annotations in its API, including InlineMe and MustBeClosed.
         androidTestCompileOnly "com.google.errorprone:error_prone_annotations:2.36.0"

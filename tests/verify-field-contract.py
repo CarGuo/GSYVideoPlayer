@@ -16,7 +16,7 @@ import zipfile
 API = runpy.run_path(str(Path(__file__).with_name('verify-api.py')))
 PUBLIC, PRIVATE, PROTECTED, STATIC, FINAL, VOLATILE = 1, 2, 4, 8, 16, 64
 VERSIONS = ('15.0.0', '16.0.0')
-TARGET = '17.0.0'
+TARGET = API['project_version']()
 # gsyVideoPlayer-proxy_cache/build.gradle generates exactly this release label.
 # Validate it against each artifact's version, never ignore BuildConfig constants.
 VERSION_LABEL = ('shuyu/com/androidvideocache/BuildConfig', 'LIBRARY_VERSION', 'Ljava/lang/String;')
@@ -82,7 +82,7 @@ def load(repo, version):
                 owner, access, bases, members = API['parse'](data)
                 if owner in classes:
                     raise ValueError('Duplicate class ' + owner)
-                classes[owner] = access, bases, members, path.stem.rsplit('-', 1)[0]
+                classes[owner] = access, bases, members, path.parent.parent.name
                 fields[owner] = read_fields(data)
     if not classes:
         raise ValueError(f'No {version} classes under {repo}')

@@ -24,7 +24,11 @@ python3 -B tests/session-consumer/fixtures/serve.py
 | `rtsp` | 18745 → 29745 | `/live` · interleaved TCP · H.264 + PCMU |
 | `rtsp_udp`, `local`, `tracks` | 设备内部 · On device | [UDP fixture](../src/main/java/com/shuyu/gsy/sessioncheck/UdpFixture.java) · packaged MP4 |
 
+`cache` 首轮完整播放后，用普通 `cache(true)` 重播。源站逐次统计该次测试的 GET、HEAD 和 Range 请求，重播画面和进度出现后，增量必须为零。随后再验严格离线重播。
+
 `tracks` 必须观察到同一 ID 的第二条音轨处于选中状态，再执行暂停、定位、变速、切源、停止和重播。`offline` 每次使用新的 run 编号，完整播放后验证同一账号离线命中、更换请求头后拒绝读取。默认测试包只允许访问环回地址上的明文 HTTP。
+
+For `cache`, replay with ordinary caching after one complete play. The origin must receive zero new requests for the trial through the first rendered frames and playback progress. Then repeat in strict offline mode.
 
 For `tracks`, the selected second audio track must retain its ID before the transport checks run. For `offline`, pass a fresh run ID. After complete playback the same account must play offline, while different headers must be rejected. The app permits cleartext HTTP only on loopback.
 

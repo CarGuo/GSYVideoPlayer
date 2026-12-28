@@ -39,6 +39,7 @@ import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotSaveListener;
 import com.shuyu.gsyvideoplayer.render.GSYRenderView;
 import com.shuyu.gsyvideoplayer.render.view.FrameCapture;
+import com.shuyu.gsyvideoplayer.utils.CommonUtil;
 import com.shuyu.gsyvideoplayer.utils.Debuger;
 import com.shuyu.gsyvideoplayer.utils.FileUtils;
 import com.shuyu.gsyvideoplayer.utils.NetworkUtils;
@@ -147,10 +148,31 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
 
     @Override protected boolean useStandardSessionControls() { return true; }
 
+    // 17.0.0. Bind state changes to one bar. A custom bar follows the video
+    // output and replaces the XML bar until the custom style is cleared.
+    private ProgressBar layoutProgress;
+    @Override protected void bindControlViews(View root) {
+        super.bindControlViews(root);
+        layoutProgress = mBottomProgressBar;
+        bindBottomProgress();
+    }
+
+    private void bindBottomProgress() {
+        if (widget == null || !useStandardSessionControls()) return;
+        ProgressBar next = widget.compactProgress() == null ? layoutProgress : widget.compactProgress();
+        if (next == mBottomProgressBar) return;
+        if (mBottomProgressBar != null) {
+            if (next != null) next.setVisibility(mBottomProgressBar.getVisibility());
+            mBottomProgressBar.setVisibility(GONE);
+        }
+        mBottomProgressBar = next;
+    }
+
     // 17.0.0. The layout and its gesture policy belong to the View. The widget
     // supplies a video output and reports state without acquiring the shared manager.
     private int inlineOrientation;
     void bindSessionWindow(Activity activity, ViewGroup root, View output) {
+        dismissGestureDialogs();
         inlineOrientation = activity.getRequestedOrientation();
         mIfCurrentIsFullscreen = true;
         LayoutInflater.from(activity).inflate(getLayoutId(), root, true);
@@ -171,6 +193,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
     }
 
     void unbindSessionWindow(Activity activity) {
+        dismissGestureDialogs();
         if (mOrientationUtils != null) {
             mOrientationUtils.setEnable(false);
             mOrientationUtils.releaseListener();
@@ -188,8 +211,6 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         if (mTitleTextView != null) mTitleTextView.setText(mTitle);
         if (mThumbImageViewLayout != null && mThumbImageView != null)
             mThumbImageViewLayout.setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        if (mBottomProgressDrawable != null && mBottomProgressBar != null)
-            mBottomProgressBar.setVisibility(GONE);
         if (mProgressBar != null) {
             if (mBottomShowProgressDrawable != null) mProgressBar.setProgressDrawable(copyStyle(mBottomShowProgressDrawable));
             if (mBottomShowProgressThumbDrawable != null) mProgressBar.setThumb(copyStyle(mBottomShowProgressThumbDrawable));
@@ -230,9 +251,14 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
                 if (!widget.backFromWindowFull()) startWindowFullscreen(getContext(), true, true);
                 return;
             }
-            if (view == mBackButton && widget.isIfCurrentIsFullscreen()) {
-                if (mBackFromFullScreenListener != null) mBackFromFullScreenListener.onClick(view);
-                else widget.backFromWindowFull();
+            if (view == mBackButton) {
+                if (widget.isIfCurrentIsFullscreen()) {
+                    if (mBackFromFullScreenListener != null) mBackFromFullScreenListener.onClick(view);
+                    else widget.backFromWindowFull();
+                } else {
+                    Activity host = CommonUtil.scanForActivity(getContext());
+                    if (host != null) host.onBackPressed();
+                }
                 return;
             }
             if (view == mThumbImageViewLayout && mThumbPlay && mCurrentState == CURRENT_STATE_NORMAL) {
@@ -252,7 +278,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         if (mBottomShowProgressDrawable != null || mBottomShowProgressThumbDrawable != null) {
             output.setBottomShowProgressBarDrawable(mBottomShowProgressDrawable, mBottomShowProgressThumbDrawable);
         }
-        if (mBottomProgressDrawable != null) output.setBottomProgressBarDrawable(mBottomProgressDrawable);
+        if (mBottomProgressDrawable != null) setBottomProgressBarDrawable(mBottomProgressDrawable);
         if (mThumbImageView != null) output.setThumbImageView(mThumbImageView);
         if (useStandardSessionControls()) refreshSessionControls();
         return output;
@@ -379,6 +405,25 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         builder.create().show();
     }
 
+    // 17.0.0. Session fullscreen rebinds the controls but leaves this View
+    // in its original row. Both gesture dialogs and captures need the whole window.
+    private ViewGroup presentation() {
+        return widget != null && widget.isDetachedOutput() ? widget.detachedPresentation() : this;
+    }
+
+    private void placeGestureDialog(Window window) {
+        View root = presentation();
+        int[] location = new int[2];
+        root.getLocationOnScreen(location);
+        WindowManager.LayoutParams params = window.getAttributes();
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.width = root.getWidth();
+        params.height = root.getHeight();
+        params.x = location[0];
+        params.y = location[1];
+        window.setAttributes(params);
+    }
+
     /**
      * 触摸显示滑动进度dialog，如需要自定义继承重写即可，记得重写dismissProgressDialog
      */
@@ -407,22 +452,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             mProgressDialog.getWindow().addFlags(Window.FEATURE_ACTION_BAR);
             mProgressDialog.getWindow().addFlags(32);
             mProgressDialog.getWindow().addFlags(16);
-            mProgressDialog.getWindow().setLayout(getWidth(), getHeight());
             if ((dialogColorsSet || mDialogProgressNormalColor != -11) && mDialogTotalTime != null) {
                 mDialogTotalTime.setTextColor(mDialogProgressNormalColor);
             }
             if ((dialogColorsSet || mDialogProgressHighLightColor != -11) && mDialogSeekTime != null) {
                 mDialogSeekTime.setTextColor(mDialogProgressHighLightColor);
             }
-            WindowManager.LayoutParams localLayoutParams = mProgressDialog.getWindow().getAttributes();
-            localLayoutParams.gravity = Gravity.TOP;
-            localLayoutParams.width = getWidth();
-            localLayoutParams.height = getHeight();
-            int location[] = new int[2];
-            getLocationOnScreen(location);
-            localLayoutParams.x = location[0];
-            localLayoutParams.y = location[1];
-            mProgressDialog.getWindow().setAttributes(localLayoutParams);
+            placeGestureDialog(mProgressDialog.getWindow());
         }
         if (!mProgressDialog.isShowing()) {
             mProgressDialog.show();
@@ -472,16 +508,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             mVolumeDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
             mVolumeDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
             mVolumeDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
-            mVolumeDialog.getWindow().setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            WindowManager.LayoutParams localLayoutParams = mVolumeDialog.getWindow().getAttributes();
-            localLayoutParams.gravity = Gravity.TOP | Gravity.START;
-            localLayoutParams.width = getWidth();
-            localLayoutParams.height = getHeight();
-            int location[] = new int[2];
-            getLocationOnScreen(location);
-            localLayoutParams.x = location[0];
-            localLayoutParams.y = location[1];
-            mVolumeDialog.getWindow().setAttributes(localLayoutParams);
+            placeGestureDialog(mVolumeDialog.getWindow());
         }
         if (!mVolumeDialog.isShowing()) {
             mVolumeDialog.show();
@@ -516,16 +543,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             mBrightnessDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
             mBrightnessDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
             mBrightnessDialog.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION);
-            mBrightnessDialog.getWindow().setLayout(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            WindowManager.LayoutParams localLayoutParams = mBrightnessDialog.getWindow().getAttributes();
-            localLayoutParams.gravity = Gravity.TOP | Gravity.END;
-            localLayoutParams.width = getWidth();
-            localLayoutParams.height = getHeight();
-            int location[] = new int[2];
-            getLocationOnScreen(location);
-            localLayoutParams.x = location[0];
-            localLayoutParams.y = location[1];
-            mBrightnessDialog.getWindow().setAttributes(localLayoutParams);
+            placeGestureDialog(mBrightnessDialog.getWindow());
         }
         if (!mBrightnessDialog.isShowing()) {
             mBrightnessDialog.show();
@@ -800,9 +818,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        dismissGestureDialogs();
+    }
+
+    private void dismissGestureDialogs() {
+        dismissProgressDialog();
         dismissVolumeDialog();
         dismissBrightnessDialog();
-
     }
 
     /**
@@ -1049,7 +1071,10 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
      */
     public void setBottomProgressBarDrawable(Drawable drawable) {
         mBottomProgressDrawable = drawable;
-        if (widget != null) widget.setBottomProgressBarDrawable(drawable);
+        if (widget != null) {
+            widget.setBottomProgressBarDrawable(drawable);
+            bindBottomProgress();
+        }
         else if (mBottomProgressBar != null) mBottomProgressBar.setProgressDrawable(drawable);
     }
 
@@ -1214,8 +1239,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
         }
 
         final StandardGSYVideoPlayer currentPlayer = getCurrentStandardPlayer();
-        final ViewGroup visible = currentPlayer.widget != null && currentPlayer.widget.isDetachedOutput()
-                ? currentPlayer.widget.getPlayerView() : currentPlayer;
+        final ViewGroup visible = currentPlayer.presentation();
         if (visible.getWidth() <= 0 || visible.getHeight() <= 0) {
             gsyVideoShotListener.getBitmap(null);
             return;
@@ -1234,11 +1258,13 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
             Bitmap result = null;
             try {
                 if (bitmap != null && (target != null || currentPlayer.getRenderProxy() == renderProxy)
+                        && currentPlayer.presentation() == visible
                         && visible.getWidth() == width && visible.getHeight() == height) {
                     result = Bitmap.createBitmap(width, height, bitmapConfig);
                     Canvas canvas = new Canvas(result);
                     canvas.drawBitmap(bitmap, null, resolveRenderRect(visible, renderView), null);
-                    drawOverlayChildren(canvas, visible, renderView, currentPlayer.mTextureViewContainer);
+                    drawOverlayChildren(canvas, visible, renderView,
+                        target != null ? target : currentPlayer.mTextureViewContainer);
                 }
             } catch (RuntimeException failed) {
                 if (result != null) result.recycle();
@@ -1301,7 +1327,7 @@ public class StandardGSYVideoPlayer extends GSYVideoPlayer {
 
     private void drawOverlayView(Canvas canvas, View view, View renderView, View renderContainer) {
         if (view == null || view.getVisibility() != VISIBLE || view.getAlpha() <= 0f
-            || view == renderView || view == renderContainer || view.getId() == R.id.surface_container) {
+            || view == renderView || view == renderContainer) {
             return;
         }
 

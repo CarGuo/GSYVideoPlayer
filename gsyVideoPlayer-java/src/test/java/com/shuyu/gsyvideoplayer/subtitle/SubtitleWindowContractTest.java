@@ -121,6 +121,27 @@ public class SubtitleWindowContractTest {
         }
     }
 
+    @Test public void pausedClockRedrawsSwitchedTrackAndOffsetWithoutSchedulingBoundaries() throws Exception {
+        GSYSubtitleView view = new GSYSubtitleView(context);
+        GSYSubtitleController controller = new GSYSubtitleController(context, view);
+        AtomicLong position = new AtomicLong(600);
+        try {
+            controller.setPlaybackClock(position::get, () -> 1f, () -> false);
+            controller.setSources(Arrays.asList(source("a", "First track", true),
+                source("b", "Second track", false)));
+            await(() -> "First track".contentEquals(view.getText()));
+            assertTrue(controller.selectSubtitle("b"));
+            await(() -> "Second track".contentEquals(view.getText()));
+            controller.setOffsetMs(400);
+            assertEquals("NEXT", view.getText().toString());
+            controller.setOffsetMs(0);
+            assertEquals("Second track", view.getText().toString());
+            position.set(1100);
+            shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+            assertEquals("Second track", view.getText().toString());
+        } finally { controller.release(); }
+    }
+
     @Test public void newerRequestOwnsTheOnlyTerminalCallback() throws Exception {
         GSYSubtitleLoader loader = new GSYSubtitleLoader();
         GSYSubtitleSource missing = new GSYSubtitleSource.Builder(

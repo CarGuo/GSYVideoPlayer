@@ -58,6 +58,8 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
 
     protected static final int HANDLER_RELEASE_SURFACE = 3;
 
+    /** @deprecated 17.0.0. ManagerPlaybackEngine owns codec retries. Retained for subclasses. */
+    @Deprecated
     protected static final int HANDLER_SMART_MEDIA_CODEC_FALLBACK = 4;
 
     protected static final int BUFFER_TIME_OUT_ERROR = -192;//外部超时错误码
@@ -188,9 +190,9 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
             GSYMediaPlayerListener view = listener();
             if (view == null || event.index < 0) return;
             if (event.error != null && (last == null || last.error != event.error)) {
-                if (event.error instanceof ManagerPlaybackEngine.PlayerFailure) {
-                    ManagerPlaybackEngine.PlayerFailure e = (ManagerPlaybackEngine.PlayerFailure) event.error;
-                    view.onError(e.what, e.extra);
+                if (event.error instanceof PlaybackEngine.CodedFailure) {
+                    PlaybackEngine.CodedFailure e = (PlaybackEngine.CodedFailure) event.error;
+                    view.onError(e.what(), e.extra());
                 } else if (event.error instanceof TimeoutException) view.onError(BUFFER_TIME_OUT_ERROR, BUFFER_TIME_OUT_ERROR);
                 else if (event.error instanceof DecoderUnavailableException)
                     view.onError(MEDIA_ERROR_LOOPER_UNAVAILABLE, MEDIA_ERROR_LOOPER_UNAVAILABLE);
@@ -305,11 +307,16 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         subscription = null;
         PlaybackController old = controller;
         controller = null;
-        if (old != null && !old.isReleased()) {
-            if (ownsSession) old.close();
-            else {
+        if (old != null) {
+            // 17.0.0. A replacement manager can immediately reuse this window.
+            // Disconnect the producer before losing the last controller reference.
+            try {
                 if (output != null) old.detachSurface(output);
-                old.setForeground(this, false);
+            } finally {
+                if (!old.isReleased()) {
+                    if (ownsSession) old.close();
+                    else old.setForeground(this, false);
+                }
             }
         }
         plugin = null;
@@ -523,7 +530,10 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
         output = surface;
         if (controller != null && !controller.isReleased()) controller.setSurface(surface);
     }
-    public void releaseSurface(Surface surface) { if (surface == output) setDisplay(null); }
+    public void releaseSurface(Surface surface) {
+        if (surface == output) setDisplay(null);
+        else if (controller != null && surface != null) controller.detachSurface(surface);
+    }
     protected interface Event { void dispatch(GSYMediaPlayerListener target); }
     protected final synchronized void postSourceEvent(GSYModel source, Event event) {
         long owner = generation;
@@ -617,8 +627,11 @@ public abstract class GSYVideoBaseManager implements IMediaPlayer.OnPreparedList
     @Override
     public boolean isCacheFile() {
         ICacheManager current = getCurCacheManager();
+        // 17.0.0. A managed cache can be cleared after the source was opened.
+        // Its current state takes precedence over the initial decoder snapshot.
+        if (current != null) return current.hadCached();
         PlaybackMetrics stats = metrics();
-        return (current != null && current.hadCached()) || (stats != null && stats.isCacheFile());
+        return stats != null && stats.isCacheFile();
     }
 
     /**

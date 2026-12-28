@@ -24,6 +24,10 @@ public class GSYComposeHostPlayer extends StandardGSYVideoPlayer {
 
     @Override protected boolean useStandardSessionControls() { return false; }
 
+    void followLifecycle(boolean enabled) {
+        sessionWidget().setAutoPauseResume(enabled);
+    }
+
     private void presentation(boolean fullscreen) {
         sessionWidget().getPlayerView().setShowStatus(false);
         sessionWidget().getPlayerView().setUseController(fullscreen);

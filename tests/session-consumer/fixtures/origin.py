@@ -17,6 +17,8 @@ MIME = {".mp4": "video/mp4", ".m3u8": "application/vnd.apple.mpegurl",
 class Request(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 15
+    counts = {}
+    counts_lock = threading.Lock()
 
     def handle(self):
         # Clients routinely abandon a keep-alive connection after a seek or release.
@@ -37,7 +39,17 @@ class Request(http.server.BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
-        path = urllib.parse.urlsplit(self.path).path
+        request = urllib.parse.urlsplit(self.path)
+        path = request.path
+        # 17.0.0. Count every HEAD, GET and range request per playback trial.
+        # Reading the counter does not itself count as an origin media request.
+        if re.fullmatch(r"trial=[0-9]+", request.query):
+            key = (self.server.server_port, request.query)
+            with self.counts_lock:
+                if path == "/request-count":
+                    return self.empty(200, X_Media_Requests=str(self.counts.get(key, 0)))
+                if path == "/test.mp4":
+                    self.counts[key] = self.counts.get(key, 0) + 1
         if path == "/redirect.mp4":
             return self.empty(302, Location="/test.mp4")
         if path == "/test.mp4":

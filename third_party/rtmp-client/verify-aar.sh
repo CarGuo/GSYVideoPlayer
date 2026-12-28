@@ -23,7 +23,7 @@ VERIFY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/gsy-rtmp-verify.XXXXXX")"
 trap 'rm -rf "$VERIFY_DIR"' EXIT
 unzip -q "$AAR_PATH" -d "$VERIFY_DIR"
 
-for abi in arm64-v8a x86_64 armeabi-v7a x86; do
+for abi in arm64-v8a x86_64 armeabi-v7a; do
     SO_PATH="$VERIFY_DIR/jni/$abi/librtmp-jni.so"
     test -f "$SO_PATH" || { echo "Missing $abi/librtmp-jni.so" >&2; exit 1; }
 
@@ -78,4 +78,4 @@ unzip -l "$VERIFY_DIR/classes.jar" META-INF/LICENSE-antmedia | grep 'META-INF/LI
     exit 1
 }
 
-echo "PASS module AAR: four ABIs, Media3 RTMP API classes and upstream license are packaged"
+echo "PASS module AAR: three ABIs, Media3 RTMP API classes and upstream license are packaged"

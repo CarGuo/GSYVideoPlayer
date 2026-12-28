@@ -68,6 +68,8 @@ class ListDetailActivity : AppCompatActivity() {
     private var inDetail = false
     private var listOffset = 0
     private var restoring = true
+    private var restoration: OneShotPreDrawListener? = null
+    private var revision = 0
     private var rowHeight = 0
     private val settle = Runnable {
         if (inDetail || inPicture || restoring || session.isReleased) return@Runnable
@@ -140,7 +142,12 @@ class ListDetailActivity : AppCompatActivity() {
                 viewport.postDelayed(settle, 120)
             }
         }
-        viewport.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> sizeRows() }
+        viewport.addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+            if (r - l != oldR - oldL || b - t != oldB - oldT) {
+                sizeRows()
+                restoreViewport()
+            }
+        }
         list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placePlayer() }
         renderPage()
     }
@@ -177,14 +184,39 @@ class ListDetailActivity : AppCompatActivity() {
         details.visibility = if (!inPicture && inDetail) View.VISIBLE else View.GONE
         video.setUseController(!inPicture)
         sizeRows()
-        // A queue turn can run before the list has been measured again. Restoring
-        // against the previous detail height would clamp the saved offset to zero.
-        OneShotPreDrawListener.add(viewport) {
-            if (!session.isReleased) {
-                viewport.scrollTo(0, if (inDetail || inPicture) 0 else listOffset)
-                viewport.postOnAnimation { restoring = false }
+        restoreViewport()
+    }
+
+    // 17.0.0. PiP exit may deliver a new window size after the first pre-draw.
+    // Preserve the list anchor across all layout passes. A clamped scroll during
+    // measurement must never trigger autoplay or replace the saved offset.
+    private fun restoreViewport() {
+        viewport.removeCallbacks(settle)
+        restoring = true
+        val generation = ++revision
+        restoration?.removeListener()
+        restoration = OneShotPreDrawListener.add(viewport) {
+            restoration = null
+            if (session.isReleased) return@add
+            if (list.isLayoutRequested && !inDetail && !inPicture) {
+                restoreViewport()
+                return@add
             }
+            val target = if (inDetail || inPicture) 0 else {
+                val row = rows[session.state().index]
+                val centered = row.top - (viewport.height - row.height) / 2
+                // Preserve the exact pixel offset where possible. If rotation
+                // moved that row out of view, keep the selected video in view.
+                if (row.bottom <= listOffset || row.top >= listOffset + viewport.height) centered else listOffset
+            }
+            viewport.scrollTo(0, target.coerceAtLeast(0))
+            viewport.postOnAnimation { if (generation == revision) restoring = false }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::session.isInitialized && !session.isReleased) restoreViewport()
     }
 
     private fun sizeRows() {
@@ -255,6 +287,7 @@ class ListDetailActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        restoration?.removeListener()
         posters.shutdownNow()
         viewport.removeCallbacks(settle)
         video.controller = null

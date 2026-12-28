@@ -11,6 +11,7 @@ import com.shuyu.gsyvideoplayer.cache.ProxyCacheManager;
 import com.shuyu.gsyvideoplayer.core.PlaybackController;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
+import com.shuyu.gsyvideoplayer.core.VideoDecoderInfo;
 import com.shuyu.gsyvideoplayer.utils.GSYVideoType;
 import org.robolectric.RuntimeEnvironment;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
@@ -351,6 +352,34 @@ public class ManagerPluginTest {
     }
 
     public static final class RowCache extends ProxyCacheManager {}
+
+    public static final class LateCache extends ProxyCacheManager {
+        @Override public void prepareCache(Context app, GSYModel model) {}
+        void attached() { mCacheFile = true; }
+    }
+
+    public static final class ReportingDriver extends Mixer implements VideoDecoderInfo {
+        @Override public void initVideoPlayer(Context app, Message message, List<VideoOptionModel> options,
+                                              ICacheManager cache) {
+            super.initVideoPlayer(app, message, options, cache);
+            if (driver.model.isCache()) ((LateCache) cache).attached();
+        }
+        @Override public String getVideoDecoderName() { return "MediaCodec/OMX.vendor.decoder"; }
+    }
+
+    @Test public void sessionMetricsFollowAttachedCacheAndActualDecoder() throws Exception {
+        manager.setPlaybackFactories(ReportingDriver.class, LateCache.class);
+        manager.prepare("https://media.invalid/video.mp4", null, false, 1f, true, null);
+        await(manager::isPlaying);
+        PlaybackController controller = manager.getController();
+        assertTrue(controller.capability(PlaybackMetrics.class).isCacheFile());
+        assertEquals("MediaCodec/OMX.vendor.decoder",
+            controller.capability(VideoDecoderInfo.class).getVideoDecoderName());
+        assertTrue(controller.getPlaybackSnapshot().hardwareDecoderObserved);
+        manager.open(ManagerSessionTest.SECOND);
+        await(manager::isPlaying);
+        assertFalse(manager.getController().capability(PlaybackMetrics.class).isCacheFile());
+    }
 
     @Test public void sessionSnapshotsFactoriesButNeverReusesAnotherRowsHeadersForTheSameUrl() throws Exception {
         String url = "https://example.invalid/video.mp4";

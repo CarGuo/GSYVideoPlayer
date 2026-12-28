@@ -868,18 +868,17 @@ public abstract class GSYVideoView extends GSYTextureRenderView implements GSYMe
         mCurrentState = CURRENT_STATE_NORMAL;
         this.mUrl = url;
         this.mTitle = title;
+        Object committed = mPlaybackBinding;
         if (widget != null) {
             // 17.0.0. Every accepted request owns a fresh header snapshot, including same-URL changes.
             wantsHostResume = false;
             if (!widget.setUp(url, cacheWithPlay, cachePath, mMapHeadData, title)) return false;
             if (changeState && useStandardSessionControls()) setStateAndUi(CURRENT_STATE_NORMAL);
-            sourceAccepted();
-            return true;
-        }
-        Object committed = mPlaybackBinding;
-        if (changeState) setStateAndUi(CURRENT_STATE_NORMAL);
+        } else if (changeState) setStateAndUi(CURRENT_STATE_NORMAL);
         if (committed != mPlaybackBinding) return false;
         sourceAccepted();
+        // 17.0.0. The first cellular tap precedes session creation. Warm the
+        // same header-scoped cache index for both standard presentation paths.
         if (cacheWithPlay && !TextUtils.isEmpty(url) && getGSYVideoManager() instanceof GSYVideoBaseManager
             && (url.regionMatches(true, 0, "http://", 0, 7) || url.regionMatches(true, 0, "https://", 0, 8))) {
             ((GSYVideoBaseManager) getGSYVideoManager()).probeCacheAsync(

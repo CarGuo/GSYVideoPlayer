@@ -6,6 +6,7 @@ import com.danikula.videocache.HttpProxyCacheServer;
 import com.danikula.videocache.ProxyRequest;
 import com.danikula.videocache.file.FileCache;
 import com.shuyu.gsyvideoplayer.GSYVideoBaseManager;
+import com.shuyu.gsyvideoplayer.core.PlaybackMetrics;
 import com.shuyu.gsyvideoplayer.ManagerPluginTest.ManifestDriver;
 import android.os.Looper;
 import org.robolectric.Shadows;
@@ -76,6 +77,7 @@ public class SharedProxyApiTest {
                 assertEquals(Collections.emptyMap(), sink.headers);
                 assertTrue(host.isCacheFile());
                 assertTrue(cache.hadCached());
+                assertTrue(host.getController().capability(PlaybackMetrics.class).isCacheFile());
             } finally { host.releaseMediaPlayer(); }
             Shadows.shadowOf(Looper.getMainLooper()).idle();
             assertFalse(cache.hadCached());

@@ -193,6 +193,7 @@ public class SystemPlayerManager extends BasePlayerManager.WithVolume implements
     }
 
 
+    @Deprecated
     @Override public boolean canRestartAfterStop() { return true; }
 
     @Override

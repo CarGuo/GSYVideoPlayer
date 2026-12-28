@@ -8,8 +8,8 @@ Media3 的 `media3-datasource-rtmp` 不包含原生 RTMP 实现，运行时依�
 AntMedia `rtmp-client:3.2.0`。此前使用的 JitPack `v3.2.0.m2` 只增加了
 `max-page-size=16384`，其 NDK r21e 产物仍保留旧 `PT_GNU_RELRO` 布局。
 
-2026-08-19 起，RTMP Java API 和四 ABI 原生库归属于正式 Android Library
-Module `gsyVideoPlayer-rtmp`，与其他 GSY 模块使用同一版本和发布流程：
+2026-08-19 起，RTMP Java API 和原生库归属于正式 Android Library
+Module `gsyVideoPlayer-rtmp`，与其他 GSY 模块使用同一版本和发布流程（17.0.0 起提供三 ABI）：
 
 - Maven Central：`io.github.carguo:gsyvideoplayer-rtmp:${PROJ_VERSION}`
 - GitHub Packages：`com.shuyu:gsyvideoplayer-rtmp:${PROJ_VERSION}`
@@ -18,7 +18,7 @@ Module `gsyVideoPlayer-rtmp`，与其他 GSY 模块使用同一版本和发布�
 - NDK：`22.1.7171670`（r22b，与本地 `gsy-ijk` 一致）
 - CMake：`3.22.1`
 - minSdk：23
-- ABI：`arm64-v8a`、`x86_64`、`armeabi-v7a`、`x86`
+- ABI：`arm64-v8a`、`x86_64`、`armeabi-v7a`
 
 Android 官方不要求必须使用 NDK r28；r28 只是默认启用 16 KB 对齐。本模块
 继续使用 r22b，并显式传入 `max-page-size=16384` 和
@@ -34,7 +34,7 @@ Android 17 的 16 KB 检查，所以无需重编 IJK。
 ./third_party/rtmp-client/build-module.sh
 ```
 
-脚本固定上游提交和工具链，应用已记录的原生 C 正确性补丁，重建四 ABI，
+脚本固定上游提交和工具链，应用已记录的原生 C 正确性补丁，重建三 ABI，
 更新 `gsyVideoPlayer-rtmp/src/main` 中的 Java API、许可证和 so，然后执行
 模块 `release` AAR 构建与校验。产物为：
 
@@ -48,7 +48,7 @@ gsyVideoPlayer-rtmp/build/outputs/aar/gsyVideoPlayer-rtmp-release.aar
 ./third_party/rtmp-client/verify-aar.sh
 ```
 
-四 ABI 必须同时满足：所有 `PT_LOAD Align = 0x4000`、`GNU_RELRO` 结束地址
+三 ABI 必须同时满足：所有 `PT_LOAD Align = 0x4000`、`GNU_RELRO` 结束地址
 16 KB 对齐、`BIND_NOW`、stack canary、NDK r22b 标识；AAR 还必须包含
 Media3 使用的两个 Java API 类。
 

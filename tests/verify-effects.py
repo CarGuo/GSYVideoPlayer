@@ -92,13 +92,13 @@ def check(serial, package, engine, modes):
                 return
         raise RuntimeError("Cannot identify the four engine choices")
 
-    def snapshot():
+    def snapshot(expected=None):
         dump = shell("dumpsys", "activity", package + "/" + EFFECTS, "--gsy-effects")
         line = next((s.strip() for s in dump.splitlines() if s.strip().startswith("GSYEffects ")), "")
         state = dict(re.findall(r"(\w+)=([^ ]+)", line))
         if not state:
             return state
-        if state["engine"] != engine or state["mode"] != mode.upper():
+        if state["engine"] != engine or state["mode"] != (expected or mode).upper():
             raise RuntimeError(f"Wrong mode/engine {state}")
         if state["license"] != "0":
             raise LicenseBlocked(f"AliPlayer rejected package license {state['license']}")
@@ -140,6 +140,15 @@ def check(serial, package, engine, modes):
             raise RuntimeError("Blank or flat video texture")
         return statistics.mean(abs(r - b) for r, b in zip(rgb[::3], rgb[2::3]))
 
+    def tab(name):
+        focus(EFFECTS)
+        choices = [n for n in hierarchy() if n.get("resource-id", "").endswith(":id/effect_" + name)]
+        if len(choices) != 1:
+            raise RuntimeError("Missing effects tab " + name)
+        tap(bounds(choices[0].get("bounds")))
+        time.sleep(.4)
+        return snapshot(name)
+
     def gl():
         wait(lambda s: s["filter"] == "MONO" and int(s["glFrames"]) > 3 and int(s["position"]) > 700,
              "GLES external texture")
@@ -151,10 +160,24 @@ def check(serial, package, engine, modes):
         warm = channels(frame["video"])
         if mono > 4 or warm - mono < 8 or before["selection"] != frame["selection"]:
             raise RuntimeError(f"Filter did not change the same paused frame {mono=:.2f} {warm=:.2f}")
+        # 17.0.0. Native decoders may emit no new image until resume. Switching
+        # away and back must keep the sampled texture, selection and play intent.
+        comments = tab("danmaku")
+        channels(comments["video"])
+        restored = tab("gl")
+        if (restored["filter"] != "WARM" or restored["requested"] != "false"
+                or restored["selection"] != frame["selection"] or channels(restored["video"]) < 8):
+            raise RuntimeError("Lost the paused texture during a tab switch")
         control("play")
         resumed = wait(lambda s: int(s["glFrames"]) > int(frame["glFrames"]) + 3 and
                        int(s["position"]) - int(frame["position"]) > 300, "resume decoder output")
-        return f"frames={resumed['glFrames']} monoDelta={mono:.2f} warmDelta={warm:.2f}"
+        content = paused()
+        point = int(content["position"])
+        transferred = tab("ads")
+        if (transferred["requested"] != "false" or transferred["ad"] != "false"
+                or abs(int(transferred["contentMs"]) - point) > 350):
+            raise RuntimeError(f"Lost paused content at {point} when entering ads: {transferred}")
+        return f"frames={resumed['glFrames']} monoDelta={mono:.2f} warmDelta={warm:.2f} adsAt={point}"
 
     def danmaku():
         def synchronized(d):

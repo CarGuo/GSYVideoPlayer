@@ -91,7 +91,12 @@ public class SystemPlaybackEngineTest {
         SystemPlaybackEngine engine = new SystemPlaybackEngine(RuntimeEnvironment.getApplication());
         int[] errors = {0}, rejected = {0}, completed = {0};
         engine.setListener(new PlaybackEngine.Listener() {
-            @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) { errors[0]++; }
+            @Override public void onError(PlaybackItem item, Throwable cause, boolean preload) {
+                assertTrue(cause instanceof PlaybackEngine.CodedFailure);
+                assertEquals(1, ((PlaybackEngine.CodedFailure) cause).what());
+                assertEquals(-1004, ((PlaybackEngine.CodedFailure) cause).extra());
+                errors[0]++;
+            }
             @Override public void onSeekRejected(PlaybackItem item, Throwable cause) { rejected[0]++; }
             @Override public void onSeekComplete(PlaybackItem item) { completed[0]++; }
         });
@@ -120,7 +125,7 @@ public class SystemPlaybackEngineTest {
             await(() -> completed[0] == 1);
             engine.setPlayWhenReady(true);
             await(engine::isPlaying);
-            assertTrue(device.error.onError(null, 1, 0));
+            assertTrue(device.error.onError(null, 1, -1004));
             await(() -> errors[0] == 1 && device.getState() == END);
         } finally {
             engine.release();
@@ -239,6 +244,7 @@ public class SystemPlaybackEngineTest {
             engine.select(new PlaybackItem.Builder("source", "file:///clip.mp4").live(live).build(), 0, true);
             await(() -> Platform.instance != null);
             device = Platform.instance;
+            assertNull("No borrowed output while setSurface is unsafe", device.output);
             device.invokePreparedListener();
             await(engine::isPlaying);
             engine.setPlayWhenReady(false);

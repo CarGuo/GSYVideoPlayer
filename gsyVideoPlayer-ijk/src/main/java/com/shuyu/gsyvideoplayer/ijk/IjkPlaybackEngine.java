@@ -10,6 +10,7 @@ import android.view.Surface;
 import com.shuyu.gsyvideoplayer.core.DecoderPreference;
 import com.shuyu.gsyvideoplayer.core.VideoDecoderInfo;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.core.engine.DecoderFailure;
 import com.shuyu.gsyvideoplayer.core.engine.NativePlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.engine.PlaybackSourceResolver;
 import com.shuyu.gsyvideoplayer.player.GSYIjkMediaCodecSelector;
@@ -106,7 +107,7 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
         private final IjkMediaPlayer player = new IjkMediaPlayer();
         private final File caFile;
         private Events events;
-        private boolean hasOutput, directNetwork;
+        private boolean directNetwork, hasOutput, waitingForOutputFrame;
         private int decoderType = -1;
 
         Ijk(File caFile, DecoderPreference preference, boolean videoOnly) {
@@ -141,10 +142,9 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
             player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0);
             // 17.0.0. IJK's default manual-start path blocks the demux loop until
             // start(), so restoring a paused position never delivers SEEK_COMPLETE.
-            // A foreground surface may arrive after prepare(). Only explicit feed
-            // standbys should defer rendering to preserve their first-frame callback.
-            player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "render-wait-start",
-                events.standby() && !hasOutput ? 0 : 1);
+            // A promoted standby can also seek before its first start. Keep the
+            // demux loop alive for every paused decoder, including silent preloads.
+            player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "render-wait-start", 1);
             player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "soundtouch", 1);
             // 17.0.0. Decode from the preceding keyframe to the requested media time.
             player.setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "enable-accurate-seek", 1);
@@ -175,7 +175,10 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
                                 events.videoDecoder("");
                             }
                         }
-                        events.firstFrame();
+                        // IJK can send its only rendering-start event on a muted
+                        // standby before the output exists. That is not a frame.
+                        waitingForOutputFrame = !hasOutput;
+                        if (hasOutput) events.firstFrame();
                         break;
                     case MediaPlayer.MEDIA_INFO_BUFFERING_START: events.buffering(true); break;
                     case MediaPlayer.MEDIA_INFO_BUFFERING_END: events.buffering(false); break;
@@ -186,7 +189,7 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
                 return true;
             });
             player.setOnErrorListener((p, what, extra) -> {
-                events.error(new IOException("IJK error " + what + " (" + extra + ")"));
+                events.error(new DecoderFailure("IJK", what, extra, null));
                 return true;
             });
             player.setLooping(item.looping);
@@ -203,8 +206,8 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
 
         @Override public boolean bindWhilePreparing() { return true; }
         @Override public void surface(Surface value) {
-            hasOutput = value != null;
             player.setSurface(value);
+            hasOutput = value != null;
         }
         @Override public void volume(float left, float right) { player.setVolume(left, right); }
         @Override public void speed(float value) { player.setSpeed(value); }
@@ -214,6 +217,12 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
         @Override public long position() { return player.getCurrentPosition(); }
         @Override public void sampleMetrics(Events events, long duration) {
             if (directNetwork) events.transferRate(player.getTcpSpeed());
+            // 17.0.0. Promotion needs actual display evidence after the early
+            // notification. A running clock or a decoded frame is insufficient.
+            if (waitingForOutputFrame && hasOutput && player.getVideoOutputFramesPerSecond() > 0f) {
+                waitingForOutputFrame = false;
+                events.firstFrame();
+            }
             // Native fallback also updates vdec_type. Avoid rebuilding all stream
             // metadata on every position tick or repeatedly probing audio-only items.
             int type = player.getVideoDecoder();

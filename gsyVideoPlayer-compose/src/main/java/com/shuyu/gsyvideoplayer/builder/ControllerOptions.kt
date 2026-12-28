@@ -17,6 +17,9 @@ internal class ControllerOptions {
     fun soundTouch(builder: GSYVideoOptionBuilder): Boolean? =
         if (builder.hasSoundTouch()) builder.mSounchTouch else null
 
+    fun releaseOnLoss(request: GSYVideoOptionBuilder?): Boolean =
+        request?.mReleaseWhenLossAudio ?: releaseWhenLossAudio ?: true
+
     fun snapshot(builder: GSYVideoOptionBuilder): GSYVideoOptionBuilder {
         val frozen = builder.snapshotForPlayback()
 

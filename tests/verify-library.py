@@ -23,7 +23,8 @@ ENGINES = ("MEDIA3", "SYSTEM", "IJK", "ALI")
 MODES = ("cast", "playlist", "multi", "fold", "tv", "web", "popup")
 ACTIONS = ["open_" + name for name in (
     "view", "compose", "engine", "widget", "gl", "danmaku", "ads", "cast", "source", "cache",
-    "subtitles", "tracks", "codec", "playlist", "multi", "popup", "tv", "fold", "web")]
+    "subtitles", "tracks", "codec", "playlist", "multi", "popup", "tv", "fold", "web",
+    "compose_widgets", "list_detail", "toolkit")]
 
 
 class LicenseBlocked(RuntimeError):

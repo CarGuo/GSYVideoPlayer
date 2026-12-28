@@ -12,6 +12,12 @@ import android.view.View;
  * can be attached before an old window finishes its destruction callback.
  */
 public interface VideoOutput {
+    /**
+     * 17.0.0. The producer can disappear as soon as destroyed() returns.
+     * Outputs that can defer disposal should use destroyed(surface, onDetached) instead.
+     */
+    interface Borrowed extends VideoOutput {}
+
     interface Callback {
         void available(Surface surface);
         void destroyed(Surface surface);
@@ -25,7 +31,7 @@ public interface VideoOutput {
 
     View create(Context context, Callback callback);
 
-    VideoOutput DIRECT = (context, callback) -> {
+    VideoOutput DIRECT = (Borrowed) (context, callback) -> {
         SurfaceView view = new SurfaceView(context);
         view.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override public void surfaceCreated(SurfaceHolder holder) {

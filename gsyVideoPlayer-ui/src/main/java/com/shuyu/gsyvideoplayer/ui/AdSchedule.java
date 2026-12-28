@@ -94,6 +94,9 @@ public final class AdSchedule implements AutoCloseable {
             }
         }
         if (state.selection != selection) return;
+        // 17.0.0. A new attempt starts with seekId zero. An explicit seek wins
+        // even if the engine completed it synchronously before our queued poll.
+        if (restoreContent && controller.getPlaybackSnapshot().seekId != 0) restoreContent = false;
         retryable = state.error != null;
         replayable = state.ended;
         if (retryable && !restoreContent) {
@@ -205,6 +208,9 @@ public final class AdSchedule implements AutoCloseable {
         } else {
             contentMs = position;
             if (state.active && state.seekable && next < ads.size() && contentMs >= ads.get(next).atMs) {
+                // 17.0.0. Coalesce crossed midrolls at the latest due break.
+                // Resuming at the landing position must not reload earlier ads.
+                while (next + 1 < ads.size() && ads.get(next + 1).atMs <= contentMs) next++;
                 show(true, 0);
                 return;
             }

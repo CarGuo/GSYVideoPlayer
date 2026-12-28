@@ -49,6 +49,7 @@ public abstract class SessionProbeActivity extends Activity {
     private int phase;
     private boolean live;
     private long started, phaseAt, anchor;
+    private long lastRatePosition;
     private long first;
     private int transitions;
 
@@ -121,6 +122,46 @@ public abstract class SessionProbeActivity extends Activity {
         transitions++;
         phaseAt = SystemClock.elapsedRealtime();
         anchor = position;
+    }
+
+    private int firstRequests;
+
+    // Measure the ordinary replay against the actual loopback HTTP server.
+    // Read only our own fixture's count and never block the UI thread.
+    private void countRequests(boolean beforeReplay) {
+        new Thread(() -> {
+            int requests = -1;
+            try {
+                java.net.URL url = new java.net.URL("http://127.0.0.1:18747/request-count?trial=" + run);
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection) url.openConnection();
+                try {
+                    connection.setConnectTimeout(2000);
+                    connection.setReadTimeout(2000);
+                    connection.setUseCaches(false);
+                    if (connection.getResponseCode() == 200) {
+                        requests = connection.getHeaderFieldInt("X-Media-Requests", -1);
+                    }
+                } finally { connection.disconnect(); }
+            } catch (java.io.IOException ignored) { /* A missing receipt fails the trial. */ }
+            int total = requests;
+            main.post(() -> {
+                if (controller == null || controller.isReleased()) return;
+                if (total <= 0) { report("FAIL missing origin request count"); return; }
+                if (beforeReplay) {
+                    firstRequests = total;
+                    controller.setMediaItem(cached("A", false));
+                    controller.play();
+                    next(16, 0);
+                } else {
+                    if (total != firstRequests) { report("FAIL cache replay contacted origin"); return; }
+                    record("CACHE normal replay originDelta=0");
+                    controller.setItems(Arrays.asList(cached("A", true), new PlaybackItem("second", local(secondResource))));
+                    controller.play();
+                    next(15, 0);
+                }
+                sample();
+            });
+        }, "cache-origin-count").start();
     }
 
     private void sample() {
@@ -262,15 +303,22 @@ public abstract class SessionProbeActivity extends Activity {
                     }
                     controller.setSpeed(1.5f);
                     controller.play();
+                    lastRatePosition = pos;
                     next(13, pos);
                 }
                 break;
             case 13:
                 // Exclude decoder wake-up from the rate window. Measure media time against
                 // monotonic elapsed time so waiting longer at 1x can never pass.
+                // 17.0.0. This probe polls faster than the native engines publish
+                // position. Timestamp new samples at both ends of the rate window.
+                if (pos == lastRatePosition) break;
+                lastRatePosition = pos;
                 if (controller.isPlaying() && pos - anchor >= 250 && elapsed >= 300) next(4, pos);
                 break;
             case 4:
+                if (pos == lastRatePosition) break;
+                lastRatePosition = pos;
                 if (elapsed >= 1500 && controller.isPlaying() && pos - anchor >= 900) {
                     {
                         if (requireWarm && (!s.preloaded || s.preloadIndex != 1)) break;
@@ -292,9 +340,14 @@ public abstract class SessionProbeActivity extends Activity {
                 break;
             case 14:
                 if (s.ended) {
-                    controller.setItems(Arrays.asList(cached("A", true), new PlaybackItem("second", local(secondResource))));
-                    controller.play();
-                    next(15, pos);
+                    countRequests(true);
+                    return;
+                }
+                break;
+            case 16:
+                if (s.ready && controller.isPlaying() && pos > 700 && visibleFrame(view, s.selection)) {
+                    countRequests(false);
+                    return;
                 }
                 break;
             case 15:

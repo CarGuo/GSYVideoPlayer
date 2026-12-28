@@ -6,7 +6,7 @@ from pathlib import Path
 
 def signatures(baseline, candidate):
     verifier = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'verify-api.py'))
-    classes = verifier['load'](candidate.glob('com/shuyu/gsyvideoplayer*/17.0.0/*.aar'), True)
+    classes = verifier['load'](verifier['candidate_files'](candidate), True)
     with baseline.open(encoding='utf-8-sig') as stream:
         for row in csv.DictReader(stream):
             if row['kind'] != 'method':

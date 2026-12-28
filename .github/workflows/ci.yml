@@ -12,10 +12,6 @@ on:
       - '.github/**.json'
       - '.gitignore'
       - '.gitmodules'
-      - '**.md'
-      - '**/*.txt'
-      - '**/*.png'
-      - '**/*.jpg'
       - 'LICENSE'
       - 'NOTICE'
   pull_request:
@@ -25,10 +21,6 @@ on:
       - '.github/**.json'
       - '.gitignore'
       - '.gitmodules'
-      - '**.md'
-      - '**/*.txt'
-      - '**/*.png'
-      - '**/*.jpg'
       - 'LICENSE'
       - 'NOTICE'
 

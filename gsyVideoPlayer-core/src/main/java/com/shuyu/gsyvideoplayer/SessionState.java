@@ -41,9 +41,14 @@ public final class SessionState {
     public SessionState() { speed = 1f; }
 
     public PlaybackSnapshot sample(long position, long duration, boolean playing, float rate) {
-        speed = rate;
-        return new PlaybackSnapshot(this, SystemClock.elapsedRealtime(), position, duration, playing, -1);
+        return sample(position, duration, playing, rate, -1);
     }
+
+    public PlaybackSnapshot sample(long position, long duration, boolean playing, float rate, int buffered) {
+        speed = rate;
+        return new PlaybackSnapshot(this, SystemClock.elapsedRealtime(), position, duration, playing, buffered);
+    }
+    public void observedHardwareDecoder() { hardwareDecoderObserved = true; }
     public void onOutputAttached() { output++; }
     public void onChange() { eventSeq++; }
     public long id() { return id; }
@@ -101,9 +106,26 @@ public final class SessionState {
 
     /** A replay owns a fresh decoder attempt but remains the same item's next round. */
     public SessionState replay() {
-        SessionState next = new SessionState();
-        next.playRound = playRound + 1;
+        SessionState next = retry();
+        next.playRound++;
         return next;
+    }
+
+    /** 17.0.0. Retry the same round without resetting the attempt or event counter. */
+    public SessionState retry() {
+        SessionState next = new SessionState();
+        next.playRound = playRound;
+        next.attempt = attempt + 1;
+        next.eventSeq = eventSeq;
+        return next;
+    }
+
+    /** 17.0.0. Internal decoder replacement preserves the outstanding user intent. */
+    public void retryDecoder() {
+        attempt++;
+        prepared = buffering = false;
+        preparing = true;
+        updateWaitingTime();
     }
 
     public void fail() { fail(-1, 0); }

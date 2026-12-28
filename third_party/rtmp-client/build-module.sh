@@ -82,7 +82,7 @@ if grep -R -n -E '\bPAGE_SIZE\b|getpagesize\s*\(|sysconf\s*\([^)]*_SC_PAGESIZE|m
     exit 1
 fi
 
-ABIS=(arm64-v8a x86_64 armeabi-v7a x86)
+ABIS=(arm64-v8a x86_64 armeabi-v7a)
 for abi in "${ABIS[@]}"; do
     # 2026-08-19: Include the pinned NDK in the cache path so a prior build
     # tree can never silently retain a different compiler after a switch.
@@ -108,6 +108,7 @@ cp "$SOURCE_DIR/rtmp-client/src/main/java/io/antmedia/rtmp_client/RtmpClient.jav
 cp "$SOURCE_DIR/rtmp-client/src/main/java/io/antmedia/rtmp_client/RTMPMuxer.java" "$JAVA_OUTPUT_DIR/"
 cp "$SOURCE_DIR/LICENSE" "$LICENSE_OUTPUT_DIR/LICENSE-antmedia"
 
+rm -rf "$JNI_OUTPUT_DIR/x86"
 for abi in "${ABIS[@]}"; do
     mkdir -p "$JNI_OUTPUT_DIR/$abi"
     cp "$BUILD_DIR/native/$NDK_VERSION/$abi/librtmp-jni.so" "$JNI_OUTPUT_DIR/$abi/librtmp-jni.so"

@@ -18,6 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import com.shuyu.gsyvideoplayer.core.PlaybackController
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine
 import com.shuyu.gsyvideoplayer.core.PlaybackItem
@@ -38,7 +42,7 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [33])
 @LooperMode(LooperMode.Mode.PAUSED)
 class PlayerTest {
-    private class Engine : PlaybackEngine {
+    private open class Engine : PlaybackEngine {
         private lateinit var events: PlaybackEngine.Listener
         override fun setListener(listener: PlaybackEngine.Listener) { events = listener }
         override fun select(item: PlaybackItem, index: Int, playWhenReady: Boolean) = events.onReady(item)
@@ -117,6 +121,77 @@ class PlayerTest {
             scope.cancel()
             owner.close()
             activity.pause().stop().destroy()
+        }
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test fun rejectedProgressActionOnAPausedPlayerReturnsToTheActualPosition() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val view = ComposeView(activity.get())
+        activity.get().setContentView(view)
+        bindFrames(view)
+        val rejection = UnsupportedOperationException("seek rejected")
+        val owner = PlaybackController(object : Engine() {
+            override fun getCurrentPosition() = 2_000L
+            override fun seekTo(positionMs: Long) { throw rejection }
+        })
+        lateinit var root: ViewRootForTest
+        fun slider(node: SemanticsNode): SemanticsNode? =
+            if (SemanticsActions.SetProgress in node.config) node
+            else node.children.firstNotNullOfOrNull(::slider)
+        fun progress() = checkNotNull(slider(root.semanticsOwner.rootSemanticsNode))
+        try {
+            owner.pause()
+            owner.setMediaItem(PlaybackItem("item", "file:///paused.mp4"))
+            view.setContent {
+                root = LocalView.current as ViewRootForTest
+                Player(owner, Modifier.fillMaxSize())
+            }
+            settle()
+            for (value in listOf(.8f, .6f)) {
+                val action = checkNotNull(progress().config[SemanticsActions.SetProgress].action)
+                assertTrue(action(value))
+                settle()
+                assertSame(rejection, owner.state().seekError)
+                assertEquals(.2f, progress().config[SemanticsProperties.ProgressBarRangeInfo].current, .001f)
+            }
+        } finally {
+            view.disposeComposition()
+            scope.cancel()
+            owner.close()
+            activity.pause().stop().destroy()
+        }
+    }
+
+    @Test fun autoPauseResumeFalseKeepsForegroundWhileStartedUntilStopped() {
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        val view = ComposeView(activity.get())
+        activity.get().setContentView(view)
+        bindFrames(view)
+        val owner = PlaybackController(Engine())
+        try {
+            owner.setSurfaceRequired(false)
+            owner.setMediaItem(PlaybackItem("item", "file:///first.mp4"))
+            owner.play()
+            view.setContent {
+                Player(owner, Modifier.fillMaxSize(), autoPauseResume = false)
+            }
+            settle()
+            assertTrue(owner.state().foreground)
+            activity.pause()
+            settle()
+            assertTrue(owner.state().foreground)
+            activity.stop()
+            settle()
+            assertFalse(owner.state().foreground)
+            activity.start()
+            settle()
+            assertTrue(owner.state().foreground)
+        } finally {
+            view.disposeComposition()
+            scope.cancel()
+            owner.close()
+            activity.destroy()
         }
     }
 

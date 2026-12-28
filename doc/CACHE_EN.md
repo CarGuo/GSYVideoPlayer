@@ -48,4 +48,7 @@ Source and request header information contribute to cache identity. Recheck avai
 
 - Pair `Exo2PlayerManager` with `ExoPlayerCacheManager`. The preparation path checks completed items in `gsy-download-v2` before the streaming cache in `exo-v2`. Use the same account, headers and root directory for `CacheHelper` downloads and playback.
 - `ProxyCacheManager` handles progressive VOD. The shared adapter uses `gsy-proxy-v2`. Independent engines use `gsy-proxy-v3`. Keep temporary files with their `.download.etag` sidecars in their own directories.
-- Supply `overrideExtension` for extensionless manifests. Bypass the single-file proxy for live, HLS and DASH. Disconnect the origin, check picture and progress, then change accounts to verify isolation.
+- Use the same type for download, inspection and playback of extensionless Media3 manifests. Set `mimeType("application/x-mpegURL")` or `overrideExtension("m3u8")` for HLS. For DASH use `mimeType("application/dash+xml")` or `overrideExtension("mpd")`. An explicit extension takes precedence.
+- For concurrent downloads use `CacheHelper.download(context, dir, preview, userAgent, headers, id, uri)`. Each root and header set owns a queue. The parameterless `getDownloadManager()` and `pause()` target the last selected queue. Use `release(context, dir, headers)` to close one queue and `release()` to close all of them.
+- The built-in HTTP source verifies certificates. The deprecated `setSkipSSLChain(true)` logs a warning and `isSkipSSLChain()` returns `false`. Configure trusted certificates for a private CA in the app network security configuration or per request.
+- Bypass the single-file proxy for live, HLS and DASH. Disconnect the origin, check picture and progress, then change accounts to verify isolation.

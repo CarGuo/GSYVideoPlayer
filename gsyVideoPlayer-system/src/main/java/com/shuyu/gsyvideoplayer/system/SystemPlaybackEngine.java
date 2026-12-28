@@ -9,6 +9,7 @@ import android.os.Build;
 import android.view.Surface;
 
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.core.engine.DecoderFailure;
 import com.shuyu.gsyvideoplayer.core.engine.NativePlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.engine.PlaybackSourceResolver;
 import com.shuyu.gsyvideoplayer.proxy.ProxyPlaybackSourceResolver;
@@ -66,7 +67,7 @@ public final class SystemPlaybackEngine extends NativePlaybackEngine {
             });
             player.setOnErrorListener((p, what, extra) -> {
                 // 17.0.0. A rejected operation is not a terminal decoder error.
-                IOException failure = new IOException("MediaPlayer error " + what + " (" + extra + ")");
+                IOException failure = new DecoderFailure("MediaPlayer", what, extra, null);
                 if (what == 38 || what == -38) events.seekRejected(failure);
                 else events.error(failure);
                 return true;
@@ -75,6 +76,10 @@ public final class SystemPlaybackEngine extends NativePlaybackEngine {
             player.setLooping(item.looping);
             if (events.active()) player.prepareAsync();
         }
+
+        // 17.0.0. Prepare without a borrowed window so destruction cannot
+        // require an undefined setSurface call in the Preparing state.
+        @Override public boolean bindBeforePrepare() { return false; }
 
         @Override public boolean anchorVideoHandoff() {
             return Build.VERSION.SDK_INT >= 26 && player.getVideoWidth() > 0;

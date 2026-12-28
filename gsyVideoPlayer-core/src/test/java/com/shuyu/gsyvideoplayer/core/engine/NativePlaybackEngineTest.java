@@ -6,6 +6,7 @@ import android.os.Looper;
 import android.view.Surface;
 
 import com.shuyu.gsyvideoplayer.core.PlaybackEngine;
+import com.shuyu.gsyvideoplayer.core.PlaybackController;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
 import com.shuyu.gsyvideoplayer.core.TrackSelection;
 
@@ -18,6 +19,7 @@ import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -25,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 import static org.junit.Assert.*;
@@ -43,7 +46,7 @@ public class NativePlaybackEngineTest {
         volatile int starts, pauses, selected, attachments;
         volatile float left, right, speed;
         volatile Surface surface;
-        volatile boolean released;
+        volatile boolean released, anchorHandoff;
         final List<Long> seeks = new CopyOnWriteArrayList<>();
         @Override public void prepare(Context app, PlaybackItem item, PlaybackSourceResolver.Source source,
                                       NativePlaybackEngine.Events out) {
@@ -51,6 +54,7 @@ public class NativePlaybackEngineTest {
             this.out = out;
         }
         @Override public void surface(Surface value) { attachments++; surface = value; }
+        @Override public boolean anchorVideoHandoff() { return anchorHandoff; }
         @Override public void start() { starts++; }
         @Override public void pause() { pauses++; }
         @Override public void speed(float value) { speed = value; }
@@ -133,6 +137,211 @@ public class NativePlaybackEngineTest {
             engine.release();
             output.release();
             texture.release();
+        }
+    }
+
+    @Test public void borrowedOutputIsUnboundBeforeDestructionEvenDuringPrepare() throws Exception {
+        SurfaceTexture texture = new SurfaceTexture(0);
+        Surface output = new Surface(texture);
+        create((app, request) -> lease());
+        try (PlaybackController controller = new PlaybackController(engine)) {
+            controller.setSurface(output);
+            controller.setMediaItem(item);
+            await(() -> !decoders.isEmpty() && decoders.get(0).out != null);
+            Decoder driver = decoders.get(0);
+            assertSame(output, driver.surface);
+            controller.detachSurface(output);
+            assertNull(driver.surface);
+            assertTrue(output.isValid());
+            driver.out.ready();
+            await(() -> controller.state().ready);
+            controller.setSurface(output);
+            await(() -> driver.surface == output);
+            Surface replacement = new Surface(texture);
+            try {
+                controller.setSurface(replacement);
+                controller.detachSurface(output);
+                assertSame(replacement, driver.surface);
+                assertTrue(output.isValid());
+                controller.setSurface(output);
+                controller.detachSurface(replacement);
+                assertSame(output, driver.surface);
+            } finally { replacement.release(); }
+            controller.setSurface(null);
+            assertNull(driver.surface);
+            assertFalse(driver.released);
+        } finally {
+            output.release();
+            texture.release();
+        }
+    }
+
+    @Test public void controllerTimeoutCanRecoverLateOrRetryWithoutAcceptingOldCallbacks() throws Exception {
+        create((app, request) -> lease());
+        try (PlaybackController controller = new PlaybackController(engine)) {
+            controller.setPrepareTimeoutMs(3000);
+            controller.pause();
+            controller.setMediaItem(item);
+            await(() -> !decoders.isEmpty() && decoders.get(0).out != null);
+            Decoder first = decoders.get(0);
+            first.out.ready();
+            await(() -> controller.state().ready);
+            controller.seekTo(550);
+            await(() -> first.seeks.size() == 1);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+            assertTrue(controller.state().seekError instanceof java.util.concurrent.TimeoutException);
+            assertTrue(controller.state().seekable);
+            first.out.seekComplete();
+            await(() -> controller.state().seekError == null);
+            assertEquals(1, controller.getPlaybackSnapshot().attemptId);
+            controller.seekTo(1100);
+            await(() -> first.seeks.size() == 2);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+            assertFalse(controller.state().seeking);
+            controller.seekTo(2200);
+            await(() -> decoders.size() == 2 && decoders.get(1).out != null);
+            Decoder next = decoders.get(1);
+            next.out.ready();
+            await(() -> next.seeks.size() == 1 && controller.state().ready);
+            assertEquals(Long.valueOf(2200), next.seeks.get(0));
+            assertEquals(2, controller.getPlaybackSnapshot().attemptId);
+            first.out.seekComplete();
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(controller.state().seeking);
+            next.out.seekComplete();
+            await(() -> !controller.state().seeking);
+            assertNull(controller.state().seekError);
+            assertFalse(controller.state().requested);
+            assertEquals(0, next.starts);
+        }
+    }
+
+    // 17.0.0. A decoder deadline and its main-thread state update run on different
+    // loopers. The barrier ensures both have run without relying on a listener.
+    private void drainDecoder() throws Exception {
+        CountDownLatch drained = new CountDownLatch(1);
+        assertTrue(engine.onCurrentDriver(driver -> drained.countDown()));
+        assertTrue(drained.await(5, TimeUnit.SECONDS));
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void expireNativeSeek() throws Exception {
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PlaybackEngine.DEFAULT_SEEK_TIMEOUT_MS));
+        drainDecoder();
+    }
+
+    @Test public void standaloneTimeoutWithoutListenerRetiresAnUnresponsiveDecoder() throws Exception {
+        create((app, request) -> lease());
+        engine.setListener(null);
+        Decoder first = select();
+        first.out.ready();
+        await(() -> first.starts == 1);
+        engine.seekTo(300);
+        await(() -> first.seeks.size() == 1);
+        expireNativeSeek();
+        engine.seekTo(600);
+        await(() -> decoders.size() == 2 && decoders.get(1).out != null);
+        Decoder replacement = decoders.get(1);
+        assertTrue(first.released);
+        replacement.out.ready();
+        await(() -> replacement.seeks.size() == 1);
+        assertEquals(Collections.singletonList(600L), replacement.seeks);
+        assertTrue(callbacks.isEmpty());
+    }
+
+    @Test public void lateCompletionAfterRemovingListenerReusesTheRecoveredDecoder() throws Exception {
+        Decoder d = select();
+        d.out.ready();
+        await(() -> d.starts == 1);
+        engine.seekTo(300);
+        await(() -> d.seeks.size() == 1);
+        expireNativeSeek();
+        assertTrue(callbacks.contains("rejected"));
+        engine.setListener(null);
+        d.out.seekComplete();
+        drainDecoder();
+        engine.seekTo(600);
+        await(() -> d.seeks.size() == 2);
+        assertEquals(Long.valueOf(600), d.seeks.get(1));
+        assertEquals(1, decoders.size());
+        assertFalse(callbacks.contains("seek"));
+    }
+
+    @Test public void lateInternalHandoffRejectionClearsRecoveryWithoutAUserEvent() throws Exception {
+        SurfaceTexture texture = new SurfaceTexture(0);
+        Surface first = new Surface(texture), next = new Surface(texture);
+        try {
+            create((app, request) -> lease());
+            engine.setSurface(first);
+            Decoder d = select();
+            d.anchorHandoff = true;
+            d.out.ready();
+            await(() -> d.starts == 1);
+            engine.setSurface(next);
+            await(() -> d.seeks.size() == 1);
+            assertEquals(Long.valueOf(42), d.seeks.get(0));
+            expireNativeSeek();
+            d.out.seekRejected(new IllegalStateException("late handoff rejection"));
+            drainDecoder();
+            assertFalse(callbacks.contains("rejected"));
+            assertFalse(callbacks.contains("seek"));
+            engine.seekTo(800);
+            await(() -> d.seeks.size() == 2);
+            assertEquals(Long.valueOf(800), d.seeks.get(1));
+            assertEquals(1, decoders.size());
+        } finally {
+            engine.release();
+            first.release();
+            next.release();
+            texture.release();
+        }
+    }
+
+    @Test public void closingControllerDetachesBorrowedOutputBeforeReturning() throws Exception {
+        create((app, request) -> lease());
+        SurfaceTexture texture = new SurfaceTexture(0);
+        Surface surface = new Surface(texture);
+        PlaybackController controller = new PlaybackController(engine);
+        AtomicReference<Surface> observed = new AtomicReference<>(surface);
+        try {
+            controller.setSurface(surface);
+            controller.setMediaItem(item);
+            await(() -> !decoders.isEmpty() && decoders.get(0).out != null);
+            Decoder d = decoders.get(0);
+            d.out.ready();
+            await(() -> controller.state().ready && d.surface == surface);
+            controller.onRelease(() -> {
+                controller.detachSurface(surface);
+                assertFalse("Decoder must detach before closing", d.released);
+                observed.set(d.surface);
+            });
+            controller.close();
+            assertNull(observed.get());
+        } finally {
+            controller.close();
+            surface.release();
+            texture.release();
+        }
+    }
+
+    @Test public void longerControllerDeadlineIsNotCutShortByTheStandaloneTimer() throws Exception {
+        create((app, request) -> lease());
+        try (PlaybackController controller = new PlaybackController(engine)) {
+            controller.setPrepareTimeoutMs(30_000);
+            controller.setMediaItem(item);
+            await(() -> !decoders.isEmpty() && decoders.get(0).out != null);
+            Decoder first = decoders.get(0);
+            first.out.ready();
+            await(() -> controller.state().ready);
+            controller.seekTo(900);
+            await(() -> first.seeks.size() == 1);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(16));
+            assertTrue(controller.state().seeking);
+            assertNull(controller.state().seekError);
+            first.out.seekComplete();
+            await(() -> !controller.state().seeking);
+            assertNull(controller.state().seekError);
+            assertTrue(controller.state().seekable);
         }
     }
 

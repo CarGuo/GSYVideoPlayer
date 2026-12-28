@@ -23,6 +23,7 @@ public final class AudioFocusBinding implements Closeable {
     private PlaybackController.Subscription binding, updates;
     private AudioManager.OnAudioFocusChangeListener active;
     private AudioFocusRequest request;
+    private Runnable onPermanentLoss;
     private boolean closed, pauseWhenDucked = true, duckRequested;
 
     public AudioFocusBinding(Context context, PlaybackController controller) {
@@ -43,6 +44,13 @@ public final class AudioFocusBinding implements Closeable {
         if (closed || pauseWhenDucked == pause) return;
         pauseWhenDucked = pause;
         if (duckRequested) applyFocus(false);
+    }
+
+    /** 17.0.0. The owner may release its decoder on permanent loss. Without an
+     * override the session pauses. Transient losses never invoke this callback. */
+    public void setOnPermanentLoss(Runnable action) {
+        if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("Main thread required");
+        if (!closed) onPermanentLoss = action;
     }
 
     private void applyFocus(boolean granted) {
@@ -75,7 +83,8 @@ public final class AudioFocusBinding implements Closeable {
                     if (this != active || closed || controller.isReleased()) return;
                     duckRequested = change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK;
                     if (change == AudioManager.AUDIOFOCUS_LOSS) {
-                        controller.pause();
+                        if (onPermanentLoss != null) onPermanentLoss.run();
+                        else controller.pause();
                     } else {
                         // 17.0.0. Android defines four positive grants, including transient ones.
                         applyFocus(change == AudioManager.AUDIOFOCUS_GAIN
@@ -129,6 +138,7 @@ public final class AudioFocusBinding implements Closeable {
 
     private void dispose() {
         closed = true;
+        onPermanentLoss = null;
         if (updates != null) updates.close();
         abandon();
         if (!controller.isReleased()) controller.setAudioFocus(true);

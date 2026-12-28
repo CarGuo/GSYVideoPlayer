@@ -26,7 +26,6 @@
     <item name="media_video" type="id" />
     <item name="media_decoder" type="id" />
     <item name="media_decoder_status" type="id" />
-    <string name="media_title">Media and playback</string>
     <string name="media_source">Sources and live streams</string>
     <string name="media_cache">Downloads and offline playback</string>
     <string name="media_subtitles">SRT and WebVTT captions</string>
@@ -40,7 +39,6 @@
     <string name="media_live">Live stream</string>
     <string name="media_live_help">Live mode skips disk cache and position restoration. RTMP uses live mode.</string>
     <string name="media_preserve">Keep position when switching videos</string>
-    <string name="media_unsupported">This source and engine cannot be used together.</string>
     <string name="media_failed">Cannot play this source.</string>
     <string name="media_play">Stream online</string>
     <string name="media_offline">Play offline</string>

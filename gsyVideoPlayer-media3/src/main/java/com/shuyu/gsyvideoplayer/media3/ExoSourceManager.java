@@ -94,14 +94,6 @@ public class ExoSourceManager {
     private static volatile File defaultDownloadRoot;
     private static final Pattern LEGACY_UID = Pattern.compile("[0-9a-f]{1,16}\\.uid");
     private static final Pattern LEGACY_SPAN = Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+\\.v3\\.exo");
-    /**
-     * 忽律Https证书校验
-     *
-     * @deprecated 如果需要忽略证书，请直接使用 Media3SourceInterceptor 的 getHttpDataSourceFactory
-     */
-    @Deprecated
-    private static boolean sSkipSSLChain = false;
-
     private static int sHttpReadTimeout = -1;
 
     private static int sHttpConnectTimeout = -1;
@@ -671,27 +663,21 @@ public class ExoSourceManager {
         return isCached;
     }
 
-    /**
-     * 忽律Https证书校验
-     *
-     * @deprecated 如果需要忽略证书，请直接使用 Media3SourceInterceptor 的 getHttpDataSourceFactory
-     */
+    /** @deprecated TLS verification is always enabled by the built-in HTTP source. */
     @Deprecated
     public static boolean isSkipSSLChain() {
-        return sSkipSSLChain;
+        return false;
     }
 
     /**
-     * 设置https忽略证书
-     *
-     * @param skipSSLChain true时是hulve
-     * @deprecated 如果需要忽略证书，请直接使用 Media3SourceInterceptor 的 getHttpDataSourceFactory
+     * @deprecated 17.0.0. Certificate verification cannot be disabled globally.
+     * Configure trusted certificates on a request-specific Media3SourceInterceptor.
      */
     @Deprecated
     public static void setSkipSSLChain(boolean skipSSLChain) {
-        sSkipSSLChain = skipSSLChain;
+        if (skipSSLChain) android.util.Log.w("GSYVideoPlayer",
+            "setSkipSSLChain(true) is unsupported. TLS certificate verification remains enabled.");
     }
-
 
     public static int getHttpReadTimeout() {
         return sHttpReadTimeout;
@@ -1012,7 +998,7 @@ public class ExoSourceManager {
                 headers, forPlayback);
         }
 
-        private PreparedCache(Context context, File dir, String url, int type, Map<String, String> headers,
+        PreparedCache(Context context, File dir, String url, int type, Map<String, String> headers,
                               boolean forPlayback) {
             headers = CacheHelper.snapshotHeaders(headers);
             source = url;

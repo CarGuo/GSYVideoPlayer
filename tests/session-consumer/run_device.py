@@ -6,6 +6,7 @@ import contextlib
 import csv
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -68,6 +69,8 @@ def read_results(dump, run, backend, scenario):
     if scenario not in ("cancel", "offline", "live", "rtmp", "rtsp", "rtsp_udp") and not any(
             row.startswith("RATE ") for row in rows):
         return "FAIL", "missing measured 1.5x playback rate"
+    if scenario == "cache" and "CACHE normal replay originDelta=0" not in rows:
+        return "FAIL", "ordinary cache replay with zero HTTP requests was not confirmed"
     if scenario == "cache" and "CACHE offline replay" not in rows:
         return "FAIL", "cache was not replayed offline"
     if scenario == "tracks" and "CHANGED audio" not in rows:
@@ -85,8 +88,8 @@ def run_device(serial, index, backend, scenarios, ports, apk):
         return call.stdout
 
     def test(name):
-        # Unique per playback, even when a new run begins during the same second.
-        run = time.time_ns() // 1_000_000 % 2147483647
+        # Independent trials, even when two devices start in the same millisecond.
+        run = secrets.randbelow(2_147_483_646) + 1
         adb("shell", "am", "force-stop", PACKAGE)
         started = adb("shell", "am", "start", "-W", "-n", ACTIVITY, "--es", "scenario",
                       name, "--ei", "run", str(run))

@@ -11,6 +11,7 @@ import com.shuyu.gsyvideoplayer.cache.ICacheManager;
 import com.shuyu.gsyvideoplayer.cache.CachePreparation;
 import com.shuyu.gsyvideoplayer.utils.GSYVideoType;
 import com.shuyu.gsyvideoplayer.core.PlaybackItem;
+import com.shuyu.gsyvideoplayer.core.VideoDecoderInfo;
 import com.shuyu.gsyvideoplayer.core.engine.NativePlaybackEngine;
 import com.shuyu.gsyvideoplayer.core.engine.PlaybackSourceResolver;
 import com.shuyu.gsyvideoplayer.model.GSYModel;
@@ -125,7 +126,9 @@ public final class ManagerPlaybackEngine implements com.shuyu.gsyvideoplayer.cor
         transport = new Transport(context, player, cache, source, options, onInit, onCache, info, owner, providers);
     }
 
-    private static final class Transport extends NativePlaybackEngine {
+    private static final class Transport extends NativePlaybackEngine implements VideoDecoderInfo {
+        @Override public String getVideoDecoderName() { return selectedVideoDecoder(); }
+
         private final Providers providers;
         private Request first, pending;
         private PlaybackItem initialItem;
@@ -248,7 +251,10 @@ public final class ManagerPlaybackEngine implements com.shuyu.gsyvideoplayer.cor
                         ((CachePreparation) cache).prepareCache(app, model);
                     }
                     if (closed.get()) throw new InterruptedIOException("Cancelled cache preparation");
-                    Source source = new Source(item.url, item.headers, this::close);
+                    // 17.0.0. The lease, not a different manager's active URL,
+                    // establishes the cache identity for this selection.
+                    Source source = new Source(item.url, item.headers, this::close,
+                        model.isCache() && cache != null && cache.hadCached());
                     transferred = true;
                     return source;
                 } finally {
@@ -283,6 +289,9 @@ public final class ManagerPlaybackEngine implements com.shuyu.gsyvideoplayer.cor
             private IMediaPlayer raw;
             private volatile boolean playing;
             private Surface target;
+            // 17.0.0. SystemMediaPlayer defers output changes during prepare.
+            // Give it the most recent live window once it can bind synchronously.
+            @Override public boolean bindBeforePrepare() { return !(player instanceof SystemPlayerManager); }
             @Override public void prepare(Context app, PlaybackItem item, PlaybackSourceResolver.Source source,
                                           Events events) throws IOException {
                 Message message = Message.obtain();
@@ -306,6 +315,10 @@ public final class ManagerPlaybackEngine implements com.shuyu.gsyvideoplayer.cor
                 SpeedMode initialMode = speedMode;
                 if (initialMode != null) model.setSoundTouch(initialMode.soundTouch);
                 player.initVideoPlayer(app, message, options, cache);
+                // Some providers report a hit only after doCacheLogic attaches
+                // the prepared lease to this player.
+                if (!source.cacheHit && model.isCache() && cache != null && cache.hadCached())
+                    events.cacheHit(true);
                 raw = player.getMediaPlayer();
                 if (raw == null) throw new IOException("Missing player instance");
                 if (player instanceof PlaybackStartGuard) {
@@ -388,6 +401,8 @@ public final class ManagerPlaybackEngine implements com.shuyu.gsyvideoplayer.cor
                     retry.setMediaCodecOptions(model.isMediaCodecEnabled(), model.isSmartMediaCodecEnabled());
                     retry.setMediaCodecDisabled(true);
                     retry.setSoundTouch(model.getSoundTouch());
+                    notifyDecoderRetry(item);
+                    if (!events.active() || active != this) return;
                     softwareRetry = retry;
                     try {
                         choose(item, selectedIndex, requested, events.standby() && !requested);
@@ -430,11 +445,26 @@ public final class ManagerPlaybackEngine implements com.shuyu.gsyvideoplayer.cor
             @Override public long position() { return player.getCurrentPosition(); }
             @Override public long duration() { return player.getDuration(); }
             @Override public boolean playing() { return player.isActuallyPlaying(); }
+            private int decoderType = Integer.MIN_VALUE;
             @Override public void sampleMetrics(Events events, long duration) {
                 // Platform and IJK callbacks are authoritative when polling returns -1.
                 progress(events, false, player.getBufferedPercentage(), null, null, false);
                 events.transferRate(player.getNetSpeed());
                 events.aspectRatio(player.getVideoSarNum(), player.getVideoSarDen());
+                // 17.0.0. Read actual decoder selection on its owner thread.
+                // An IJK software fallback can occur after preparation.
+                if (player instanceof VideoDecoderInfo) {
+                    events.videoDecoder(((VideoDecoderInfo) player).getVideoDecoderName());
+                } else if (raw instanceof IjkMediaPlayer) {
+                    IjkMediaPlayer ijk = (IjkMediaPlayer) raw;
+                    int type = ijk.getVideoDecoder();
+                    if (type == decoderType) return;
+                    MediaInfo info = ijk.getMediaInfo();
+                    String module = info == null || info.mVideoDecoder == null ? "" : info.mVideoDecoder.trim();
+                    String impl = info == null || info.mVideoDecoderImpl == null ? "" : info.mVideoDecoderImpl.trim();
+                    events.videoDecoder(module.isEmpty() || impl.isEmpty() ? module : module + "/" + impl);
+                    decoderType = type;
+                }
             }
             @Override public void tracks(TrackList result) {
                 if (!(raw instanceof tv.danmaku.ijk.media.player.IjkMediaPlayer)) return;

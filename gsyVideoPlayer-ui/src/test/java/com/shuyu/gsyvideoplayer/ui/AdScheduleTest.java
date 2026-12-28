@@ -132,6 +132,39 @@ public class AdScheduleTest implements AdSchedule.Listener {
         assertEquals(0, schedule.getContentPositionMs());
     }
 
+    @Test public void seekAcrossSeveralMidrollsPlaysOnlyTheLatestAndResumesOnce() {
+        schedule.close();
+        PlaybackItem later = new PlaybackItem("later", "file:///later.mp4");
+        schedule = new AdSchedule(session, content, Arrays.asList(
+                new AdSchedule.Ad(first, 2_000, 0, -1),
+                new AdSchedule.Ad(middle, 5_000, 0, 0),
+                new AdSchedule.Ad(later, 9_000, 0, -1)), this);
+        schedule.start();
+        session.seekTo(8_700);
+        tick();
+        assertSame(middle, engine.current);
+        assertEquals(1, schedule.getNextAdIndex());
+        assertTrue(schedule.skip());
+        tick();
+        assertSame(content, engine.current);
+        assertEquals(8_700, engine.position);
+        assertEquals(3, engine.selections);
+        engine.position = 9_200;
+        tick();
+        assertSame(later, engine.current);
+    }
+
+    @Test public void immediateSeekAfterRetrySupersedesSavedContentPosition() {
+        schedule.start(5_900, 1, -1);
+        engine.listener.onError(content, new IllegalStateException("network"), false);
+        session.play();
+        session.seekTo(1_300);
+        tick();
+        assertEquals(1_300, engine.position);
+        assertEquals(1_300, schedule.getContentPositionMs());
+        assertEquals(2, engine.selections);
+    }
+
     @Test public void changingContentAfterAnErrorDoesNotRestoreTheOldSelection() {
         schedule.start(1900, 1, -1);
         engine.listener.onError(content, new IllegalStateException("network"), false);

@@ -1,11 +1,14 @@
 package com.shuyu.gsyvideoplayer;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.ColorDrawable;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
@@ -15,9 +18,11 @@ import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.TextView;
 
+import com.shuyu.gsyvideoplayer.listener.GSYVideoShotListener;
 import com.shuyu.gsyvideoplayer.listener.GSYVideoShotSaveListener;
 import com.shuyu.gsyvideoplayer.subtitle.GSYSubtitleSource;
 import com.shuyu.gsyvideoplayer.subtitle.GSYSubtitleStyle;
@@ -52,6 +57,21 @@ public class LegacyControlsTest extends LegacyUiFixture {
         Controls(Context context) { super(context,(AttributeSet)null); }
         boolean volumeShowing() { return mVolumeDialog != null && mVolumeDialog.isShowing(); }
         void publishProgress() { setProgressAndTime(25,95,7500,30000,true); }
+        void verifyWindowDialogs(View root) {
+            showProgressDialog(1f, "00:05", 5000, "00:20", 20000);
+            showVolumeDialog(10f, 23);
+            showBrightnessDialog(.4f);
+            int[] location = new int[2];
+            root.getLocationOnScreen(location);
+            for (Dialog dialog : new Dialog[]{mProgressDialog, mVolumeDialog, mBrightnessDialog}) {
+                WindowManager.LayoutParams p = dialog.getWindow().getAttributes();
+                assertEquals(root.getWidth(), p.width);
+                assertEquals(root.getHeight(), p.height);
+                assertEquals(location[0], p.x);
+                assertEquals(location[1], p.y);
+            }
+        }
+        void hideControls() { hideAllWidget(); }
         void verifyDialogs() {
             showProgressDialog(1f,"00:05",5000,"00:20",20000);
             assertTrue(mProgressDialog.isShowing());
@@ -120,6 +140,76 @@ public class LegacyControlsTest extends LegacyUiFixture {
         host.verifyDialogs();
         assertEquals(.01f,activity.getWindow().getAttributes().screenBrightness,0f);
         host.release();
+    }
+
+    @Test public void fullscreenGesturesAndStyledProgressBelongToTheActiveWindow() {
+        Controls host = attachControls();
+        try {
+            host.setEngineFactory(context -> newDecoder());
+            host.layout(100, 220, 360, 430);
+            View inlineBar = host.findViewById(R.id.bottom_progressbar);
+            host.setBottomProgressBarDrawable(new ColorDrawable(Color.RED));
+            View styledBar = host.getPlayerView().findViewById(R.id.bottom_progressbar);
+            host.hideControls();
+            assertEquals(View.VISIBLE, styledBar.getVisibility());
+            assertEquals(View.GONE, inlineBar.getVisibility());
+            host.startWindowFullscreen(activity, false, false);
+            ViewGroup window = activity.findViewById(GSYVideoManager.FULLSCREEN_ID);
+            window.layout(10, 30, 810, 630);
+            host.verifyWindowDialogs(window);
+            host.hideControls();
+            assertEquals(View.VISIBLE, styledBar.getVisibility());
+            assertEquals(1, visibleBottomBars(window));
+            assertTrue(host.backFromWindowFull());
+            assertFalse(host.volumeShowing());
+            host.setBottomProgressBarDrawable(null);
+            host.hideControls();
+            assertEquals(View.VISIBLE, inlineBar.getVisibility());
+            assertEquals(1, visibleBottomBars(host));
+        } finally { host.release(); }
+    }
+
+    private int visibleBottomBars(View root) {
+        int count = root.getId() == R.id.bottom_progressbar && root.getVisibility() == View.VISIBLE ? 1 : 0;
+        if (root instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) root;
+            for (int i = 0; i < parent.getChildCount(); i++) count += visibleBottomBars(parent.getChildAt(i));
+        }
+        return count;
+    }
+
+    @Test public void fullCaptureDrawsControlsBesideTheVideoLayer() {
+        StandardGSYVideoPlayer host = new StandardGSYVideoPlayer(activity) {
+            @Override public void taskShotPic(GSYVideoShotListener listener, boolean high) {
+                listener.getBitmap(Bitmap.createBitmap(20, 20, Bitmap.Config.ARGB_8888));
+            }
+        };
+        row.addView(host);
+        try {
+            host.setEngineFactory(context -> newDecoder());
+            host.setUp(FIRST, false, "clip");
+            host.startPlayLogic();
+            decoders.get(0).prepared();
+            host.startWindowFullscreen(activity, false, false);
+            View window = activity.findViewById(GSYVideoManager.FULLSCREEN_ID);
+            window.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY));
+            window.layout(0, 0, 800, 600);
+            List<Integer> drawn = new ArrayList<>();
+            for (int id : new int[]{R.id.layout_top, R.id.layout_bottom}) {
+                window.findViewById(id).setBackground(new ColorDrawable(Color.GREEN) {
+                    @Override public void draw(Canvas canvas) { drawn.add(id); }
+                });
+            }
+            List<Bitmap> frames = new ArrayList<>();
+            host.taskShotPicWithView(frames::add);
+            assertEquals(1, frames.size());
+            assertNotNull(frames.get(0));
+            assertEquals(800, frames.get(0).getWidth());
+            assertTrue(drawn.contains(R.id.layout_top));
+            assertTrue(drawn.contains(R.id.layout_bottom));
+            frames.get(0).recycle();
+        } finally { host.release(); }
     }
 
     @Test public void toggleOnlyChangesChromeAndLoopClearsPosition() {

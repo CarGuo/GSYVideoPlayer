@@ -36,7 +36,6 @@
     <string name="feed_loaded">第 %1$d 条已就绪</string>
     <string name="feed_loading">正在预加载第 %1$d 条</string>
     <string name="feed_idle">未预加载</string>
-    <string name="feed_focus">未获音频焦点</string>
     <string name="feed_fit">显示完整画面</string>
     <string name="feed_fill">铺满屏幕</string>
     <string name="feed_auto">播放结束后自动切换</string>
