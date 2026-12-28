@@ -114,6 +114,10 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         Attempt a = current;
         return a != null ? a.buffered : -1;
     }
+    @Override public final float getAppliedPlaybackSpeed() {
+        Attempt a = current;
+        return a == null ? Float.NaN : a.appliedSpeed;
+    }
     @Override public final long getNetSpeed() {
         Attempt a = current;
         return a != null && SystemClock.elapsedRealtime() - a.transferMs < 2000 ? a.bytesPerSecond : 0L;
@@ -172,6 +176,7 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         void audioReady();
         void buffering(boolean value);
         void buffered(int percent);
+        default void appliedSpeed(float value) {}
         void transferRate(long bytesPerSecond);
         void aspectRatio(int num, int den);
         void videoSize(int width, int height);
@@ -521,11 +526,15 @@ public abstract class NativePlaybackEngine implements PlaybackEngine, TrackSelec
         volatile boolean requested, playing;
         volatile boolean seekable = true, speedSupported = true;
         volatile long position, duration;
+        volatile float appliedSpeed = Float.NaN;
         volatile int buffered = -1, sarNum = 1, sarDen = 1;
         volatile long bytesPerSecond, transferMs;
         volatile boolean cacheHit;
         volatile String videoDecoder = "";
 
+        @Override public void appliedSpeed(float value) {
+            appliedSpeed = value > 0 && !Float.isInfinite(value) ? value : Float.NaN;
+        }
         @Override public void videoDecoder(String name) { videoDecoder = name == null ? "" : name; }
         @Override public void cacheHit(boolean value) { cacheHit = value; }
         volatile TrackList trackList;

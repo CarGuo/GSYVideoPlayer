@@ -10,6 +10,12 @@ public interface PlaybackMetrics {
     long getNetSpeed();
     int getVideoSarNum();
     int getVideoSarDen();
+    /**
+     * 17.0.0. Last playback rate reported by the output for this selection, or NaN
+     * when unavailable. Queued audio can still be playing at the previous rate
+     * after the controller has accepted a new speed.
+     */
+    default float getAppliedPlaybackSpeed() { return Float.NaN; }
     /** True only for an established local cache hit, not merely a cache-enabled item. */
     boolean isCacheFile();
 }

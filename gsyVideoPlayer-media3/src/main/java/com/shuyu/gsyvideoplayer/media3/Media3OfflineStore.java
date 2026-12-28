@@ -53,8 +53,11 @@ public final class Media3OfflineStore implements OfflineMediaStore {
 
     @Override public boolean supports(PlaybackItem item) {
         if (item.live || !ExoSourceManager.supportsHttpCache(item.url, item.overrideExtension)) return false;
-        DownloadRequest request = request(item);
-        return ExoSourceManager.typeOf(item) == Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType);
+        return ExoSourceManager.typeOf(item) == contentType(request(item));
+    }
+
+    private static int contentType(DownloadRequest request) {
+        return Util.inferContentTypeForUriAndMimeType(request.uri, request.mimeType);
     }
 
     // 17.0.0. Persist the effective type, including extension overrides on
@@ -79,6 +82,18 @@ public final class Media3OfflineStore implements OfflineMediaStore {
     // in neither the ID nor the progress callback. Headers have their own index.
     private static String id(PlaybackItem item) {
         return "vod-" + UUID.nameUUIDFromBytes(item.url.getBytes(StandardCharsets.UTF_8));
+    }
+
+    // 17.0.0. The persisted ID identifies a URL, not its manifest type. Check
+    // both before mutating the index or removing an existing download's segments.
+    @Nullable private static Download matchingDownload(DefaultDownloadIndex index, DownloadRequest request)
+            throws IOException {
+        Download record = index.getDownload(request.id);
+        if (record != null && (!record.request.uri.equals(request.uri)
+                || contentType(record.request) != contentType(request))) {
+            throw new IOException("Request conflict");
+        }
+        return record;
     }
 
     @Override public Status inspect(Context app, PlaybackItem item) throws IOException, InterruptedException {
@@ -108,11 +123,8 @@ public final class Media3OfflineStore implements OfflineMediaStore {
             try {
                 DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(app), indexName);
                 DownloadRequest request = request(item);
+                Download existing = matchingDownload(index, request);
                 CacheDataSource.Factory local = Media3DataSourceRouter.readOnly(holder.cache);
-                Download existing = index.getDownload(request.id);
-                if (existing != null && (!existing.request.uri.equals(request.uri)
-                    || Util.inferContentTypeForUriAndMimeType(existing.request.uri, existing.request.mimeType)
-                       != ExoSourceManager.typeOf(item))) throw new IOException("Request conflict");
                 if (existing != null && existing.state == Download.STATE_COMPLETED && CacheHelper.offlineReady(local, request)) {
                     progress.update(existing.getBytesDownloaded(), existing.contentLength);
                     return;
@@ -156,9 +168,8 @@ public final class Media3OfflineStore implements OfflineMediaStore {
             if (holder != null) {
                 try {
                     DefaultDownloadIndex index = new DefaultDownloadIndex(ExoSourceManager.database(app), indexName);
-                    Download record = index.getDownload(id(item));
+                    Download record = matchingDownload(index, request(item));
                     if (record != null) {
-                        if (!record.request.uri.equals(Uri.parse(item.url))) throw new IOException("Request conflict");
                         new DefaultDownloaderFactory(Media3DataSourceRouter.readOnly(holder.cache))
                             .createDownloader(record.request).remove();
                         index.removeDownload(record.request.id);

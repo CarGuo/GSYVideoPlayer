@@ -48,6 +48,7 @@ public class IjkPlaybackEngineTest {
         volatile android.view.Surface output;
         volatile String caFile, url;
         volatile float speed, outputFps;
+        volatile float appliedSpeed;
         @Implementation protected float getVideoOutputFramesPerSecond() { return outputFps; }
         @Implementation protected static void loadLibrariesOnce(IjkLibLoader loader) {}
         @Implementation protected void native_setup(Object weak) {
@@ -89,6 +90,7 @@ public class IjkPlaybackEngineTest {
         @Implementation protected void _pause() { playing = false; }
         @Implementation protected void _release() { released = true; }
         @Implementation protected void setSpeed(float value) { speed = value; }
+        @Implementation protected float getSpeed(float ignored) { return appliedSpeed; }
         @Implementation protected boolean isPlaying() { return playing; }
         @Implementation protected long getDuration() { return 5000; }
 
@@ -339,6 +341,36 @@ public class IjkPlaybackEngineTest {
             output.release();
             texture.release();
         }
+    }
+
+    @Test public void outputRateFollowsPlayedAudioAndDoesNotLeakIntoNextSelection() throws Exception {
+        IjkPlaybackEngine engine = new IjkPlaybackEngine(RuntimeEnvironment.getApplication());
+        try {
+            Native.active = null;
+            engine.select(new PlaybackItem("first", "file:///first.mp4"), 0, false);
+            await(() -> Native.active != null);
+            Native player = Native.active;
+            assertTrue(Float.isNaN(engine.getAppliedPlaybackSpeed()));
+            player.appliedSpeed = 1f;
+            player.prepared();
+            engine.setPlayWhenReady(true);
+            await(() -> engine.isPlaying() && engine.getAppliedPlaybackSpeed() == 1f);
+            engine.setSpeed(2f);
+            await(() -> player.speed == 2f);
+            assertEquals(1f, engine.getAppliedPlaybackSpeed(), 0f);
+            player.appliedSpeed = 2f;
+            // Advance Robolectric's clock past the decoder's 200 ms metrics tick.
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS);
+            await(() -> engine.getAppliedPlaybackSpeed() == 2f);
+            engine.setSpeed(1f);
+            await(() -> player.speed == 1f);
+            assertEquals(2f, engine.getAppliedPlaybackSpeed(), 0f);
+            player.appliedSpeed = 1f;
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS);
+            await(() -> engine.getAppliedPlaybackSpeed() == 1f);
+            engine.select(new PlaybackItem("next", "file:///next.mp4"), 1, false);
+            assertTrue(Float.isNaN(engine.getAppliedPlaybackSpeed()));
+        } finally { engine.release(); }
     }
 
     @Test public void firstStartIsExplicitAndSpeedSurvivesDecoderReplacement() throws Exception {

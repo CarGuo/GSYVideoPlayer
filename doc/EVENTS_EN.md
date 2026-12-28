@@ -28,4 +28,6 @@ events.close();
 
 Query `session.capability(PlaybackMetrics.class)` for optional buffer, transfer rate, pixel aspect ratio and local cache data. Handle a missing capability. A buffer value of `-1` means unknown and a speed of `0` means no recent measurement. `isCacheFile()` requires a confirmed local hit.
 
+`PlaybackController.State.speed` is the requested speed. On IJK, `PlaybackMetrics.getAppliedPlaybackSpeed()` reports the latest rate sampled on the decoder thread. With SoundTouch, queued audio can still be playing at the previous rate. The result is `Float.NaN` before the first valid sample, after a selection change until the new sample arrives, or when the engine does not provide this metric.
+
 The standard widget feeds `setVideoAllCallBack`, `setGSYStateUiListener` and `setGSYVideoProgressListener` from the same session. Use session state for first-frame and timeout metrics.

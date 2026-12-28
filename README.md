@@ -8,12 +8,6 @@
 >
 > Installation and quick start examples use the stable release. The feature table, [architecture](#player-architecture) and [demos](#player-gallery) describe the source on `master`.
 
-## * HarmonyOS version [openharmony-tpc/GSYVideoPlayer](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/GSYVideoPlayer)
-
-> ## If cloning is too slow or images are not visible, you can try to synchronize from the following addresses
-> - **GitCode** https://gitcode.com/ZuoYueLiang/GSYVideoPlayer
-> - **Gitee**：https://gitee.com/CarGuo/GSYVideoPlayer
-
  Type          | Function
 -------------|-------------------------------------------------------------------------------------------------------------------------------------------------
  **Cache** | **Progressive HTTP(S) streams can use [AndroidVideoCache](https://github.com/danikula/AndroidVideoCache). Media3 uses SimpleCache. See [streaming cache, preloading and offline downloads](doc/CACHE_EN.md).**
@@ -49,59 +43,44 @@
 [![GitHub forks](https://img.shields.io/github/forks/CarGuo/GSYVideoPlayer.svg)](https://github.com/CarGuo/GSYVideoPlayer/network)
 [![GitHub issues](https://img.shields.io/github/issues/CarGuo/GSYVideoPlayer.svg)](https://github.com/CarGuo/GSYVideoPlayer/issues)
 [![GitHub License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/CarGuo/GSYVideoPlayer/blob/master/LICENSE)
-
-[![Star](https://gitcode.com/ZuoYueLiang/GSYVideoPlayer/star/badge.svg)](https://gitcode.com/ZuoYueLiang/GSYVideoPlayer/overview)
 ![AndroidX Media](https://img.shields.io/github/v/release/androidx/media?label=media)
 
-| Official Account | Juejin                                                          | Zhihu                                        | CSDN                                    | Jianshu
-|---------|-------------------------------------------------------------|-------------------------------------------|-----------------------------------------|----------------------------------------------|
-| GSYTech | [Click me](https://juejin.im/user/582aca2ba22b9d006b59ae68/posts) | [Click me](https://www.zhihu.com/people/carguo) | [Click me](https://blog.csdn.net/ZuoYueLiang) | [Click me](https://www.jianshu.com/u/6e613846e1ea)
+[Juejin](https://juejin.im/user/582aca2ba22b9d006b59ae68/posts) · [Zhihu](https://www.zhihu.com/people/carguo) · [CSDN](https://blog.csdn.net/ZuoYueLiang) · [Jianshu](https://www.jianshu.com/u/6e613846e1ea)
 
-![GSYTech](https://img.cdn.guoshuyu.cn/WeChat-Code)
-
-### [--------------Demo APK Download Address---------------](https://github.com/CarGuo/GSYVideoPlayer/releases)
+[Download the demo APK](https://github.com/CarGuo/GSYVideoPlayer/releases)
 
 <a id="dependencies"></a>
 
 ## I. Using Dependencies
 
-| Channel | Aggregate dependency |
-| --- | --- |
-| [Maven Central](#maven-central) | `io.github.carguo:gsyvideoplayer:16.0.0` |
-| [GitHub Packages](#github-packages) | `com.shuyu:gsyvideoplayer:16.0.0` |
-| [JitPack](#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0` |
+**Maven Central** is the simplest way to get started. Keep `google()` and `mavenCentral()` in `settings.gradle`. Add this to your app’s `build.gradle`.
 
-Keep your existing repository and coordinates. Pick A, B or C, then add D for Compose. [Play a video](#first-video) · [All dependencies](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES_EN.md)
+```groovy
+dependencies {
+    implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
+}
+```
 
-Use Maven Central for releases from 11.0.0 onwards. GitHub Packages started at 9.1.0. Some early releases require JitPack. Keep all GSY player artifacts on one version from a single repository.
+The aggregate includes the Java widgets, Exo2 and IJK libraries for three ABIs (`ex_so`). The core requires API 23. Compose, AliPlayer and DLNA/UPnP casting (API 26) are optional.
 
-#### [--- Version Update Instructions --- ](doc/UPDATE_VERSION_EN.md).
+[Play a video](#first-video) · [All modules](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES_EN.md) · [Changelog](doc/UPDATE_VERSION_EN.md) · [Playback features](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/RECENT_FEATURES_EN.md)
 
-#### [--- Recent Playback Features --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/RECENT_FEATURES_EN.md).
+### Repository and module options
 
-**v16.0.0** introduces playback sessions, request-scoped caches, Compose output handoff and bundled R8 rules. Review the [IJK callback, headers and Google Cast migration guide](doc/UPDATE_VERSION_EN.md#v16) and [native manifest](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/IJK_FFMPEG6_NATIVE.md) before upgrading.
+Existing apps can keep their current coordinates. Use one channel and one version for all GSY modules. Expand a section below for the Gradle configuration.
 
-### ABI and dependency selection in v16.0.0
-
-The `gsyvideoplayer` aggregate already includes Java, Exo2 and `ex_so`. For modular IJK setup, choose `ex_so` or the required standalone ABI modules; do not include two native sets for the same ABI.
-
-| Native artifact | ABI | Native libraries in this release |
+| Repository | Aggregate dependency | Availability |
 | --- | --- | --- |
-| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
-| `gsyvideoplayer-arm64` | `arm64-v8a` | Identical to the matching `ex_so` tuple |
-| `gsyvideoplayer-armv7a` | `armeabi-v7a` | Identical to the matching `ex_so` tuple |
-| `gsyvideoplayer-x64` | `x86_64` | Identical to the matching `ex_so` tuple |
-| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | Legacy `armeabi` / `x86` | Legacy libraries built with an earlier version of FFmpeg |
-
-Migrated standalone modules and `ex_so` share codec/protocol configuration. Choose by ABI and package size. Add `compose`, `cast` and `aliplay` only as needed; `cast` requires API 26, while the core requires API 23. See [DECODERS_EN.md](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DECODERS_EN.md) and [BUILD_SO_EN.md](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/BUILD_SO_EN.md).
+| [Maven Central](#maven-central) | `io.github.carguo:gsyvideoplayer:16.0.0` | 11.0.0+ |
+| [GitHub Packages](#github-packages) | `com.shuyu:gsyvideoplayer:16.0.0` | 9.1.0+ |
+| [JitPack](#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0` | Check the tag |
 
 <a id="maven-central"></a>
 
-### 1. Maven Central · 16.0.0 (recommended)
+<details>
+<summary><strong>Maven Central · Repositories, optional modules and Compose</strong></summary>
 
 Keep `google()` and `mavenCentral()` in the host `settings.gradle`. Add the vendor repository below if you use AliPlayer.
-
-#### Configure repositories in settings.gradle
 
 ```groovy
 dependencyResolutionManagement {
@@ -114,76 +93,60 @@ dependencyResolutionManagement {
 }
 ```
 
-**Choose A, B or C in the app module’s `dependencies` block. Uncomment only the optional modules you need.**
+In `app/build.gradle`, use either the aggregate or one modular setup. Uncomment only the integrations you need. The default player does not include Jetty.
 
-#### A. Aggregate dependency
+**Optional modules for the aggregate above**
 
 ```groovy
-// Aggregate artifact
-
-implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
-
-// Optional AliPlayer integration
 // implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-// Optional DLNA/UPnP casting (optional, minSdk 26)
 // implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
 ```
 
-#### B. Java widgets with selected ABIs
+**Java widgets with selected ABIs**
 
 ```groovy
 implementation 'io.github.carguo:gsyvideoplayer-java:16.0.0'
 
-// Optional ExoPlayer integration
-// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
-
-//Optional direct RTMP module; exo2 already exposes it transitively
-// implementation 'io.github.carguo:gsyvideoplayer-rtmp:16.0.0'
-
-//Optional DLNA/UPnP cast implementation (minSdk 26); the default player does not include Jetty
-// implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
-
-// Optional AliPlayer integration
-// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-//Select required ABIs; do not also add ex_so
+// Keep only the ABIs you need. Do not add ex_so.
 implementation 'io.github.carguo:gsyvideoplayer-arm64:16.0.0'
 implementation 'io.github.carguo:gsyvideoplayer-armv7a:16.0.0'
 implementation 'io.github.carguo:gsyvideoplayer-x64:16.0.0'
+
+// Optional modules
+// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
+
+// Exo2 already includes RTMP.
+// implementation 'io.github.carguo:gsyvideoplayer-rtmp:16.0.0'
 ```
 
-#### C. Modular setup with all three migrated ABIs
-
-`ex_so` bundles all three migrated ABIs with the same codec configuration as the standalone modules in B. Select B when only a subset of ABIs is needed.
+**Java widgets with all three ABIs**
 
 ```groovy
 implementation 'io.github.carguo:gsyvideoplayer-java:16.0.0'
-
-// Optional ExoPlayer integration
-// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
-
-// Optional AliPlayer integration
-// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-//IJK native libraries for the three migrated ABIs
 implementation 'io.github.carguo:gsyvideoplayer-ex_so:16.0.0'
 
+// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
 ```
 
-#### D. Jetpack Compose Support (Optional)
-
-Add the Compose widgets to A, B or C. Enable Compose and configure the Compose BOM in your app to use `GSYVideoPlayerView` or `rememberGSYPlayerController`.
+**Add Jetpack Compose**
 
 ```groovy
 implementation 'io.github.carguo:gsyvideoplayer-compose:16.0.0'
 ```
 
+For `GSYVideoPlayerView` or `rememberGSYPlayerController`, enable Compose and configure the Compose BOM in the host app.
+
 See the [Compose guide (Chinese)](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md) and [test scenarios](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT_EN.md).
+
+</details>
 
 <a id="github-packages"></a>
 
-### 2. GitHub Packages (optional)
+<details>
+<summary><strong>GitHub Packages · Authentication and dependencies</strong></summary>
 
 Keep the credentials you used for 15 or 16. For a new setup, open [Tokens (classic) on GitHub](https://github.com/settings/tokens), select **Generate new token (classic)**, enter a description, set an expiration date and select `read:packages`. Downloading packages requires no write permission. See [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [Gradle registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-gradle-registry).
 
@@ -208,73 +171,66 @@ maven {
 }
 ```
 
-#### A. Aggregate dependency
+For AliPlayer, also add `maven { url "https://maven.aliyun.com/repository/public" }` to the `repositories` block in `settings.gradle`.
+
+In `app/build.gradle`, use either the aggregate or one modular setup. Uncomment only the integrations you need. The default player does not include Jetty.
+
+**Aggregate dependency**
 
 ```groovy
-// Aggregate artifact
 implementation 'com.shuyu:gsyvideoplayer:16.0.0'
 
-// Optional AliPlayer integration
 // implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-// Optional DLNA/UPnP casting (optional, minSdk 26)
 // implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
 ```
 
-#### B. Java widgets with selected ABIs
+**Java widgets with selected ABIs**
 
 ```groovy
 implementation 'com.shuyu:gsyvideoplayer-java:16.0.0'
 
-// Optional ExoPlayer integration
-// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
-
-//Optional direct RTMP module; exo2 already exposes it transitively
-// implementation 'com.shuyu:gsyvideoplayer-rtmp:16.0.0'
-
-//Optional DLNA/UPnP cast implementation (minSdk 26); the default player does not include Jetty
-// implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
-
-// Optional AliPlayer integration
-// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-//Select required ABIs; do not also add ex_so
-implementation 'com.shuyu:gsyvideoplayer-armv7a:16.0.0'
+// Keep only the ABIs you need. Do not add ex_so.
 implementation 'com.shuyu:gsyvideoplayer-arm64:16.0.0'
+implementation 'com.shuyu:gsyvideoplayer-armv7a:16.0.0'
 implementation 'com.shuyu:gsyvideoplayer-x64:16.0.0'
+
+// Optional modules
+// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
+// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
+// implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
+
+// Exo2 already includes RTMP.
+// implementation 'com.shuyu:gsyvideoplayer-rtmp:16.0.0'
 ```
 
-#### C. Modular setup with all three migrated ABIs
-
-`ex_so` bundles all three migrated ABIs with the same codec configuration as the standalone modules in B. Select B when only a subset of ABIs is needed.
+**Java widgets with all three ABIs**
 
 ```groovy
 implementation 'com.shuyu:gsyvideoplayer-java:16.0.0'
-
-// Optional ExoPlayer integration
-// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
-
-// Optional AliPlayer integration
-// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-//IJK native libraries for the three migrated ABIs
 implementation 'com.shuyu:gsyvideoplayer-ex_so:16.0.0'
 
+// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
+// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
 ```
 
-#### D. Jetpack Compose Support (Optional)
+**Add Jetpack Compose**
 
 ```groovy
 implementation 'com.shuyu:gsyvideoplayer-compose:16.0.0'
 ```
 
+For `GSYVideoPlayerView` or `rememberGSYPlayerController`, enable Compose and configure the Compose BOM in the host app.
+
+See the [Compose guide (Chinese)](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md) and [test scenarios](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT_EN.md).
+
+</details>
+
 <a id="jitpack"></a>
 
-### 3. JitPack (optional, by tag)
+<details>
+<summary><strong>JitPack · Tags and dependencies</strong></summary>
 
-Check whether the tagged build is available before switching. See [#4144](https://github.com/CarGuo/GSYVideoPlayer/issues/4144):
-
-#### Configure repositories in settings.gradle
+Check whether the tagged build is available before switching. See [#4144](https://github.com/CarGuo/GSYVideoPlayer/issues/4144).
 
 ```groovy
 dependencyResolutionManagement {
@@ -288,71 +244,77 @@ dependencyResolutionManagement {
 }
 ```
 
-**Choose A, B or C in the app module’s `dependencies` block. Uncomment only the optional modules you need.**
+In `app/build.gradle`, use either the aggregate or one modular setup. Uncomment only the integrations you need. The default player does not include Jetty.
 
-#### A. Aggregate dependency
+**Aggregate dependency**
 
 ```groovy
-// Aggregate artifact
-
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0'
 
-// Optional AliPlayer integration
 // implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-// Optional DLNA/UPnP casting (optional, minSdk 26)
 // implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
 ```
 
-#### B. Java widgets with selected ABIs
+**Java widgets with selected ABIs**
 
 ```groovy
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v16.0.0'
 
-// Optional ExoPlayer integration
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
-
-//Optional DLNA/UPnP cast implementation (minSdk 26)
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
-
-// Optional AliPlayer integration
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-//Select required ABIs; do not also add ex_so
+// Keep only the ABIs you need. Do not add ex_so.
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v16.0.0'
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v16.0.0'
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v16.0.0'
+
+// Optional modules
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
 ```
 
-#### C. Modular setup with all three migrated ABIs
-
-`ex_so` bundles all three migrated ABIs with the same codec configuration as the standalone modules in B. Select B when only a subset of ABIs is needed.
+**Java widgets with all three ABIs**
 
 ```groovy
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v16.0.0'
-
-// Optional ExoPlayer integration
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
-
-// Optional AliPlayer integration
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-//IJK native libraries for the three migrated ABIs
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v16.0.0'
 
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
 ```
 
-#### D. Jetpack Compose Support (Optional)
+**Add Jetpack Compose**
 
 ```groovy
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-compose:v16.0.0'
 ```
 
+For `GSYVideoPlayerView` or `rememberGSYPlayerController`, enable Compose and configure the Compose BOM in the host app.
+
+See the [Compose guide (Chinese)](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md) and [test scenarios](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT_EN.md).
+
+</details>
+
+<details>
+<summary><strong>IJK native libraries and supported ABIs</strong></summary>
+
+For modular IJK installs, choose `ex_so` for all three ABIs or select individual ABI modules to reduce app size. Include each ABI only once.
+
+| Native artifact | ABI | Native libraries in this release |
+| --- | --- | --- |
+| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
+| `gsyvideoplayer-arm64` | `arm64-v8a` | Identical to the matching `ex_so` tuple |
+| `gsyvideoplayer-armv7a` | `armeabi-v7a` | Identical to the matching `ex_so` tuple |
+| `gsyvideoplayer-x64` | `x86_64` | Identical to the matching `ex_so` tuple |
+| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | Legacy `armeabi` / `x86` | Legacy libraries built with an earlier version of FFmpeg |
+
+The three current standalone modules use the same codecs and protocols as `ex_so`. See [Codecs](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DECODERS_EN.md) · [Building the native libraries](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/BUILD_SO_EN.md).
+
+</details>
+
 <a id="first-video"></a>
 
-### 4. Play a video
+### Play a video
 
-Use the aggregate from option A. Add the standard player to your Activity layout.
+After adding the aggregate, place the standard player in your Activity layout.
 
 ```xml
 <com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer
@@ -371,7 +333,8 @@ player.startPlayLogic();
 
 See [SimplePlayer.java](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/simple/SimplePlayer.java) for pause, resume, fullscreen and cleanup in a single-player Activity.
 
-### 5. Global defaults for existing widgets
+<details>
+<summary><strong>Global settings for existing View and Compose players</strong></summary>
 
 These global settings apply to the standard View and Compose widgets. Media3 requires the aggregate or `gsyvideoplayer-exo2`.
 
@@ -432,23 +395,11 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 
 ```
 
-### [--- More dependency methods, please click - ](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES_EN.md)
+</details>
 
-## II. Other Recommendations
+## II. GitHub clients
 
-###     * My technical community: [Juejin](https://juejin.cn/user/817692379985752/posts)
-
-###     * QQ group, welcome if interested (usually a lot of chitchat and complaints, because the number of people is saturated, it's just daily nonsense, no one solves problems): ~~
-
-174815284~~ , New group: 992451658 .
-
-###     * [Flutter Github Client](https://github.com/CarGuo/gsy_github_app_flutter) , [Compose Github Client](https://github.com/CarGuo/GSYGithubAppCompose) , [React Native Github Client](https://github.com/CarGuo/GSYGithubAPP) , [Weex Github Client](https://github.com/CarGuo/GSYGithubAPPWeex) , [Native Kotlin Github Client](https://github.com/CarGuo/GSYGithubAPPKotlin)
-
-###     * [RxFFmpeg Android audio and video editing tool](https://github.com/microshow/RxFFmpeg)
-
-###     * [oarplayer Rtmp player, based on MediaCodec and srs-librtmp, does not rely on ffmpeg](https://github.com/qingkouwei/oarplayer)
-
-###     * HarmonyOS version [openharmony-tpc/GSYVideoPlayer](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/GSYVideoPlayer)
+[Flutter](https://github.com/CarGuo/gsy_github_app_flutter) · [Compose](https://github.com/CarGuo/GSYGithubAppCompose) · [React Native](https://github.com/CarGuo/GSYGithubAPP) · [Weex](https://github.com/CarGuo/GSYGithubAPPWeex) · [Native Kotlin](https://github.com/CarGuo/GSYGithubAPPKotlin)
 
 ## III. Documentation Wiki
 
@@ -766,7 +717,8 @@ For the 16 implementation, see `setPreviewVttUrl(String)` in [PreViewGSYVideoPla
 
 <a id="original-demos"></a>
 
-### Classic widget gallery
+<details>
+<summary><strong>Classic widget gallery</strong></summary>
 
 These earlier transitions, rotations and effects are useful references for custom widget layouts.
 
@@ -778,11 +730,15 @@ These earlier transitions, rotations and effects are useful references for custo
 | --- | --- | --- | --- |
 | <a href="./img/readme/original-55.webp"><img src="./img/readme/original-55.webp" alt="Comments" width="194"></a> | <a href="./img/readme/original-09.webp"><img src="./img/readme/original-09.webp" alt="GL filters" width="194"></a> | <a href="./img/readme/original-99.webp"><img src="./img/readme/original-99.webp" alt="Blurred fill" width="194"></a> | <a href="./img/readme/original-07.webp"><img src="./img/readme/original-07.webp" alt="Seek preview" width="194"></a> |
 
+</details>
+
 <a id="versions"></a>
 
 ## V. Recent Versions
 
 ### v16.0.0 (2026-12-27)
+
+**v16.0.0** introduces playback sessions, request-scoped caches, Compose output handoff and bundled R8 rules. Review the [IJK callback, headers and Google Cast migration guide](doc/UPDATE_VERSION_EN.md#v16) and [native manifest](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/IJK_FFMPEG6_NATIVE.md) before upgrading.
 
 - Compose applies `setSeekOnStart` once per request. Explicit Builder options override the corresponding controller settings while unspecified options keep their values.
 - AliPlayer now reports `getNetSpeed()` in bytes per second (B/s). IJK can read `content://` pipes with a declared length without seeking.
@@ -819,8 +775,6 @@ Problem description:
 [Full mode, reflection and JNI](doc/R8_ANALYZER_REPORT.md) · [Architecture](doc/ARCHITECTURE_EN.md)
 
 ## Warm Reminder
-
-#### [If cloning is too slow, you can try downloading from Gitee](https://gitee.com/CarGuo/GSYVideoPlayer)
 
 ```
 Regarding customization and problems, please refer to the FAQ, demo, and issues first.

@@ -44,11 +44,16 @@ Depend on `gsyVideoPlayer-proxy_cache` or `gsyVideoPlayer-media3` and create the
 
 Source and request header information contribute to cache identity. Recheck availability when the account, headers, directory or resource version changes. Never share data across accounts using a business ID alone. Data can be evicted. `READY` identifies local data availability. Decoder and DRM checks remain separate. Stop playback and cancel outstanding downloads before calling `remove` on a worker. Avoid deleting active cache directories.
 
+### Extensionless Media3 manifests
+
+Use the same media type for download, inspection, offline playback and removal. Set `mimeType("application/x-mpegURL")` or `overrideExtension("m3u8")` for HLS. For DASH use `mimeType("application/dash+xml")` or `overrideExtension("mpd")`. An explicit extension takes precedence.
+
+Within a directory and request header set, each URL identifies one download record. If an HLS download exists, inspecting a DASH request for the same URL returns `MISSING`. Downloading or removing that DASH request throws `IOException` and leaves the HLS record and segments intact. The same rule applies in reverse. To remove the saved item, reuse the original request in `store.remove(context, source)`.
+
 ## Existing widget integration
 
 - Pair `Exo2PlayerManager` with `ExoPlayerCacheManager`. The preparation path checks completed items in `gsy-download-v2` before the streaming cache in `exo-v2`. Use the same account, headers and root directory for `CacheHelper` downloads and playback.
 - `ProxyCacheManager` handles progressive VOD. The shared adapter uses `gsy-proxy-v2`. Independent engines use `gsy-proxy-v3`. Keep temporary files with their `.download.etag` sidecars in their own directories.
-- Use the same type for download, inspection and playback of extensionless Media3 manifests. Set `mimeType("application/x-mpegURL")` or `overrideExtension("m3u8")` for HLS. For DASH use `mimeType("application/dash+xml")` or `overrideExtension("mpd")`. An explicit extension takes precedence.
 - For concurrent downloads use `CacheHelper.download(context, dir, preview, userAgent, headers, id, uri)`. Each root and header set owns a queue. The parameterless `getDownloadManager()` and `pause()` target the last selected queue. Use `release(context, dir, headers)` to close one queue and `release()` to close all of them.
 - The built-in HTTP source verifies certificates. The deprecated `setSkipSSLChain(true)` logs a warning and `isSkipSSLChain()` returns `false`. Configure trusted certificates for a private CA in the app network security configuration or per request.
 - Bypass the single-file proxy for live, HLS and DASH. Disconnect the origin, check picture and progress, then change accounts to verify isolation.

@@ -8,12 +8,6 @@
 >
 > 安装和接入示例使用正式版。下方的功能表、[架构图](#player-architecture)和 [Demo](#player-gallery) 对应 `master` 源码。
 
-## * 鸿蒙版本[openharmony-tpc/GSYVideoPlayer](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/GSYVideoPlayer)
-
-> ## 如果克隆太慢或者图片看不到，可尝试从以下地址同步
-> - **GitCode** https://gitcode.com/ZuoYueLiang/GSYVideoPlayer
-> - **码云**：https://gitee.com/CarGuo/GSYVideoPlayer
-
  类型          | 功能
 -------------|-------------------------------------------------------------------------------------------------------------------------------------------------
  **缓存** | **HTTP(S) 渐进式点播可用 [AndroidVideoCache](https://github.com/danikula/AndroidVideoCache) 代理，Media3 使用 SimpleCache。分开管理[播放缓存、相邻预加载和离线下载](doc/CACHE.md)。**
@@ -49,59 +43,44 @@
 [![GitHub forks](https://img.shields.io/github/forks/CarGuo/GSYVideoPlayer.svg)](https://github.com/CarGuo/GSYVideoPlayer/network)
 [![GitHub issues](https://img.shields.io/github/issues/CarGuo/GSYVideoPlayer.svg)](https://github.com/CarGuo/GSYVideoPlayer/issues)
 [![GitHub License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/CarGuo/GSYVideoPlayer/blob/master/LICENSE)
-
-[![Star](https://gitcode.com/ZuoYueLiang/GSYVideoPlayer/star/badge.svg)](https://gitcode.com/ZuoYueLiang/GSYVideoPlayer/overview)
 ![AndroidX Media](https://img.shields.io/github/v/release/androidx/media?label=media)
 
-| 公众号     | 掘金                                                          | 知乎                                        | CSDN                                    | 简书
-|---------|-------------------------------------------------------------|-------------------------------------------|-----------------------------------------|----------------------------------------------|
-| GSYTech | [点我](https://juejin.im/user/582aca2ba22b9d006b59ae68/posts) | [点我](https://www.zhihu.com/people/carguo) | [点我](https://blog.csdn.net/ZuoYueLiang) | [点我](https://www.jianshu.com/u/6e613846e1ea)
+[掘金](https://juejin.im/user/582aca2ba22b9d006b59ae68/posts) · [知乎](https://www.zhihu.com/people/carguo) · [CSDN](https://blog.csdn.net/ZuoYueLiang) · [简书](https://www.jianshu.com/u/6e613846e1ea)
 
-![GSYTech](https://img.cdn.guoshuyu.cn/WeChat-Code)
-
-### [--------------Demo APK 下载地址---------------](https://github.com/CarGuo/GSYVideoPlayer/releases)
+[下载 Demo APK](https://github.com/CarGuo/GSYVideoPlayer/releases)
 
 <a id="dependencies"></a>
 
 ## 一、使用依赖
 
-| 接入方式 | 整包依赖 |
-| --- | --- |
-| [Maven Central](#maven-central) | `io.github.carguo:gsyvideoplayer:16.0.0` |
-| [GitHub Packages](#github-packages) | `com.shuyu:gsyvideoplayer:16.0.0` |
-| [JitPack](#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0` |
+推荐从 **Maven Central** 接入。在 `settings.gradle` 中保留 `google()` 和 `mavenCentral()`，在应用模块的 `build.gradle` 中添加以下依赖。
 
-沿用原来的仓库和依赖路径，按需选择 A、B、C 中的一组。使用 Compose 时再加 D。[播放第一条视频](#first-video) · [全部依赖](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES.md)
+```groovy
+dependencies {
+    implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
+}
+```
 
-优先使用 Maven Central（11.0.0 起）。GitHub Packages 从 9.1.0 起提供，部分早期版本仍需 JitPack。每个应用只选一个来源，所有 GSY 播放器模块保持同一版本。
+整包包含 Java 控件、Exo2 和 IJK 的三种 ABI 原生库（`ex_so`）。核心最低支持 API 23。Compose、阿里云播放器和 DLNA/UPnP 投屏（API 26 起）可按需添加。
 
-#### [--- 版本更新说明 --- ](doc/UPDATE_VERSION.md)。
+[播放第一条视频](#first-video) · [全部依赖](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES.md) · [版本更新说明](doc/UPDATE_VERSION.md) · [近期播放能力](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/RECENT_FEATURES.md)
 
-#### [--- 近期播放能力说明 --- ](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/RECENT_FEATURES.md)。
+### 仓库与模块选择
 
-**v16.0.0** 引入播放会话、请求级缓存隔离和 Compose 输出移交，AAR 内置 R8 规则。升级前请核对 [IJK 初始化回调、请求头和 Google Cast 的迁移方式](doc/UPDATE_VERSION.md#v16)及[原生库清单](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/IJK_FFMPEG6_NATIVE.md)。
+已有项目可沿用原来的依赖路径。所有 GSY 模块使用同一来源、同一版本。展开下方对应仓库可查看完整配置。
 
-### v16.0.0 的 ABI 与依赖选择
-
-`gsyvideoplayer` 整包已包含 Java、Exo2 和 `ex_so`。分模块接入 IJK 时，选择 `ex_so` 或所需的独立 ABI 模块；同一 ABI 不要同时引入两套 so。
-
-| 原生模块 | ABI | 本版原生库 |
+| 仓库 | 整包依赖 | 适用版本 |
 | --- | --- | --- |
-| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
-| `gsyvideoplayer-arm64` | `arm64-v8a` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-armv7a` | `armeabi-v7a` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-x64` | `x86_64` | 与 `ex_so` 对应 ABI 相同 |
-| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | 旧 `armeabi` / `x86` | 仅供旧架构使用，未升级到 FFmpeg 6 |
-
-新版独立 ABI 模块与 `ex_so` 的格式和协议配置一致。`compose`、`cast`、`aliplay` 仍按需添加；`cast` 要求 API 26，其余核心最低 API 23。编解码配置与构建见 [DECODERS.md](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DECODERS.md) 和 [BUILD_SO.md](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/BUILD_SO.md)。
+| [Maven Central](#maven-central) | `io.github.carguo:gsyvideoplayer:16.0.0` | 11.0.0+ |
+| [GitHub Packages](#github-packages) | `com.shuyu:gsyvideoplayer:16.0.0` | 9.1.0+ |
+| [JitPack](#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0` | 按标签确认 |
 
 <a id="maven-central"></a>
 
-### 1、Maven Central 引用（16.0.0，推荐）
+<details>
+<summary><strong>Maven Central · 仓库配置、按需接入与 Compose</strong></summary>
 
 在宿主 `settings.gradle` 的仓库列表中保留 `google()` 和 `mavenCentral()`。如需阿里云播放器，再加下方厂商仓库。
-
-#### 在 settings.gradle 中配置仓库
 
 ```groovy
 dependencyResolutionManagement {
@@ -114,76 +93,60 @@ dependencyResolutionManagement {
 }
 ```
 
-**在应用模块的 `build.gradle` 的 `dependencies` 中，从 A、B、C 选一组。注释中的可选模块按需启用。**
+在 `app/build.gradle` 中选用整包或一种分模块方案。可选模块按需取消注释。默认播放器不包含 Jetty。
 
-#### A、直接引入
+**整包可选模块**
 
 ```groovy
-// 整包引入
-
-implementation 'io.github.carguo:gsyvideoplayer:16.0.0'
-
-// 可选 AliPlayer 模式
 // implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-// DLNA/UPnP 投屏（可选，minSdk 26）
 // implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
 ```
 
-#### B、添加 Java 和需要的 SO
+**分模块接入，按需选择 ABI**
 
 ```groovy
 implementation 'io.github.carguo:gsyvideoplayer-java:16.0.0'
 
-// 可选 ExoPlayer 模式
-// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
-
-//可选直接依赖；exo2 已经通过 api 传递 RTMP 模块
-// implementation 'io.github.carguo:gsyvideoplayer-rtmp:16.0.0'
-
-//可选 DLNA/UPnP 投屏实现（minSdk 26）；默认播放器不包含 Jetty
-// implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
-
-// 可选 AliPlayer 模式
-// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-//选择需要的 ABI；不要再同时添加 ex_so
+// 只保留需要的 ABI，不要再添加 ex_so。
 implementation 'io.github.carguo:gsyvideoplayer-arm64:16.0.0'
 implementation 'io.github.carguo:gsyvideoplayer-armv7a:16.0.0'
 implementation 'io.github.carguo:gsyvideoplayer-x64:16.0.0'
+
+// 可选模块
+// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-cast:16.0.0'
+
+// Exo2 已传递依赖 RTMP，无需重复添加。
+// implementation 'io.github.carguo:gsyvideoplayer-rtmp:16.0.0'
 ```
 
-#### C、分模块引入三 ABI 原生库
-
-`ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
+**分模块接入，一次引入三种 ABI**
 
 ```groovy
 implementation 'io.github.carguo:gsyvideoplayer-java:16.0.0'
-
-// 可选 ExoPlayer 模式
-// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
-
-// 可选 AliPlayer 模式
-// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
-
-//三 ABI 的 IJK 原生库
 implementation 'io.github.carguo:gsyvideoplayer-ex_so:16.0.0'
 
+// implementation 'io.github.carguo:gsyvideoplayer-exo2:16.0.0'
+// implementation 'io.github.carguo:gsyvideoplayer-aliplay:16.0.0'
 ```
 
-#### D、Jetpack Compose 支持（可选）
-
-在 A、B 或 C 的基础上添加 Compose 控件。宿主需启用 Compose 并配置 Compose BOM。可使用 `GSYVideoPlayerView` 或 `rememberGSYPlayerController`。
+**追加 Jetpack Compose**
 
 ```groovy
 implementation 'io.github.carguo:gsyvideoplayer-compose:16.0.0'
 ```
 
+使用 `GSYVideoPlayerView` 或 `rememberGSYPlayerController` 时，在宿主应用启用 Compose 并配置 Compose BOM。
+
 参见 [Compose 使用说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md)和[测试场景](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT.md)。
+
+</details>
 
 <a id="github-packages"></a>
 
-### 2、GitHub Packages（可选）
+<details>
+<summary><strong>GitHub Packages · 仓库认证与依赖</strong></summary>
 
 已有 15 或 16 的凭据配置可继续使用。首次配置时，在 [GitHub 的 Tokens (classic) 页面](https://github.com/settings/tokens) 选择 **Generate new token (classic)**，填写用途、设置有效期，勾选 `read:packages` 后生成。下载包无需写入权限。参见 [GitHub 令牌管理](https://docs.github.com/zh/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) 和 [Gradle 仓库认证](https://docs.github.com/zh/packages/working-with-a-github-packages-registry/working-with-the-gradle-registry)。
 
@@ -208,73 +171,66 @@ maven {
 }
 ```
 
-#### A、直接引入
+使用阿里云播放器时，在 `settings.gradle` 的 `repositories` 中另加 `maven { url "https://maven.aliyun.com/repository/public" }`。
+
+在 `app/build.gradle` 中选用整包或一种分模块方案。可选模块按需取消注释。默认播放器不包含 Jetty。
+
+**整包接入**
 
 ```groovy
-// 整包引入
 implementation 'com.shuyu:gsyvideoplayer:16.0.0'
 
-// 可选 AliPlayer 模式
 // implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-// DLNA/UPnP 投屏（可选，minSdk 26）
 // implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
 ```
 
-#### B、添加 Java 和需要的 SO
+**分模块接入，按需选择 ABI**
 
 ```groovy
 implementation 'com.shuyu:gsyvideoplayer-java:16.0.0'
 
-// 可选 ExoPlayer 模式
-// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
-
-//可选直接依赖；exo2 已经通过 api 传递 RTMP 模块
-// implementation 'com.shuyu:gsyvideoplayer-rtmp:16.0.0'
-
-//可选 DLNA/UPnP 投屏实现（minSdk 26）；默认播放器不包含 Jetty
-// implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
-
-// 可选 AliPlayer 模式
-// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-//选择需要的 ABI；不要再同时添加 ex_so
-implementation 'com.shuyu:gsyvideoplayer-armv7a:16.0.0'
+// 只保留需要的 ABI，不要再添加 ex_so。
 implementation 'com.shuyu:gsyvideoplayer-arm64:16.0.0'
+implementation 'com.shuyu:gsyvideoplayer-armv7a:16.0.0'
 implementation 'com.shuyu:gsyvideoplayer-x64:16.0.0'
+
+// 可选模块
+// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
+// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
+// implementation 'com.shuyu:gsyvideoplayer-cast:16.0.0'
+
+// Exo2 已传递依赖 RTMP，无需重复添加。
+// implementation 'com.shuyu:gsyvideoplayer-rtmp:16.0.0'
 ```
 
-#### C、分模块引入三 ABI 原生库
-
-`ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
+**分模块接入，一次引入三种 ABI**
 
 ```groovy
 implementation 'com.shuyu:gsyvideoplayer-java:16.0.0'
-
-// 可选 ExoPlayer 模式
-// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
-
-// 可选 AliPlayer 模式
-// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
-
-//三 ABI 的 IJK 原生库
 implementation 'com.shuyu:gsyvideoplayer-ex_so:16.0.0'
 
+// implementation 'com.shuyu:gsyvideoplayer-exo2:16.0.0'
+// implementation 'com.shuyu:gsyvideoplayer-aliplay:16.0.0'
 ```
 
-#### D、Jetpack Compose 支持（可选）
+**追加 Jetpack Compose**
 
 ```groovy
 implementation 'com.shuyu:gsyvideoplayer-compose:16.0.0'
 ```
 
+使用 `GSYVideoPlayerView` 或 `rememberGSYPlayerController` 时，在宿主应用启用 Compose 并配置 Compose BOM。
+
+参见 [Compose 使用说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md)和[测试场景](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT.md)。
+
+</details>
+
 <a id="jitpack"></a>
 
-### 3、JitPack 引入方法（可选，按标签解析）
+<details>
+<summary><strong>JitPack · 标签与依赖</strong></summary>
 
-请先确认对应标签已构建成功，历史包可能不可用。参见 [#4144](https://github.com/CarGuo/GSYVideoPlayer/issues/4144)：
-
-#### 在 settings.gradle 中配置仓库
+请先确认对应标签已构建成功，历史包可能不可用。参见 [#4144](https://github.com/CarGuo/GSYVideoPlayer/issues/4144)。
 
 ```groovy
 dependencyResolutionManagement {
@@ -288,71 +244,77 @@ dependencyResolutionManagement {
 }
 ```
 
-**在应用模块的 `build.gradle` 的 `dependencies` 中，从 A、B、C 选一组。注释中的可选模块按需启用。**
+在 `app/build.gradle` 中选用整包或一种分模块方案。可选模块按需取消注释。默认播放器不包含 Jetty。
 
-#### A、直接引入
+**整包接入**
 
 ```groovy
-// 整包引入
-
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v16.0.0'
 
-// 可选 AliPlayer 模式
 // implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-// DLNA/UPnP 投屏（可选，minSdk 26）
 // implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
 ```
 
-#### B、添加 Java 和需要的 SO
+**分模块接入，按需选择 ABI**
 
 ```groovy
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v16.0.0'
 
-// 可选 ExoPlayer 模式
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
-
-//可选 DLNA/UPnP 投屏实现（minSdk 26）
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
-
-// 可选 AliPlayer 模式
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-//选择需要的 ABI；不要再同时添加 ex_so
+// 只保留需要的 ABI，不要再添加 ex_so。
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-arm64:v16.0.0'
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-armv7a:v16.0.0'
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-x64:v16.0.0'
+
+// 可选模块
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-cast:v16.0.0'
 ```
 
-#### C、分模块引入三 ABI 原生库
-
-`ex_so` 一次提供三种升级后的 ABI，与 B 中独立模块的编解码能力一致。若只需部分 ABI，选择 B 以减少包体积。
+**分模块接入，一次引入三种 ABI**
 
 ```groovy
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-java:v16.0.0'
-
-// 可选 ExoPlayer 模式
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
-
-// 可选 AliPlayer 模式
-// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
-
-//三 ABI 的 IJK 原生库
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-ex_so:v16.0.0'
 
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-exo2:v16.0.0'
+// implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-aliplay:v16.0.0'
 ```
 
-#### D、Jetpack Compose 支持（可选）
+**追加 Jetpack Compose**
 
 ```groovy
 implementation 'com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer-compose:v16.0.0'
 ```
 
+使用 `GSYVideoPlayerView` 或 `rememberGSYPlayerController` 时，在宿主应用启用 Compose 并配置 Compose BOM。
+
+参见 [Compose 使用说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/COMPOSE_USE.md)和[测试场景](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEVELOPMENT.md)。
+
+</details>
+
+<details>
+<summary><strong>IJK 原生库与 ABI 对照表</strong></summary>
+
+分模块接入 IJK 时，用 `ex_so` 一次引入三种 ABI，也可以只选需要的 ABI 来减小包体积。每种 ABI 只引入一次。
+
+| 原生模块 | ABI | 本版原生库 |
+| --- | --- | --- |
+| `gsyvideoplayer-ex_so` | `arm64-v8a` / `armeabi-v7a` / `x86_64` | FFmpeg n6.1.7 + OpenSSL 3.5.10 |
+| `gsyvideoplayer-arm64` | `arm64-v8a` | 与 `ex_so` 对应 ABI 相同 |
+| `gsyvideoplayer-armv7a` | `armeabi-v7a` | 与 `ex_so` 对应 ABI 相同 |
+| `gsyvideoplayer-x64` | `x86_64` | 与 `ex_so` 对应 ABI 相同 |
+| `gsyvideoplayer-armv5` / `gsyvideoplayer-x86` | 旧 `armeabi` / `x86` | 仅供旧架构使用，未升级到 FFmpeg 6 |
+
+三个新版独立 ABI 模块与 `ex_so` 的编解码和协议配置一致。详见 [编解码配置](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DECODERS.md) · [原生库构建](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/BUILD_SO.md)。
+
+</details>
+
 <a id="first-video"></a>
 
-### 4、播放第一条视频
+### 播放第一条视频
 
-用上面的 A 组整包，在 Activity 的布局中放入标准播放器。
+引入整包后，在 Activity 布局中放入标准播放器。
 
 ```xml
 <com.shuyu.gsyvideoplayer.video.StandardGSYVideoPlayer
@@ -371,7 +333,8 @@ player.startPlayLogic();
 
 单播放器页面的暂停、恢复、全屏和退出释放见 [SimplePlayer.java](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/app/src/main/java/com/example/gsyvideoplayer/simple/SimplePlayer.java)。
 
-### 5、已有控件的全局切换支持
+<details>
+<summary><strong>已有 View 和 Compose 控件的全局设置</strong></summary>
 
 标准 View 和 Compose 控件共用以下全局设置。选择 Media3 时需使用整包或引入 `gsyvideoplayer-exo2`。
 
@@ -432,23 +395,11 @@ ExoSourceManager.setExoMediaSourceInterceptListener(new ExoMediaSourceInterceptL
 
 ```
 
-### [--- 更多依赖方式请点击 - ](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/DEPENDENCIES.md)
+</details>
 
-## 二、其他推荐
+## 二、GitHub 客户端
 
-###     * 我所在的技术社区：[掘金](https://juejin.cn/user/817692379985752/posts)
-
-###     * QQ群，有兴趣的欢迎（平时吹水吐槽多，因为人数饱和，就是日常瞎扯，没人解决问题的）：~~
-
-174815284~~ ，新群：992451658 。
-
-###     * [Flutter Github客户端](https://github.com/CarGuo/gsy_github_app_flutter) 、[Compose  Github客户端](https://github.com/CarGuo/GSYGithubAppCompose) 、[React Native Github客户端](https://github.com/CarGuo/GSYGithubAPP) 、 [Weex Github客户端](https://github.com/CarGuo/GSYGithubAPPWeex) 、 [原生 Kotlin Github客户端](https://github.com/CarGuo/GSYGithubAPPKotlin)
-
-###     * [RxFFmpeg Android 的音视频编辑工具](https://github.com/microshow/RxFFmpeg)
-
-###     * [oarplayer Rtmp播放器,基于MediaCodec与srs-librtmp,不依赖ffmpeg](https://github.com/qingkouwei/oarplayer)
-
-###     * 鸿蒙版本[openharmony-tpc/GSYVideoPlayer](https://gitcode.com/openharmony-tpc/openharmony_tpc_samples/tree/master/GSYVideoPlayer)
+[Flutter](https://github.com/CarGuo/gsy_github_app_flutter) · [Compose](https://github.com/CarGuo/GSYGithubAppCompose) · [React Native](https://github.com/CarGuo/GSYGithubAPP) · [Weex](https://github.com/CarGuo/GSYGithubAPPWeex) · [原生 Kotlin](https://github.com/CarGuo/GSYGithubAPPKotlin)
 
 ## 三、文档Wiki
 
@@ -766,7 +717,8 @@ Demo 的「播放器扩展示例」页用 [ToolkitPreviews](app/src/main/java/co
 
 <a id="original-demos"></a>
 
-### 经典交互动图
+<details>
+<summary><strong>经典交互动图</strong></summary>
 
 保留早期版本的列表转场、横竖屏与特效动图，方便维护自定义控件时参考。
 
@@ -778,11 +730,15 @@ Demo 的「播放器扩展示例」页用 [ToolkitPreviews](app/src/main/java/co
 | --- | --- | --- | --- |
 | <a href="./img/readme/original-55.webp"><img src="./img/readme/original-55.webp" alt="弹幕" width="194"></a> | <a href="./img/readme/original-09.webp"><img src="./img/readme/original-09.webp" alt="GL 滤镜" width="194"></a> | <a href="./img/readme/original-99.webp"><img src="./img/readme/original-99.webp" alt="模糊填充" width="194"></a> | <a href="./img/readme/original-07.webp"><img src="./img/readme/original-07.webp" alt="拖动预览" width="194"></a> |
 
+</details>
+
 <a id="versions"></a>
 
 ## 五、近期版本
 
 ### v16.0.0 (2026-12-27)
+
+**v16.0.0** 引入播放会话、请求级缓存隔离和 Compose 输出移交，AAR 内置 R8 规则。升级前请核对 [IJK 初始化回调、请求头和 Google Cast 的迁移方式](doc/UPDATE_VERSION.md#v16)及[原生库清单](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/doc/IJK_FFMPEG6_NATIVE.md)。
 
 - Compose 的 `setSeekOnStart` 只对一次起播生效。Builder 显式指定的参数覆盖控制器的对应设置，未指定的参数沿用控制器设置。
 - 阿里云播放器的 `getNetSpeed()` 统一返回每秒字节数（B/s）。IJK 修复了读取已声明长度的 `content://` 管道时因无法定位而失败的问题。
@@ -819,8 +775,6 @@ Demo 的「播放器扩展示例」页用 [ToolkitPreviews](app/src/main/java/co
 [R8 full mode、反射与 JNI](doc/R8_ANALYZER_REPORT.md) · [架构与维护入口](doc/ARCHITECTURE.md)
 
 ## 温馨提示
-
-#### [如果克隆太慢，可尝试从码云地址下载](https://gitee.com/CarGuo/GSYVideoPlayer)
 
 ```
 关于自定义和出现问题的请先看问题集锦、demo、issue。

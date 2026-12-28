@@ -6,11 +6,9 @@
 
 > **17.0.0 尚未发布，包含破坏性变更。** 已有项目保留原仓库和依赖坐标。整包发布后只需统一版本号，旧 ABI、投屏依赖和 GIF 透明色请核对[迁移清单](MIGRATION_17.md)。[版本记录](UPDATE_VERSION.md#v17)
 
-| 原渠道 | 17 发布后使用 |
-| --- | --- |
-| [Maven Central](DEPENDENCIES.md) | `io.github.carguo:gsyvideoplayer:17.0.0` |
-| [GitHub Packages](DEPENDENCIES.md#github-packages) | `com.shuyu:gsyvideoplayer:17.0.0`，沿用 `read:packages` 读权限 |
-| [JitPack](DEPENDENCIES.md#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v17.0.0`，请确认标签构建状态 |
+**当前正式版**　[16.0.0 接入说明](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/README_CN.md)
+
+**17 发布后按原渠道升级**　[Maven Central](DEPENDENCIES.md#install) · [GitHub Packages](DEPENDENCIES.md#github-packages) · [JitPack](DEPENDENCIES.md#jitpack)
 
 ## 先做哪一步
 

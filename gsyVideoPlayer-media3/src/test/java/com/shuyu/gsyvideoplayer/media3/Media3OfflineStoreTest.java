@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
@@ -209,6 +210,51 @@ public class Media3OfflineStoreTest {
             store.remove(app, download);
             assertEquals(Status.MISSING, store.inspect(app, local));
             assertEquals(2, reads.get());
+            return null;
+        }).get(15, TimeUnit.SECONDS);
+    }
+
+    // 17.0.0. An extensionless URL may identify different manifest types in the
+    // same profile. Neither downloading nor removing a conflicting type may evict it.
+    @Test public void missingDashCannotRemoveHls() throws Exception {
+        checkForeignRemoval("https://example.invalid/manifest", ".m3u8", "application/x-mpegURL", "application/dash+xml");
+    }
+
+    @Test public void missingHlsCannotRemoveDash() throws Exception {
+        checkForeignRemoval("https://example.invalid/dash?quality=one", "mpd", "application/dash+xml", "application/x-mpegURL");
+    }
+
+    private void checkForeignRemoval(String url, String extension, String mime, String otherMime) throws Exception {
+        worker.submit(() -> {
+            Media3OfflineStore store = new Media3OfflineStore(origin);
+            PlaybackItem saved = new PlaybackItem.Builder("saved", url).cacheDir(root).cache(true)
+                .overrideExtension(extension).headers(item("alice", false).headers).build();
+            PlaybackItem alias = new PlaybackItem.Builder("alias", url).cacheDir(root).cache(true)
+                .mimeType(mime).headers(saved.headers).build();
+            PlaybackItem other = new PlaybackItem.Builder("other", url).cacheDir(root).cache(true)
+                .mimeType(otherMime).headers(saved.headers).build();
+            store.download(app, saved, new CancellationSignal(), (bytes, total) -> {});
+            int count = reads.get();
+            assertEquals(Status.READY, store.inspect(app, alias));
+            assertEquals(Status.MISSING, store.inspect(app, other));
+            ExoSourceManager.CacheHolder holder = ExoSourceManager.acquireDownloads(app, root, saved.headers, false);
+            assertNotNull(holder);
+            try {
+                long size = holder.cache.getCacheSpace();
+                assertTrue(size > 0);
+                assertEquals("Request conflict", assertThrows(IOException.class, () ->
+                    store.download(app, other, new CancellationSignal(), (bytes, total) -> fail())).getMessage());
+                assertEquals(Status.READY, store.inspect(app, saved));
+                assertEquals("Request conflict", assertThrows(IOException.class, () ->
+                    store.remove(app, other)).getMessage());
+                assertEquals(size, holder.cache.getCacheSpace());
+                assertEquals(Status.READY, store.inspect(app, saved));
+                assertEquals(Status.MISSING, store.inspect(app, other));
+                store.remove(app, alias);
+                assertEquals(Status.MISSING, store.inspect(app, saved));
+                assertEquals(0, holder.cache.getCacheSpace());
+                assertEquals(count, reads.get());
+            } finally { holder.release(); }
             return null;
         }).get(15, TimeUnit.SECONDS);
     }

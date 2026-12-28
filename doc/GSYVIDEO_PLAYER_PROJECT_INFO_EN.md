@@ -6,11 +6,9 @@ A `PlaybackController` keeps one queue, playback intent and audio focus together
 
 > **17.0.0 is upcoming and includes breaking changes.** Keep your existing repository and coordinates. Update the aggregate version after publication. Check the [migration guide](MIGRATION_17_EN.md) for retired ABIs, cast dependencies and GIF transparency. [Release notes](UPDATE_VERSION_EN.md#v17)
 
-| Channel | Use after publication |
-| --- | --- |
-| [Maven Central](DEPENDENCIES_EN.md) | `io.github.carguo:gsyvideoplayer:17.0.0` |
-| [GitHub Packages](DEPENDENCIES_EN.md#github-packages) | `com.shuyu:gsyvideoplayer:17.0.0` with `read:packages` |
-| [JitPack](DEPENDENCIES_EN.md#jitpack) | `com.github.CarGuo.GSYVideoPlayer:gsyvideoplayer:v17.0.0` once the tag build succeeds |
+**Current release**　[Install 16.0.0](https://github.com/CarGuo/GSYVideoPlayer/blob/v16.0.0/README.md)
+
+**After 17 ships, upgrade through your existing channel**　[Maven Central](DEPENDENCIES_EN.md#install) · [GitHub Packages](DEPENDENCIES_EN.md#github-packages) · [JitPack](DEPENDENCIES_EN.md#jitpack)
 
 ## Choose a task
 

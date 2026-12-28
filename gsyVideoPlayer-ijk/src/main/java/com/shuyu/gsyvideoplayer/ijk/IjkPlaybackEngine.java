@@ -216,6 +216,9 @@ public final class IjkPlaybackEngine extends NativePlaybackEngine implements Vid
         @Override public void seek(long ms) { player.seekTo(ms); }
         @Override public long position() { return player.getCurrentPosition(); }
         @Override public void sampleMetrics(Events events, long duration) {
+            // 17.0.0. SoundTouch drains queued PCM before changing rate. Read the
+            // native playback head on the decoder thread, never the requested rate.
+            events.appliedSpeed(player.getSpeed(0f));
             if (directNetwork) events.transferRate(player.getTcpSpeed());
             // 17.0.0. Promotion needs actual display evidence after the early
             // notification. A running clock or a decoded frame is insufficient.

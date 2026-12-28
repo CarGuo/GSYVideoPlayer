@@ -46,7 +46,9 @@ Maven Central 使用 Portal User Token 及 GPG 环境变量：
 
 ## tag 与工作流
 
-[release.yml](../.github/workflows/release.yml) 在 `v*` tag 上构建 Release APK、创建 GitHub Release 并发布 GitHub Packages；[publish-maven-central.yml](../.github/workflows/publish-maven-central.yml) 同时发布 Maven Central。两者使用 JDK 21，独立运行。普通分支推送不触发发布。仅修改 Markdown 等忽略路径时，[CI](../.github/workflows/ci.yml) 也会跳过。
+向 `master`、`dev` 推送或提交拉取请求时，[CI](../.github/workflows/ci.yml) 按 `paths-ignore` 过滤变更。仅修改 Markdown、图片或 `CMakeLists.txt` 也会触发检查。推送分支不会发布版本。
+
+推送 `v*` 标签后，[Release](../.github/workflows/release.yml) 和 [Publish to Maven Central](../.github/workflows/publish-maven-central.yml) 使用 JDK 21，分别对标签指向的提交重跑 CI。检查通过后，签名 APK 与 GitHub Release、GitHub Packages、Maven Central 分别执行。请逐项确认结果，再按 [README 依赖维护指南](README_DEPENDENCY_GUIDE.md) 更新首页。
 
 为新版本先修改 `PROJ_VERSION`、核对对应提交，再创建与版本一致的 annotated tag：
 

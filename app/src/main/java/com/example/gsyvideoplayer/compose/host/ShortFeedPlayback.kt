@@ -24,6 +24,7 @@ import com.example.gsyvideoplayer.R
 import com.shuyu.gsyvideoplayer.core.PlaybackController
 import com.shuyu.gsyvideoplayer.core.PlaybackController.Command
 import com.shuyu.gsyvideoplayer.core.PlaybackItem
+import com.shuyu.gsyvideoplayer.core.PlaybackMetrics
 import com.shuyu.gsyvideoplayer.core.AudioFocusBinding
 import com.shuyu.gsyvideoplayer.core.FeedEngineFactory
 import com.shuyu.gsyvideoplayer.ali.AliPlaybackException
@@ -211,8 +212,10 @@ internal class ShortFeedPlayback(
         if (!debug || closed) return null
         val s = state
         val visibleMs = if (s.selection == visibleSelection) textureMs else -1L
+        val applied = controller.capability(PlaybackMetrics::class.java)?.appliedPlaybackSpeed
         return "GSYFeed page=${s.index} selection=${s.selection} active=${s.active} " +
             "requested=${s.requested} foreground=$foreground muted=${s.muted} speed=${s.speed} " +
+            "appliedSpeed=${applied ?: Float.NaN} " +
             "frameMs=${s.firstFrameMs} textureMs=$visibleMs position=${controller.currentPosition} " +
             "timeMs=${SystemClock.elapsedRealtime()} buffering=${s.buffering} " +
             "warm=${s.warmSelection} candidate=${s.preloadIndex} loaded=${s.preloaded} " +

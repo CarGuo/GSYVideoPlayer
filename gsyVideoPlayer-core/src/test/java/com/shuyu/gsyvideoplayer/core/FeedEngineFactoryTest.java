@@ -380,12 +380,14 @@ public final class FeedEngineFactoryTest {
         PlaybackMetrics metrics = engine.capability(PlaybackMetrics.class);
         assertNotNull(metrics);
         first.percent = 30;
+        first.speed = 2f;
         Player second = players.get(1);
         second.percent = 100;
         second.events.onReady(b);
         assertEquals(30, metrics.getBufferedPercentage());
         assertFalse(metrics.isCacheFile());
         assertEquals(3072L, metrics.getNetSpeed());
+        assertEquals(2f, metrics.getAppliedPlaybackSpeed(), 0f);
         assertEquals(8, metrics.getVideoSarNum());
         assertEquals(9, metrics.getVideoSarDen());
         queue.select(1);
@@ -393,12 +395,14 @@ public final class FeedEngineFactoryTest {
         assertSame(metrics, engine.capability(PlaybackMetrics.class));
         assertTrue(metrics.isCacheFile());
         assertEquals(100, metrics.getBufferedPercentage());
+        assertEquals(1f, metrics.getAppliedPlaybackSpeed(), 0f);
         assertEquals(0L, metrics.getNetSpeed());
         assertEquals(1, metrics.getVideoSarNum());
         assertEquals(1, metrics.getVideoSarDen());
         queue.stop();
         assertFalse(metrics.isCacheFile());
         assertEquals(-1, metrics.getBufferedPercentage());
+        assertTrue(Float.isNaN(metrics.getAppliedPlaybackSpeed()));
         assertEquals(0L, metrics.getNetSpeed());
     }
 
@@ -444,6 +448,7 @@ public final class FeedEngineFactoryTest {
         int percent = -1;
         @Override public int getBufferedPercentage() { return percent; }
         @Override public long getNetSpeed() { return percent == 30 ? 3072L : 0L; }
+        @Override public float getAppliedPlaybackSpeed() { return speed; }
         @Override public boolean isCacheFile() { return percent == 100; }
         @Override public int getVideoSarNum() { return percent == 30 ? 8 : 1; }
         @Override public int getVideoSarDen() { return percent == 30 ? 9 : 1; }

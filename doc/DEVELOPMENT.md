@@ -25,7 +25,7 @@ GSY_API_BASELINE="$REFERENCE_REPO" GSY_LEGACY_GRADLE=gradle \
 
 正式发布的 15.0.0 没有 PlayerCommand，16.0.0 尚未包含独立 PlaybackEngine。链接测试分别编译旧版子类，另用[16 发布后的接口快照](../tests/engine-linkage/post16)编译扩展，再换入 17 的 AAR 运行。接口快照只参与测试，不打进 SDK。
 
-[CI](../.github/workflows/ci.yml) 使用 JDK 21，另装 Gradle 8.14。复现时先把 `REFERENCE_REPO` 指向独立的临时目录。[下载脚本](../tests/fetch-api-baseline.sh)从 Maven Central 取两版 AAR 并核对 SHA-256，可复用校验通过的文件。`GSY_LEGACY_GRADLE` 填 Gradle 8.14 的可执行文件路径或 PATH 中的命令名，供 [Kotlin 1.9.20、AGP 8.13.1 宿主](../tests/kotlin-legacy-host/build.gradle)构建 Release。主工程仍用自身的 Wrapper。略去此变量会跳过这个独立宿主。
+[CI](../.github/workflows/ci.yml) 使用 JDK 21，另装 Gradle 8.14。复现时先把 `REFERENCE_REPO` 指向独立的临时目录。[下载脚本](../tests/fetch-api-baseline.sh)从 Maven Central 取两版 AAR 并核对 SHA-256，可复用校验通过的文件。`GSY_LEGACY_GRADLE` 填 Gradle 8.14 的可执行文件路径或 PATH 中的命令名，供 [Kotlin 1.9.20、AGP 8.13.1 宿主](../tests/kotlin-legacy-host/build.gradle)构建 Release。主工程仍用自身的 Wrapper。本地略去此变量会跳过独立宿主，GitHub Actions 中缺少该变量会使验证失败。
 
 已设置参考库时，发布检查还会核对字段的访问范围、常量和可写性，输出 `build/api-fields.csv`。[执行记录说明](../tests/api-coverage/README.md)区分 JVM 单测、旧版编译调用方与真机实测。实验应用检查 GL 读回像素、RTMP 收发和 IJK 双音轨时钟。IJK 用例在播放刚开始时显式切换 SoundTouch，覆盖音频缓冲不足的情况。Java 宿主另测多次普通起播。
 
@@ -44,6 +44,8 @@ python3 -B tests/verify-showcase.py --serial "$SERIAL" --engine MEDIA3 --pip
 ```
 
 `verify-feed.py` 对照内核首帧和纹理更新、暂停与恢复、长按倍速、连续接管、反向滑动及后台取消。`verify-effects.py` 通过暂停帧像素确认 GL 变化，再核对弹幕时间、广告跳过和中插回切。`verify-media.py` 覆盖自选来源、字幕、轨道、解码偏好与缓存。`verify-library.py` 覆盖列表、多实例、小窗、TV、折叠屏、Web 和投屏发现，不会把媒体发给附近的设备。命令示例仅验证 Media3。切换 `--engine` 分别运行 `SYSTEM`、`IJK` 和已授权的 `ALI`。
+
+竖滑测试按设备时钟和播放进度测量倍速。2 倍速至少测 2,200 毫秒，恢复 1 倍速后至少测 1,400 毫秒。IJK 还要在 1,200 毫秒内观测到输出倍速生效，并在测量期间保持。采样时如发生定位、缓冲、进度回退或换片，测试失败。
 
 [扩展示例验收](../tests/verify-showcase.py)可通过 `--mode widget`、`--mode list`、`--mode compose`、`--mode toolkit` 分别执行。列表停稳应自动切换视频，详情往返保持会话、选择和进度。`--pip` 另测系统画中画。Compose 在 `GSYComposePlayer` 与 `GSYVideoPlayerView` 之间切换并检查可见画面。工具箱检查 WebVTT、SRT、字幕关闭、拖动时的缩略图预览、负片滤镜、截图和 GIF。用 `run-as` 读取 Debug Demo 刚导出的两个缓存文件，在内存中解码，要求多帧画面确实不同。
 

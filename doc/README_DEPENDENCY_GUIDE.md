@@ -7,7 +7,7 @@
 1. 核对根目录 [gradle.properties](../gradle.properties) 的 `PROJ_VERSION` 及各模块的 `PROJ_ARTIFACTID`。两份首页都保留整包、分包、可选扩展、ABI、变更说明和迁移入口。
 2. 对已有用户，仍在发布的模块沿用原渠道和 artifactId，仅更新版本。17.0.0 移除了 `gsyvideoplayer-armv5` 与 `gsyvideoplayer-x86`。在链接的依赖表中列出受影响设备。
 3. 分别核对渠道。Maven Central 使用 `io.github.carguo`，GitHub Packages 使用 `com.shuyu`，版本均为 `17.0.0`。JitPack 的多模块模板使用 `com.github.CarGuo.GSYVideoPlayer` 和 `v17.0.0`。标签构建及实际依赖解析通过后，才能标注 JitPack 可用。
-4. 在原仓库可下载对应 POM 和 AAR 前，明确标记示例为发布后模板，并保留可用版本链接。GitHub Packages 的读取配置只列属性名和令牌申请步骤。详见[仓库设置](DEPENDENCIES.md#repositories)。
+4. 发布前，中英文首页的安装示例保持已发布的 16.0.0。17.0.0 的接入示例放在[模块依赖](DEPENDENCIES.md#install)中，标明发布后使用。发布后按渠道核对 POM 和 AAR 的实际可用性，再同步更新两份首页的版本、ABI 表和升级说明。保留 GitHub Packages 的读取配置。新接入项目可参考[仓库设置](DEPENDENCIES.md#repositories)配置本机属性或环境变量。
 
 ## 分包示例
 

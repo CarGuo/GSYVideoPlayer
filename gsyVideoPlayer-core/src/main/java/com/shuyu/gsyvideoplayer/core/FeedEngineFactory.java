@@ -257,6 +257,10 @@ public final class FeedEngineFactory implements PlaybackEngine.Factory {
                 PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m == null ? 0 : m.getNetSpeed();
             }
+            @Override public float getAppliedPlaybackSpeed() {
+                PlaybackMetrics m = selected(PlaybackMetrics.class);
+                return m == null ? Float.NaN : m.getAppliedPlaybackSpeed();
+            }
             @Override public int getVideoSarNum() {
                 PlaybackMetrics m = selected(PlaybackMetrics.class);
                 return m == null ? 1 : m.getVideoSarNum();

@@ -138,11 +138,16 @@ def check_phone(serial, package, engine):
     wait_for(lambda d: rendered(d) and int(d["position"]) > int(paused["position"]) + 200, "resume")
     # v17.0.0: the native engine samples its clock periodically. Use multiple
     # on-device timestamps so neither USB latency nor one stale poll sets the rate.
-    def measure_rate(expected, low, high, window_ms):
-        first = wait_for(lambda d: d["speed"] == expected and rendered(d), "speed " + expected, timeout=3)
-        time.sleep(.35)
+    def measure_rate(expected, low, high, window_ms, first=None):
+        if first is None:
+            first = wait_for(lambda d: d["speed"] == expected and rendered(d), "speed " + expected, timeout=3)
         samples = []
-        previous = None
+        previous = int(first["position"])
+        # 17.0.0: a command is not a playback-head receipt. The AAC fixture must
+        # drain the previous SoundTouch rate within a bounded interval. Observe
+        # the transition too, then use the first full window, without retries.
+        output_reported = engine == "IJK" or first.get("appliedSpeed") not in (None, "NaN")
+        applied_ms = None
         deadline = time.monotonic() + 3.4
         while time.monotonic() < deadline:
             d = snapshot()
@@ -150,9 +155,24 @@ def check_phone(serial, package, engine):
                     or d["seeking"] != "false" or d["buffering"] != "false" or not rendered(d)):
                 raise RuntimeError(f"{model}: interrupted {expected}x playback {d}")
             position = int(d["position"])
-            if previous is not None and position < previous:
+            if position < previous:
                 raise RuntimeError(f"{model}: unexpected jump {previous} -> {position}")
             previous = position
+            elapsed = int(d["timeMs"]) - int(first["timeMs"])
+            if output_reported:
+                if d.get("appliedSpeed") != expected:
+                    if applied_ms is not None or elapsed >= 1200:
+                        raise RuntimeError(f"{model}: output failed to sustain {expected}x after {elapsed}ms {d}")
+                    time.sleep(.05)
+                    continue
+                if applied_ms is None:
+                    if elapsed > 1200:
+                        raise RuntimeError(f"{model}: late output rate {expected}x after {elapsed}ms")
+                    applied_ms = elapsed
+                    print(model, "output rate", expected, "observed after", elapsed, "ms", flush=True)
+            if elapsed < 350:
+                time.sleep(.05)
+                continue
             samples.append((int(d["timeMs"]), position))
             if samples[-1][0] - samples[0][0] >= window_ms:
                 break
@@ -172,14 +192,15 @@ def check_phone(serial, package, engine):
                  and int(d["duration"]) - int(d["position"]) >= remaining_ms,
                  "uninterrupted sample window", timeout=18)
 
-    continuous_window(9000)
+    # Reserve both measurements before pressing. Never wait through a loop
+    # between releasing the gesture and observing the return to normal speed.
+    continuous_window(11000)
     with subprocess.Popen(base + ["shell", "input", "swipe", *map(str, [x, y, x, y, 4400])]) as hold:
         measure_rate("2.0", 1.5, 2.5, 2200)
         if hold.wait(timeout=4):
             raise RuntimeError(f"{model}: long press command failed")
-    wait_for(lambda d: d["speed"] == "1.0" and rendered(d), "restore speed", timeout=3)
-    continuous_window(3000)
-    measure_rate("1.0", .7, 1.3, 1400)
+    restored = wait_for(lambda d: d["speed"] == "1.0" and rendered(d), "restore speed", timeout=3)
+    measure_rate("1.0", .7, 1.3, 1400, restored)
     for n in range(1, 6):
         wait_for(lambda d: int(d["candidate"]) == n and d["loaded"] == "true", f"preload {n}")
         focus()

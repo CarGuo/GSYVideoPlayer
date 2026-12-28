@@ -28,4 +28,6 @@ events.close();
 
 需要缓冲百分比、下载速度、像素宽高比或本地缓存命中时查询 `session.capability(PlaybackMetrics.class)`。该能力可能为空。缓冲比例 `-1` 表示未知，速度 `0` 表示近期没有有效采样。`isCacheFile()` 只表示已确认的本地命中。
 
+`PlaybackController.State.speed` 表示请求倍速。IJK 的 `PlaybackMetrics.getAppliedPlaybackSpeed()` 返回解码线程最近采样的实际倍速。使用 SoundTouch 时，队列中的音频可能仍按原速播放。尚未取得有效采样、换片后等待新采样或内核未提供该指标时，返回 `Float.NaN`。
+
 标准控件的 `setVideoAllCallBack`、`setGSYStateUiListener` 和 `setGSYVideoProgressListener` 对接同一会话。使用会话状态做首帧和准备超时统计。
